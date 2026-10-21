@@ -47,6 +47,7 @@ import {
   getBuiltinResultKind,
   getStableValueSignature,
   getSubagentTask,
+  isHiddenDisplayImage,
   isSubagentCardToolCall,
   shouldShowSubagentApplyStatus,
   shouldShowSubagentCleanupStatus,
@@ -526,7 +527,8 @@ export function ToolResultDisplay({
 }) {
   const kind = getBuiltinResultKind(result);
   const text = extractResultText(result);
-  const images = getToolResultImages(result);
+  // `display: false` 的 Image 结果只在模型侧可见，UI 不画图（正文摘要仍保留）。
+  const images = isHiddenDisplayImage(result) ? [] : getToolResultImages(result);
   const isShellSessionTool =
     item.toolCall.name === "Bash" ||
     item.toolCall.name === "ProcessWait" ||

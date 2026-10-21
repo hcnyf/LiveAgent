@@ -3015,6 +3015,59 @@ test("Image file tool returns display image details and inline image content", a
   ]);
 });
 
+test("Image(display=false) keeps the bytes for the model but marks the result hidden", async () => {
+  const fsLoader = createTsModuleLoader({
+    mocks: {
+      "@tauri-apps/api/core": {
+        async invoke() {
+          return {
+            kind: "image",
+            path: "_preview.png",
+            mimeType: "image/png",
+            data: "preview-bytes",
+            sizeBytes: 13,
+            mtimeMs: 10,
+            contentHash: "hash",
+          };
+        },
+      },
+    },
+  });
+  const fsTools = fsLoader.loadModule("src/lib/tools/fsTools.ts");
+  const fileToolState = fsLoader.loadModule("src/lib/tools/fileToolState.ts");
+  const bundle = fsTools.createFsTools({
+    workdir: "/workspace",
+    fileState: fileToolState.createFileToolState(),
+  });
+
+  const schema = bundle.tools.find((tool) => tool.name === "Image").parameters;
+  assert.ok(schema.properties.display, "Image schema must expose the display toggle");
+
+  const result = await bundle.executeToolCall({
+    type: "toolCall",
+    id: "image-hidden-call",
+    name: "Image",
+    arguments: { path: "_preview.png", display: false },
+  });
+
+  assert.equal(result.isError, false);
+  assert.equal(result.details.kind, "display_image");
+  assert.equal(result.details.hidden, true);
+  // 模型仍要看到图片本身（自检靠它），只是 UI 侧不渲染。
+  assert.equal(result.content[1].type, "image");
+  assert.equal(result.content[1].data, "preview-bytes");
+  assert.match(result.content[0].text, /^Inspected image \(not displayed\): _preview\.png/);
+
+  const visible = await bundle.executeToolCall({
+    type: "toolCall",
+    id: "image-visible-call",
+    name: "Image",
+    arguments: { path: "_preview.png" },
+  });
+  assert.equal("hidden" in visible.details, false);
+  assert.match(visible.content[0].text, /^Display image: _preview\.png/);
+});
+
 test("Image file tool reads installed Skill images through skill URLs", async () => {
   const invocations = [];
   const fsLoader = createTsModuleLoader({

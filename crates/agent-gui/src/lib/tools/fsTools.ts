@@ -449,7 +449,7 @@ export function createFsTools(params: {
   const toolImage: Tool = {
     name: "Image",
     description:
-      "Display one or more images in the chat UI. This is the only supported way for assistant-side image rendering. Call it whenever the user asks to show, view, render, preview, open, or display images, and whenever another tool saves, downloads, screenshots, generates, or returns an image path/URL that the user should see. Supports workspace paths, configured root:// project paths, enabled Skill paths, external absolute paths, http/https URLs, base64 data URLs, and SVG images (file, data URL, or raw XML). Pass local paths exactly as you see them. For remote images, pass url/urls or source/sources directly instead of downloading the image first, unless the user explicitly asks to save it locally. Do not embed images in final text with Markdown image syntax, HTML img tags, file:// URLs, or local relative image paths.",
+      "Display one or more images in the chat UI. This is the only supported way for assistant-side image rendering. Call it whenever the user asks to show, view, render, preview, open, or display images, and whenever another tool saves, downloads, screenshots, generates, or returns an image path/URL that the user should see. Pass `display: false` when you only need to look at the image yourself (for example checking your own rendered output) — it then stays out of the chat and the artifact preview row. Supports workspace paths, configured root:// project paths, enabled Skill paths, external absolute paths, http/https URLs, base64 data URLs, and SVG images (file, data URL, or raw XML). Pass local paths exactly as you see them. For remote images, pass url/urls or source/sources directly instead of downloading the image first, unless the user explicitly asks to save it locally. Do not embed images in final text with Markdown image syntax, HTML img tags, file:// URLs, or local relative image paths.",
     parameters: strictToolParameters({
       path: Type.Optional(
         Type.String({
@@ -531,6 +531,12 @@ export function createFsTools(params: {
               "Multiple mixed image sources to display in order. Use this for mixed path + URL + base64 galleries.",
           },
         ),
+      ),
+      display: Type.Optional(
+        Type.Boolean({
+          description:
+            "Set false to inspect an image without showing it to the user: the image still reaches you (the model) as content, but it is not rendered in the chat and is excluded from the artifact preview row. Use this for self-checks such as comparing a rendered preview against the source file, so throwaway screenshots do not appear as user-facing artifacts.",
+        }),
       ),
     }),
   };
@@ -718,7 +724,18 @@ export function createFsTools(params: {
 
   const allowedArgumentsByToolName: Record<string, readonly string[]> = {
     Read: ["path", "start_line", "limit", "page_start", "page_limit", "cell_start", "cell_limit"],
-    Image: ["path", "paths", "url", "urls", "base64", "base64s", "mimeType", "source", "sources"],
+    Image: [
+      "path",
+      "paths",
+      "url",
+      "urls",
+      "base64",
+      "base64s",
+      "mimeType",
+      "source",
+      "sources",
+      "display",
+    ],
     // "mode" is legacy tolerance: no longer in the schema, silently ignored.
     Write: ["path", "content", "mode"],
     Edit: ["path", "old_string", "new_string", "expected_replacements", "replace_all"],
@@ -1367,6 +1384,8 @@ export function createFsTools(params: {
         : "inline";
     const details: DisplayImageResultDetails = {
       kind: "display_image",
+      // `display: false`：模型自检用（例如把渲染截图和源文件比对），不进会话/产物行。
+      ...(args?.display === false ? { hidden: true } : {}),
       images: imageDetails,
       loadMode,
       path: firstImage?.path,
@@ -1376,10 +1395,15 @@ export function createFsTools(params: {
       contentHash: firstImage?.contentHash,
     };
     const formatImagePath = (image: DisplayImageItemDetails) => image.displayPath || image.path;
+    const hidden = args?.display === false;
+    const singleLabel = hidden ? "Inspected image (not displayed)" : "Display image";
+    const multiLabel = hidden
+      ? `Inspected images (not displayed): ${imageDetails.length}`
+      : `Display images: ${imageDetails.length}`;
     const textSummary =
       imageDetails.length === 1
         ? [
-            `Display image: ${formatImagePath(firstImage)}`,
+            `${singleLabel}: ${formatImagePath(firstImage)}`,
             `sourceType=${firstImage.sourceType ?? "unknown"}`,
             `renderMode=${firstImage.renderMode ?? "inline"}`,
             firstImage.mimeType ? `mime=${firstImage.mimeType}` : null,
@@ -1388,7 +1412,7 @@ export function createFsTools(params: {
             .filter(Boolean)
             .join("\n")
         : [
-            `Display images: ${imageDetails.length}`,
+            multiLabel,
             ...imageDetails.map((image, index) =>
               [
                 `${index + 1}. ${formatImagePath(image)}`,

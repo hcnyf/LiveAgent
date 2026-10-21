@@ -87,6 +87,9 @@ function createToolArgsRenderer() {
         getBuiltinResultKind() {
           return null;
         },
+        isHiddenDisplayImage() {
+          return false;
+        },
         getStableValueSignature(value) {
           return JSON.stringify(value);
         },
@@ -249,6 +252,9 @@ function createToolCallItemRenderer() {
         },
         getBuiltinResultKind() {
           return null;
+        },
+        isHiddenDisplayImage() {
+          return false;
         },
         getFileOperationDisplay(item) {
           if (!["Read", "Write", "Edit", "Delete"].includes(item.toolCall.name)) return null;

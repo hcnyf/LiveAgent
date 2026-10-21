@@ -1137,13 +1137,132 @@ export function collectWorkPreviewItems(
 ): ToolTraceItem[] {
   const items: ToolTraceItem[] = [];
   const push = (item: ToolTraceItem) => {
-    if (getBuiltinResultKind(item.toolResult) === "display_image") items.push(item);
+    if (getBuiltinResultKind(item.toolResult) !== "display_image") return;
+    // `Image(display=false)`：给模型看、不给用户看（自检截图），不进产物行。
+    if (isHiddenDisplayImage(item.toolResult)) return;
+    items.push(item);
   };
   for (const entry of entries) {
     if (entry.block.kind === "tool") push(entry.block.item);
     else if (entry.block.kind === "toolGroup") entry.block.items.forEach(push);
   }
-  return items;
+  return dropRasterizedSvgPreviews(items);
+}
+
+/** `Image` 的 `display=false`：结果照旧进模型上下文/工具结果，但不作为用户可见产物。 */
+export function isHiddenDisplayImage(result?: ToolResultMessage) {
+  const details = result?.details;
+  if (!details || typeof details !== "object") return false;
+  return (details as { hidden?: unknown }).hidden === true;
+}
+
+/** 位图扩展名：SVG 的栅格化预览（截图/缩略图）只可能是这些。 */
+const RASTER_PREVIEW_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "bmp", "gif", "avif"]);
+
+/**
+ * 截图类文件的通用主干名。Headless Chrome 之类的自检截图常叫 `_preview.png` /
+ * `preview.png` / `screenshot.png`，与源文件主名无关，只能靠"同目录且本回合展示过
+ * SVG"来配对——见 `isRasterPreviewOfSvg`。
+ */
+const GENERIC_RASTER_PREVIEW_STEMS = new Set([
+  "preview",
+  "_preview",
+  "-preview",
+  "screenshot",
+  "_screenshot",
+  "-screenshot",
+  "snapshot",
+  "_snapshot",
+  "-snapshot",
+  "thumbnail",
+  "_thumbnail",
+  "-thumbnail",
+  "thumb",
+  "_thumb",
+  "-thumb",
+]);
+
+/** `<svg 主名><后缀>.png` 这类"以源文件命名"的栅格预览。 */
+const SVG_RASTER_PREVIEW_SUFFIXES = [
+  "_preview",
+  "-preview",
+  ".preview",
+  "_screenshot",
+  "-screenshot",
+  "_snapshot",
+  "-snapshot",
+  "_thumb",
+  "-thumb",
+  "_thumbnail",
+  "-thumbnail",
+];
+
+type PreviewImageRef = { dir: string; stem: string; ext: string; isSvg: boolean };
+
+function splitPreviewImagePath(raw: unknown): { dir: string; stem: string; ext: string } | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value) return null;
+  const normalized = value.replace(/\\/g, "/");
+  const slash = normalized.lastIndexOf("/");
+  const file = normalized.slice(slash + 1);
+  const dot = file.lastIndexOf(".");
+  if (dot <= 0 || dot === file.length - 1) return null;
+  return {
+    dir: (slash >= 0 ? normalized.slice(0, slash) : "").toLowerCase(),
+    stem: file.slice(0, dot).toLowerCase(),
+    ext: file.slice(dot + 1).toLowerCase(),
+  };
+}
+
+function readDisplayImageRefs(result?: ToolResultMessage): PreviewImageRef[] {
+  const details = result?.details;
+  if (!details || typeof details !== "object") return [];
+  const record = details as { kind?: unknown; images?: unknown };
+  if (record.kind !== "display_image" || !Array.isArray(record.images)) return [];
+  const refs: PreviewImageRef[] = [];
+  for (const image of record.images) {
+    if (!image || typeof image !== "object") continue;
+    const item = image as { path?: unknown; mimeType?: unknown };
+    const parts = splitPreviewImagePath(item.path);
+    if (!parts) continue;
+    const mimeType = typeof item.mimeType === "string" ? item.mimeType.toLowerCase() : "";
+    refs.push({ ...parts, isSvg: parts.ext === "svg" || mimeType.includes("svg") });
+  }
+  return refs;
+}
+
+function isRasterPreviewOfSvg(raster: PreviewImageRef, svg: PreviewImageRef) {
+  if (raster.isSvg || !RASTER_PREVIEW_EXTENSIONS.has(raster.ext)) return false;
+  if (raster.dir !== svg.dir) return false;
+  if (raster.stem === svg.stem) return true;
+  if (SVG_RASTER_PREVIEW_SUFFIXES.some((suffix) => raster.stem === `${svg.stem}${suffix}`)) {
+    return true;
+  }
+  return GENERIC_RASTER_PREVIEW_STEMS.has(raster.stem);
+}
+
+/**
+ * 同一回合里既展示了 SVG 源文件、又展示了它的位图预览（自检截图）时，去掉位图：
+ * PNG 永远静止，留着会把"能播 SMIL 的 SVG"顶掉。只按同目录配对，避免误伤真正的
+ * 位图产物（`photo.png` 与 `drawing.svg` 同目录时都会保留）。
+ */
+export function dropRasterizedSvgPreviews(items: readonly ToolTraceItem[]): ToolTraceItem[] {
+  const refsByItem = new Map<ToolTraceItem, PreviewImageRef[]>();
+  const svgRefs: PreviewImageRef[] = [];
+  for (const item of items) {
+    const refs = readDisplayImageRefs(item.toolResult);
+    refsByItem.set(item, refs);
+    for (const ref of refs) {
+      if (ref.isSvg) svgRefs.push(ref);
+    }
+  }
+  if (svgRefs.length === 0) return [...items];
+  return items.filter((item) => {
+    const refs = refsByItem.get(item) ?? [];
+    if (refs.length === 0 || refs.some((ref) => ref.isSvg)) return true;
+    return !refs.every((ref) => svgRefs.some((svg) => isRasterPreviewOfSvg(ref, svg)));
+  });
 }
 
 export function isBuiltinShareToolName(name: string) {

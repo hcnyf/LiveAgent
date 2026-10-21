@@ -211,6 +211,7 @@ export function buildToolsSuffix(
         "- For remote images, call Image with url/urls or source/sources directly instead of downloading them, unless the user explicitly asks to save the file locally.",
         "- Whenever an image path or URL appears in the conversation (from the user, a tool result, or earlier context) and the user should see it, call Image with that path/URL before producing the final reply.",
         "- If another tool saves, downloads, screenshots, generates, or returns an image file path or image URL and the user should see it, call Image with that path or URL before the final response.",
+        "- Self-checks (for example screenshotting your own SVG/HTML to compare against the source) must pass `display: false`: you still see the image, but it stays out of the chat and the artifact preview row so throwaway screenshots never look like deliverables.",
         "- Your final text may caption or describe images already shown via Image; it must not try to render them itself.",
         "- Final text may describe or caption images already displayed by Image, but must not attempt to render images directly.",
       ].join("\n"),

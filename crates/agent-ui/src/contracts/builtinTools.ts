@@ -133,6 +133,11 @@ export type DisplayImageItemDetails = {
 
 export type DisplayImageResultDetails = {
   kind: "display_image";
+  /**
+   * `Image(display=false)`：图片字节照旧回给模型，但 UI 不渲染、也不进产物预览行。
+   * 用于模型自检（渲染截图比对源文件），避免把一次性截图当成用户产物。
+   */
+  hidden?: boolean;
   images: DisplayImageItemDetails[];
   loadMode: "inline" | "proxy" | "mixed";
   path?: string;

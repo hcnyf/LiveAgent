@@ -556,6 +556,8 @@ export function getNativeDisplayImagePayload(item: ToolTraceItem) {
   if (!result || result.isError || getBuiltinResultKind(result) !== "display_image") {
     return null;
   }
+  // `display: false`（模型自检）：结果只给模型看，UI 不渲染也不进产物行。
+  if ((result.details as DisplayImageResultDetails | undefined)?.hidden === true) return null;
 
   const cached = displayImagePayloadCache.get(result);
   if (cached !== undefined) return cached;
