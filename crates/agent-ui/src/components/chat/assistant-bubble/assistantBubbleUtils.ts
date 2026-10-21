@@ -1146,7 +1146,7 @@ export function collectWorkPreviewItems(
     if (entry.block.kind === "tool") push(entry.block.item);
     else if (entry.block.kind === "toolGroup") entry.block.items.forEach(push);
   }
-  return dropRasterizedSvgPreviews(items);
+  return filterPreviewArtifacts(items);
 }
 
 /** `Image` 的 `display=false`：结果照旧进模型上下文/工具结果，但不作为用户可见产物。 */
@@ -1246,8 +1246,12 @@ function isRasterPreviewOfSvg(raster: PreviewImageRef, svg: PreviewImageRef) {
  * 同一回合里既展示了 SVG 源文件、又展示了它的位图预览（自检截图）时，去掉位图：
  * PNG 永远静止，留着会把"能播 SMIL 的 SVG"顶掉。只按同目录配对，避免误伤真正的
  * 位图产物（`photo.png` 与 `drawing.svg` 同目录时都会保留）。
+ *
+ * 另外：下划线开头的位图（`_preview.png`、`_shot.png` …）是工具/脚本自检产物的
+ * 约定名，**无条件**不进产物行。模型常跨回合重渲染（改一版截一张），配对规则看不到
+ * 上一轮展示的 SVG，这类内部截图就会单独占一行、看起来像交付物。
  */
-export function dropRasterizedSvgPreviews(items: readonly ToolTraceItem[]): ToolTraceItem[] {
+export function filterPreviewArtifacts(items: readonly ToolTraceItem[]): ToolTraceItem[] {
   const refsByItem = new Map<ToolTraceItem, PreviewImageRef[]>();
   const svgRefs: PreviewImageRef[] = [];
   for (const item of items) {
@@ -1257,12 +1261,18 @@ export function dropRasterizedSvgPreviews(items: readonly ToolTraceItem[]): Tool
       if (ref.isSvg) svgRefs.push(ref);
     }
   }
-  if (svgRefs.length === 0) return [...items];
   return items.filter((item) => {
     const refs = refsByItem.get(item) ?? [];
     if (refs.length === 0 || refs.some((ref) => ref.isSvg)) return true;
+    if (refs.every(isInternalPreviewRaster)) return false;
+    if (svgRefs.length === 0) return true;
     return !refs.every((ref) => svgRefs.some((svg) => isRasterPreviewOfSvg(ref, svg)));
   });
+}
+
+/** `_` 前缀的位图 = 工具自检截图，不作为用户产物。 */
+function isInternalPreviewRaster(ref: PreviewImageRef) {
+  return !ref.isSvg && RASTER_PREVIEW_EXTENSIONS.has(ref.ext) && ref.stem.startsWith("_");
 }
 
 export function isBuiltinShareToolName(name: string) {

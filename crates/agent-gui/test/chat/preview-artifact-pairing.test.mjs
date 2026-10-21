@@ -5,7 +5,7 @@ import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 const loader = createTsModuleLoader();
 const {
   collectWorkPreviewItems,
-  dropRasterizedSvgPreviews,
+  filterPreviewArtifacts,
   isHiddenDisplayImage,
 } = loader.loadModule("@liveagent/ui/components/chat/assistant-bubble/assistantBubbleUtils.ts");
 
@@ -37,12 +37,12 @@ test("a rasterized preview of a displayed SVG is dropped from the artifact row",
 
   // 这一轮的真实形态：先 Image(svg)，再 Image(headless Chrome 截的 _preview.png)。
   assert.deepEqual(
-    dropRasterizedSvgPreviews([svg, screenshot]).map((item) => item.toolCall.id),
+    filterPreviewArtifacts([svg, screenshot]).map((item) => item.toolCall.id),
     ["c1"],
   );
   // 反过来（截图先出现）同样只保留 SVG。
   assert.deepEqual(
-    dropRasterizedSvgPreviews([screenshot, svg]).map((item) => item.toolCall.id),
+    filterPreviewArtifacts([screenshot, svg]).map((item) => item.toolCall.id),
     ["c1"],
   );
 });
@@ -53,7 +53,7 @@ test("same-stem and suffixed raster previews are treated as the SVG's bitmap", (
   const suffixed = displayable("c3", "charts/Sunset_Preview.png", "image/png");
 
   assert.deepEqual(
-    dropRasterizedSvgPreviews([svg, sameStem, suffixed]).map((item) => item.toolCall.id),
+    filterPreviewArtifacts([svg, sameStem, suffixed]).map((item) => item.toolCall.id),
     ["c1"],
   );
 });
@@ -61,16 +61,32 @@ test("same-stem and suffixed raster previews are treated as the SVG's bitmap", (
 test("unrelated bitmaps and other directories are kept", () => {
   const svg = displayable("c1", "charts/sunset.svg", "image/svg+xml");
   const photo = displayable("c2", "charts/photo.png", "image/png");
-  const otherDir = displayable("c3", "screenshots/_preview.png", "image/png");
+  const otherDir = displayable("c3", "screenshots/overview.png", "image/png");
 
   assert.deepEqual(
-    dropRasterizedSvgPreviews([svg, photo, otherDir]).map((item) => item.toolCall.id),
+    filterPreviewArtifacts([svg, photo, otherDir]).map((item) => item.toolCall.id),
     ["c1", "c2", "c3"],
   );
-  // 没有 SVG 时不做任何删减。
+  // 没有 SVG 时不做配对删减。
   assert.deepEqual(
-    dropRasterizedSvgPreviews([photo, otherDir]).map((item) => item.toolCall.id),
+    filterPreviewArtifacts([photo, otherDir]).map((item) => item.toolCall.id),
     ["c2", "c3"],
+  );
+});
+
+test("internal underscore previews never become artifacts, even across turns", () => {
+  // 模型在后续回合重渲染后截的自检图：本回合没有 SVG 可配对，也不能当产物。
+  const screenshot = displayable("c1", "_preview.png", "image/png");
+  assert.deepEqual(filterPreviewArtifacts([screenshot]), []);
+  assert.deepEqual(
+    collectWorkPreviewItems([{ key: "e", block: { kind: "tool", key: "e", item: screenshot } }]),
+    [],
+  );
+  // 不是下划线约定的同名文件仍按普通位图展示（可能是用户要的截图）。
+  const named = displayable("c2", "preview.png", "image/png");
+  assert.deepEqual(
+    filterPreviewArtifacts([named]).map((item) => item.toolCall.id),
+    ["c2"],
   );
 });
 
