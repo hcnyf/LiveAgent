@@ -1135,18 +1135,105 @@ export function getBuiltinResultKind(result?: ToolResultMessage) {
 export function collectWorkPreviewItems(
   entries: readonly AssistantTurnLayoutEntry[],
 ): ToolTraceItem[] {
-  const items: ToolTraceItem[] = [];
-  const push = (item: ToolTraceItem) => {
-    if (getBuiltinResultKind(item.toolResult) !== "display_image") return;
-    // `Image(display=false)`：给模型看、不给用户看（自检截图），不进产物行。
-    if (isHiddenDisplayImage(item.toolResult)) return;
-    items.push(item);
+  const toolItems: ToolTraceItem[] = [];
+  const pushTool = (item: ToolTraceItem) => {
+    toolItems.push(item);
   };
   for (const entry of entries) {
-    if (entry.block.kind === "tool") push(entry.block.item);
-    else if (entry.block.kind === "toolGroup") entry.block.items.forEach(push);
+    if (entry.block.kind === "tool") pushTool(entry.block.item);
+    else if (entry.block.kind === "toolGroup") entry.block.items.forEach(pushTool);
   }
-  return filterPreviewArtifacts(items);
+
+  const items = toolItems.filter((item) => {
+    if (getBuiltinResultKind(item.toolResult) !== "display_image") return false;
+    // `Image(display=false)`：给模型看、不给用户看（自检截图），不进产物行。
+    return !isHiddenDisplayImage(item.toolResult);
+  });
+  const kept = filterPreviewArtifacts(items);
+  if (kept.length === items.length) return kept;
+
+  // 被挡掉的是内部截图：如果这一轮在同目录写过 SVG 源文件，用写入内容补一行，
+  // 否则用户会看到「什么都没产出」——而实际上源文件已经改好了。
+  const dropped = items.filter((item) => !kept.includes(item));
+  return [...kept, ...buildSvgSourceArtifacts(toolItems, dropped)];
+}
+
+/** 同回合内写过、且与「被挡掉的内部截图」同目录的 SVG 源文件，按写入内容补成产物。 */
+function buildSvgSourceArtifacts(
+  toolItems: readonly ToolTraceItem[],
+  droppedRasters: readonly ToolTraceItem[],
+): ToolTraceItem[] {
+  const droppedDirs = new Set<string>();
+  for (const item of droppedRasters) {
+    for (const ref of readDisplayImageRefs(item.toolResult)) droppedDirs.add(ref.dir);
+  }
+  if (droppedDirs.size === 0) return [];
+
+  const artifacts: ToolTraceItem[] = [];
+  const seen = new Set<string>();
+  for (const item of toolItems) {
+    if (item.toolCall.name !== "Write") continue;
+    const details = item.toolResult?.details as
+      | { kind?: unknown; path?: unknown; displayPath?: unknown }
+      | undefined;
+    if (!details || details.kind !== "write") continue;
+    const rawPath =
+      typeof details.displayPath === "string" && details.displayPath.trim()
+        ? details.displayPath
+        : typeof details.path === "string"
+          ? details.path
+          : "";
+    const parts = splitPreviewImagePath(rawPath);
+    if (!parts || parts.ext !== "svg" || !droppedDirs.has(parts.dir) || seen.has(rawPath)) continue;
+    const content = item.toolCall.arguments?.content;
+    if (typeof content !== "string" || !/^\s*<svg[\s>]/i.test(content)) continue;
+    const data = encodeUtf8Base64(content);
+    if (!data) continue;
+    seen.add(rawPath);
+    artifacts.push(createSvgSourceArtifact(item, rawPath, data));
+  }
+  return artifacts;
+}
+
+/** 由一次 `Write` 的内容合成 `display_image` 结果，让产物行直接渲染 SVG（SMIL 可播）。 */
+function createSvgSourceArtifact(
+  writeItem: ToolTraceItem,
+  path: string,
+  data: string,
+): ToolTraceItem {
+  const id = `${writeItem.toolCall.id || "write"}:svg-source`;
+  return {
+    toolCall: { type: "toolCall", id, name: "Image", arguments: { path } },
+    toolResult: {
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "Image",
+      isError: false,
+      content: [{ type: "image", mimeType: "image/svg+xml", data }],
+      details: {
+        kind: "display_image",
+        loadMode: "inline",
+        path,
+        mimeType: "image/svg+xml",
+        images: [{ path, mimeType: "image/svg+xml", sourceType: "path", renderMode: "inline" }],
+      },
+    } as ToolResultMessage,
+  };
+}
+
+const MAX_SYNTHESIZED_SVG_CHARS = 512_000;
+
+/** UTF-8 → base64（btoa 只吃 latin1，SVG 里常有中文标题）。超过上限直接放弃合成。 */
+function encodeUtf8Base64(text: string): string | null {
+  if (!text || text.length > MAX_SYNTHESIZED_SVG_CHARS) return null;
+  try {
+    const bytes = new TextEncoder().encode(text);
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  } catch {
+    return null;
+  }
 }
 
 /** `Image` 的 `display=false`：结果照旧进模型上下文/工具结果，但不作为用户可见产物。 */

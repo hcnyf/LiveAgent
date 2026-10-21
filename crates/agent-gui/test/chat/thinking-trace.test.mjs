@@ -107,7 +107,7 @@ test("a settled turn re-homes image previews into an artifact row instead of sta
   // 否则收起会把图片连同预览灯箱一起卸载。
   assert.match(utilsSource, /export function collectWorkPreviewItems\(/);
   assert.match(utilsSource, /getBuiltinResultKind\(item\.toolResult\) !== "display_image"/);
-  assert.match(utilsSource, /if \(isHiddenDisplayImage\(item\.toolResult\)\) return;/);
+  assert.match(utilsSource, /isHiddenDisplayImage\(item\.toolResult\)/);
   assert.match(previewArtifactsSource, /export const PreviewArtifactsRow = memo\(/);
   assert.match(previewArtifactsSource, /<NativeDisplayImageBlock/);
   // 两个表面都要挂上这一行：共享面（RoundContent）+ GUI 自有面（footer unit）。

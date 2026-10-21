@@ -115,3 +115,38 @@ test("collectWorkPreviewItems skips hidden Image results and pairs the rest", ()
     ["c1"],
   );
 });
+
+test("a screenshot-only turn falls back to the SVG it just wrote", () => {
+  const svgSource = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>';
+  const write = {
+    toolCall: { id: "w1", name: "Write", arguments: { path: "pelican.svg", content: svgSource } },
+    toolResult: {
+      role: "toolResult",
+      toolCallId: "w1",
+      toolName: "Write",
+      isError: false,
+      details: { kind: "write", path: "pelican.svg", displayPath: "pelican.svg" },
+      content: [],
+    },
+  };
+  const screenshot = displayable("c1", "_preview.png", "image/png");
+
+  const items = collectWorkPreviewItems([toolEntry(write), toolEntry(screenshot)]);
+  assert.equal(items.length, 1);
+  const [item] = items;
+  assert.equal(item.toolCall.name, "Image");
+  assert.equal(item.toolResult.details.images[0].path, "pelican.svg");
+  assert.equal(item.toolResult.details.mimeType, "image/svg+xml");
+  assert.equal(
+    Buffer.from(item.toolResult.content[0].data, "base64").toString("utf8"),
+    svgSource,
+  );
+
+  // 别的目录里的写入不算同一份产物。
+  const otherDirWrite = {
+    ...write,
+    toolCall: { ...write.toolCall, id: "w2", arguments: { path: "other/pelican.svg", content: svgSource } },
+    toolResult: { ...write.toolResult, details: { kind: "write", path: "other/pelican.svg", displayPath: "other/pelican.svg" } },
+  };
+  assert.deepEqual(collectWorkPreviewItems([toolEntry(otherDirWrite), toolEntry(screenshot)]), []);
+});
