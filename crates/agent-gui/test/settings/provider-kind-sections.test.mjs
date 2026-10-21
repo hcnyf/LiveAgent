@@ -18,9 +18,10 @@ const providerModalSource = readShared("ProviderModal.tsx");
 const providerModalViewSource = readShared("ProviderModalView.tsx");
 
 test("image category only offers providers with an image API", () => {
+  // 新增供应商时 OpenAI 兼容（codex）置顶。
   assert.deepEqual(presentation.providerTabsForKind("chat"), [
-    "claude_code",
     "codex",
+    "claude_code",
     "gemini",
     "xai",
     "deepseek",

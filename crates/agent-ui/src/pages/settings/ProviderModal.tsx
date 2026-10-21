@@ -65,6 +65,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ProviderModalView } from "./ProviderModalView";
 import {
   customHeaderIssueMessage,
+  DEFAULT_PROVIDER_REQUEST_FORMAT,
   getCustomHeaderIssue,
   getProviderLabel,
   itemsByIdOrder,
@@ -199,7 +200,7 @@ function useProviderModalController({
     () => new Map(),
   );
   const [requestFormat, setRequestFormat] = useState<CodexRequestFormat>(
-    initialData?.requestFormat ?? "openai-responses",
+    initialData?.requestFormat ?? DEFAULT_PROVIDER_REQUEST_FORMAT,
   );
   const [useSystemProxy, setUseSystemProxy] = useState(initialData?.useSystemProxy ?? false);
   const [streamRetryMode, setStreamRetryMode] = useState<"default" | "off" | "custom">(

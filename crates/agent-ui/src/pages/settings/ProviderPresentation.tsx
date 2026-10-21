@@ -16,6 +16,7 @@ import {
   isValidCustomHeaderKey,
   isValidCustomHeaderValue,
 } from "@liveagent/ui/lib/providers/customHeaders";
+import type { CodexRequestFormat } from "@liveagent/ui/lib/settings/types";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import type { ReactNode } from "react";
 
@@ -98,7 +99,8 @@ export function UsagePlanLine({ plan }: { plan: UsagePlanDisplay }) {
   );
 }
 
-export const PROVIDER_TABS: ProviderId[] = ["claude_code", "codex", "gemini", "xai", "deepseek"];
+// 新增供应商时的协议顺序：OpenAI 兼容（codex）置顶——中转/自建端点绝大多数走它。
+export const PROVIDER_TABS: ProviderId[] = ["codex", "claude_code", "gemini", "xai", "deepseek"];
 
 /**
  * 生图供应商可选的协议子集：`claude_code` / `deepseek` 无生图 API、`xai` 本期不做
@@ -110,6 +112,12 @@ export const IMAGE_PROVIDER_TABS: ProviderId[] = ["codex", "gemini"];
 export function providerTabsForKind(kind: ProviderKind): ProviderId[] {
   return kind === "image" ? IMAGE_PROVIDER_TABS : PROVIDER_TABS;
 }
+
+/**
+ * 新增 codex 类型供应商时的默认请求格式：Chat Completions。
+ * 官方 OpenAI 端点想走 Responses API 时在表单里显式切换。
+ */
+export const DEFAULT_PROVIDER_REQUEST_FORMAT: CodexRequestFormat = "openai-completions";
 
 const PROVIDER_LABELS: Record<ProviderId, string> = {
   claude_code: "Anthropic",

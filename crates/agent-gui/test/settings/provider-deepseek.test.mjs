@@ -13,15 +13,25 @@ const importLoader = createTsModuleLoader({
 });
 const providerImports = importLoader.loadModule("src/agent-ui-adapters/providerSettings.tsx");
 
-test("provider settings render DeepSeek as the fifth provider tab", () => {
+test("OpenAI-compatible leads the provider tabs and DeepSeek stays available", () => {
+  // 新增供应商时 OpenAI 兼容置顶（中转/自建端点最常见）。
   assert.deepEqual(presentation.PROVIDER_TABS, [
-    "claude_code",
     "codex",
+    "claude_code",
     "gemini",
     "xai",
     "deepseek",
   ]);
   assert.equal(presentation.getProviderLabel("deepseek"), "DeepSeek");
+});
+
+test("new providers lead with OpenAI-compatible and default to chat completions", () => {
+  // 类别筛选后的第一条就是 OpenAI 兼容（新增供应商的默认落点）。
+  assert.equal(presentation.providerTabsForKind("chat")[0], "codex");
+  // 生图类别的协议子集不受影响。
+  assert.deepEqual(presentation.providerTabsForKind("image"), ["codex", "gemini"]);
+  // 新建供应商的请求格式默认走 Chat Completions（官方端点可切 Responses）。
+  assert.equal(presentation.DEFAULT_PROVIDER_REQUEST_FORMAT, "openai-completions");
 });
 
 test("desktop gateway bridge accepts DeepSeek and still rejects unknown provider types", () => {
