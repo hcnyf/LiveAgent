@@ -10,6 +10,7 @@ import { toModelValue } from "@/lib/providers/llm";
 import {
   type AppSettings,
   applyConversationThinking,
+  applyModelSwitchSelection,
   applyThinkingPatchToSelection,
   type ChatRuntimeControls,
   findProviderModelConfig,
@@ -17,7 +18,6 @@ import {
   isAgentDevMode,
   normalizeChatRuntimeControlsForProvider,
   resolveConfiguredThinkingAlwaysOn,
-  resolveEffectiveDefaultThinkingLevel,
   resolveWorkspaceResources,
   type SelectedModel,
   setSelectedModel,
@@ -171,25 +171,15 @@ export function useGatewayChatConfiguration({
     (selection: SelectedModel) => {
       const targetConversationId = displayedConversationId.trim();
       if (targetConversationId) {
-        // 换模型时把思考程度同步到新模型的默认档（未手选默认档时=已勾选的最高档）；
-        // 同一模型重复点选不清掉用户手选的档位。
-        const sameModel =
-          activeSelectedModel?.customProviderId === selection.customProviderId &&
-          activeSelectedModel?.model === selection.model;
-        const defaultReasoning =
-          sameModel && activeSelectedModel?.reasoning
-            ? undefined
-            : resolveEffectiveDefaultThinkingLevel(
-                settings.customProviders.find((item) => item.id === selection.customProviderId),
-                selection.model,
-              );
+        // 换模型：思考程度回到新模型的默认档，旧模型的「关闭思考（off）」不跟随。
+        const nextSelection = applyModelSwitchSelection(
+          activeSelectedModel,
+          selection,
+          settings.customProviders.find((item) => item.id === selection.customProviderId),
+        );
         setConversationModelOverrides((prev) => {
           const next = new Map(prev);
-          next.set(targetConversationId, {
-            ...activeSelectedModel,
-            ...selection,
-            ...(defaultReasoning ? { reasoning: defaultReasoning } : {}),
-          });
+          next.set(targetConversationId, nextSelection);
           return next;
         });
       }

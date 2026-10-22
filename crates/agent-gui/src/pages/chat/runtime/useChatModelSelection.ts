@@ -8,6 +8,7 @@ import { toModelValue } from "../../../lib/providers/llm";
 import {
   type AppSettings,
   applyConversationThinking,
+  applyModelSwitchSelection,
   applyThinkingPatchToSelection,
   type ChatRuntimeControls,
   findProviderModelConfig,
@@ -16,7 +17,6 @@ import {
   normalizeSelectedModelForProviders,
   parseSelectedModelJson,
   resolveConfiguredThinkingAlwaysOn,
-  resolveEffectiveDefaultThinkingLevel,
   type SelectedModel,
   serializeSelectedModelJson,
   setSelectedModel,
@@ -127,24 +127,16 @@ export function useChatModelSelection(params: UseChatModelSelectionParams) {
     (selection: SelectedModel) => {
       const conversationId = currentConversationIdRef.current;
       const previous = conversationRuntimeCacheRef.current.get(conversationId)?.selectedModel;
-      // 换模型时把思考程度同步到新模型的默认档（未手选默认档时=已勾选的最高档）；
-      // 早先是「保留会话已有的思考设置」，会把旧模型的档位带到新模型上。
-      // 同一模型重复点选（选择器置顶行）不清掉用户手选的档位。
-      const sameModel =
-        previous?.customProviderId === selection.customProviderId &&
-        previous?.model === selection.model;
-      const defaultReasoning =
-        sameModel && previous?.reasoning
-          ? undefined
-          : resolveEffectiveDefaultThinkingLevel(
-              settings.customProviders.find((item) => item.id === selection.customProviderId),
-              selection.model,
-            );
-      saveConversationSelection(conversationId, {
-        ...previous,
-        ...selection,
-        ...(defaultReasoning ? { reasoning: defaultReasoning } : {}),
-      });
+      // 换模型：思考程度回到新模型的默认档，旧模型的「关闭思考（off）」不跟随；
+      // 同一模型重复点选（选择器置顶行）保留用户手选的档位。
+      saveConversationSelection(
+        conversationId,
+        applyModelSwitchSelection(
+          previous,
+          selection,
+          settings.customProviders.find((item) => item.id === selection.customProviderId),
+        ),
+      );
       setSettings((prev) => setSelectedModel(prev, selection));
     },
     [

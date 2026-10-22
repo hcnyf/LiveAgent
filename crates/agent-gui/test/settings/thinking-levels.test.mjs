@@ -32,6 +32,7 @@ const {
   resolveConfiguredThinkingAlwaysOn,
   resolveConfiguredThinkingLevels,
   resolveEffectiveDefaultThinkingLevel,
+  applyModelSwitchSelection,
 } = loader.loadModule("src/lib/settings/index.ts");
 
 const BASE_MODEL = { id: "k3", contextWindow: 258000, maxOutputToken: 32000 };
@@ -362,4 +363,49 @@ test("resolveConfiguredThinkingAlwaysOn follows the declaration, then the catalo
   assert.equal(resolveConfiguredThinkingAlwaysOn("xai", undefined, "grok-4.5"), true);
   assert.equal(resolveConfiguredThinkingAlwaysOn("deepseek", undefined, "deepseek-v4-flash"), false);
   assert.equal(resolveConfiguredThinkingAlwaysOn(undefined, { type: "xai" }, "grok-4.5"), true);
+});
+
+test("switching models resets the thinking level instead of carrying over off", () => {
+  const provider = {
+    type: "deepseek",
+    models: [
+      { id: "deepseek-v4-pro", thinkingLevels: ["low", "high", "max"] },
+      { id: "deepseek-v4-flash", thinkingLevels: ["high"] },
+      { id: "deepseek-no-thinking" },
+    ],
+  };
+  // 旧模型的「关闭思考」是 thinkingEnabled=false（档位菜单的 off 只改开关）。
+  const previous = {
+    customProviderId: "p1",
+    model: "deepseek-v4-pro",
+    thinkingEnabled: false,
+    reasoning: "low",
+  };
+
+  const switched = applyModelSwitchSelection(
+    previous,
+    { customProviderId: "p1", model: "deepseek-v4-flash" },
+    provider,
+  );
+  assert.equal(switched.thinkingEnabled, true);
+  assert.equal(switched.reasoning, "high");
+
+  // 同模型重复点选：保留用户手选的档位与开关。
+  const same = applyModelSwitchSelection(
+    previous,
+    { customProviderId: "p1", model: "deepseek-v4-pro" },
+    provider,
+  );
+  assert.equal(same.thinkingEnabled, false);
+  assert.equal(same.reasoning, "low");
+
+  // 没有任何档位声明：清空思考字段，交给运行时按目录/全局默认决定。
+  const undeclared = applyModelSwitchSelection(
+    previous,
+    { customProviderId: "p1", model: "deepseek-no-thinking" },
+    provider,
+  );
+  // 没有档位声明：不写档位（交给运行时），但思考开关要回到默认 on。
+  assert.equal("reasoning" in undeclared, false);
+  assert.equal(undeclared.thinkingEnabled, true);
 });

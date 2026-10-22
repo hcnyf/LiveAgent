@@ -181,10 +181,16 @@ export const ComposerModelControls = memo(function ComposerModelControls(
   // 由共享层按「模型桶 → 供应商桶 → 默认」解析并钳制,旧的「档位不在选项表
   // 就重置为默认档」自愈会把其他模型选的表外档从全局存储里抹掉,是跨会话
   // 串档/重置的写入口(按模型存储改造后已移除,见 ChatRuntimeControls)。
+  //
+  // 回写走 ref: 回调身份每次渲染都会变(依赖会话选择),若把它放进依赖且回写因
+  // 某些原因没落到展示值上,就会「effect 重跑 → 再回写 → 再重跑」自激,
+  // 表现为 React error #185(Maximum update depth exceeded)。
+  const thinkingCorrectionRef = useRef(onChatRuntimeControlsChange);
+  thinkingCorrectionRef.current = onChatRuntimeControlsChange;
   useEffect(() => {
     if (!(thinkingAlwaysOn && !chatRuntimeControls.thinkingEnabled)) return;
-    onChatRuntimeControlsChange({ thinkingEnabled: true });
-  }, [chatRuntimeControls.thinkingEnabled, onChatRuntimeControlsChange, thinkingAlwaysOn]);
+    thinkingCorrectionRef.current({ thinkingEnabled: true });
+  }, [chatRuntimeControls.thinkingEnabled, thinkingAlwaysOn]);
 
   const normalizedSearch = modelSearch.trim().toLowerCase();
   const groups = sortModelOptionGroups(groupModelOptionsByProvider(modelOptions), providerSortMode);

@@ -56,7 +56,7 @@ test("thinking patches become the conversation selection; other patches do not",
   assert.equal(settings.applyThinkingPatchToSelection(undefined, current, { reasoning: "low" }), undefined);
 });
 
-test("desktop saves thinking and model per conversation and keeps thinking across model switches", () => {
+test("desktop saves thinking and model per conversation and resets thinking on model switch", () => {
   const effects = [];
   const hookLoader = createTsModuleLoader({
     mocks: {
@@ -103,7 +103,9 @@ test("desktop saves thinking and model per conversation and keeps thinking acros
   currentId.current = "a";
   assert.equal(render().chatRuntimeControlsForCurrentProvider.reasoning, "low");
   render().handleSelectModel(second);
-  assert.deepEqual(cache.get("a").selectedModel, { ...second, thinkingEnabled: true, reasoning: "low" });
+  // 换模型：思考程度回到新模型的默认档（gpt-5 没有自定义档位 → 清掉 reasoning，
+  // 由运行时按目录/全局默认决定），思考开关回 on，不再沿用上一个模型的 low。
+  assert.deepEqual(cache.get("a").selectedModel, { ...second, thinkingEnabled: true });
   assert.deepEqual(app.selectedModel, second, "global default records only the model");
   currentId.current = "b";
   const b = render();

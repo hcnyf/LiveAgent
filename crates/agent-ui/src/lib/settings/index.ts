@@ -630,6 +630,33 @@ export function resolveEffectiveDefaultThinkingLevel(
 }
 
 /**
+ * 切换模型后的会话选择：思考程度回到**新模型的默认档**。
+ *
+ * `off` 在 UI 上写作 `thinkingEnabled: false`（档位菜单的 off 选项只改开关），所以
+ * 换模型时必须把 `thinkingEnabled` 一并清掉——否则旧模型关掉的思考会原样带过去，
+ * 新模型若又不允许关闭，就会出现「显示 off + 档位表里没有 off」的非法组合。
+ * 同一模型重复点选不清档位，避免把用户手选的档位抹掉。
+ */
+export function applyModelSwitchSelection(
+  previous: SelectedModel | undefined,
+  selection: SelectedModel,
+  provider: ReasoningLevelsProvider | undefined,
+): SelectedModel {
+  const sameModel =
+    previous?.customProviderId === selection.customProviderId &&
+    previous?.model === selection.model;
+  const next: SelectedModel = sameModel ? { ...previous, ...selection } : { ...selection };
+  if (sameModel) return next;
+
+  const defaultLevel = resolveEffectiveDefaultThinkingLevel(provider, selection.model);
+  // 思考默认开着；只有该模型的默认档本身就是 off 时才关掉。这里显式写 true 而不是
+  // 省略字段：全局默认可能已被「上一个模型选 off」写成 false，省略会继续沿用 off。
+  next.thinkingEnabled = defaultLevel ? defaultLevel !== "off" : true;
+  if (defaultLevel) next.reasoning = defaultLevel;
+  return next;
+}
+
+/**
  * 思考是否不可关闭：**有勾选时由勾选里是否含 "off" 决定**（spec ④-3），
  * 未自定义时回落目录的 `alwaysOn`（含 xai 的 wire 限制）。
  * 注意：请求期仍由目录钳制（`map.off = null`），此处的偏差按决策 K 由设置页标注暴露。
