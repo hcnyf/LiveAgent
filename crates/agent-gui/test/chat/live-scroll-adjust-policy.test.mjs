@@ -27,10 +27,11 @@ const makeInstance = ({
   itemSizeCache: new Map(measuredKeys.map((key) => [key, 1])),
 });
 
-const makePolicy = ({ liveStartIndex = -1, following = false } = {}) =>
+const makePolicy = ({ liveStartIndex = -1, following = false, fastScrolling = false } = {}) =>
   createLiveRowScrollAdjustPolicy({
     getLiveStartIndex: () => liveStartIndex,
     isFollowing: () => following,
+    isFastScrolling: () => fastScrolling,
   });
 
 test("row entirely above the viewport keeps the default compensation", () => {
@@ -119,4 +120,16 @@ test("missing private scrollAdjustments field falls back to zero", () => {
     policy(item, 40, { scrollOffset: 1000, scrollDirection: null, itemSizeCache: new Map() }),
     true,
   );
+});
+
+test("inertial scrolling freezes every compensation until the wheel stops", () => {
+  const policy = makePolicy({ fastScrolling: true });
+  const item = makeItem({ index: 1, start: 100, size: 200 });
+  // 快速滚动期间即使是视口上方行的首次测量也不动 scrollTop——补偿会和惯性
+  // 滚动互相拉扯，表现就是「跳到不连续的片段」。
+  assert.equal(policy(item, 40, makeInstance()), false);
+  assert.equal(policy(item, -40, makeInstance()), false);
+  // 停手后（fastScrolling=false）恢复原有补偿语义。
+  const settled = makePolicy();
+  assert.equal(settled(item, 40, makeInstance()), true);
 });

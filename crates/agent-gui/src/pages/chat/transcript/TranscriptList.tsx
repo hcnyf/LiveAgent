@@ -315,6 +315,37 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
     rangeExtractor: extractVirtualRange,
   });
 
+  // 快速滚动（甩轮/触控板惯性）标记：大于 1.2px/ms 视为惯性滚动，停手 160ms 后
+  // 复位并让虚拟化重新测量一次，避免滚动期间反复写 scrollTop 造成"跳段"。
+  const fastScrollingRef = useRef(false);
+  useEffect(() => {
+    if (!scrollViewport) return;
+    let lastTop = scrollViewport.scrollTop;
+    let lastAt = performance.now();
+    let idleTimer: number | null = null;
+    const onScroll = () => {
+      const now = performance.now();
+      const top = scrollViewport.scrollTop;
+      const delta = Math.abs(top - lastTop);
+      const elapsed = Math.max(1, now - lastAt);
+      lastTop = top;
+      lastAt = now;
+      if (delta / elapsed > 1.2) fastScrollingRef.current = true;
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        idleTimer = null;
+        if (!fastScrollingRef.current) return;
+        fastScrollingRef.current = false;
+        virtualizer.measure();
+      }, 160);
+    };
+    scrollViewport.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      scrollViewport.removeEventListener("scroll", onScroll);
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+    };
+  }, [scrollViewport, virtualizer]);
+
   // TanStack exposes the resize-compensation predicate as an instance field,
   // not an option; reassigning per render keeps the closure's inputs current.
   // While following it rejects every virtualizer correction; while detached
@@ -322,6 +353,7 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = createLiveRowScrollAdjustPolicy({
     getLiveStartIndex: () => liveStartIndexRef.current,
     isFollowing: () => isViewportFollowing?.() ?? false,
+    isFastScrolling: () => fastScrollingRef.current,
   });
 
   // Prefetch near the loaded boundary once per approach. A prepend and its

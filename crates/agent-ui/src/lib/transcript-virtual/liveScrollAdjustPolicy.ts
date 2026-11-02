@@ -29,6 +29,9 @@ export type LiveRowScrollAdjustPolicyArgs = {
   getLiveStartIndex: () => number;
   // Whether the scroll-follow engine is attached to the bottom.
   isFollowing: () => boolean;
+  // 快速滚动中（滚轮/触控板甩动）：此时任何 scrollTop 补偿都会与惯性滚动打架，
+  // 表现为"跳段"。冻结补偿，停手后由虚拟化统一校正。
+  isFastScrolling?: () => boolean;
 };
 
 export function createLiveRowScrollAdjustPolicy<
@@ -41,9 +44,14 @@ export function createLiveRowScrollAdjustPolicy<
   delta: number,
   instance: Virtualizer<TScrollElement, TItemElement>,
 ) => boolean {
-  const { getLiveStartIndex, isFollowing } = args;
+  const { getLiveStartIndex, isFollowing, isFastScrolling } = args;
   return (item, delta, instance) => {
     if (isFollowing()) {
+      return false;
+    }
+    // 惯性滚动期间不写 scrollTop：补偿与浏览器自身的滚动互相拉扯，视觉上就是
+    // 偶尔跳到不连续的片段。停手（idle）后 range/measure 会一次性收敛。
+    if (isFastScrolling?.()) {
       return false;
     }
     // Un-echoed scroll writes accumulate in a private field until the next
