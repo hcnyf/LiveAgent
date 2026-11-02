@@ -29,13 +29,13 @@ import {
   resolveCurrentWorkEntryKey,
   resolveInterstitialWorkTextKeys,
   segmentWorkEntries,
-  WORK_DISCLOSURE_MAX_HEIGHT_CLASS,
 } from "./assistantBubbleUtils";
 import { CompactionSeamRow } from "./CompactionSeamRow";
 import { ThinkingDisclosure } from "./ThinkingDisclosure";
 import { MemoToolCallItem } from "./ToolCallItem";
 import { getNativeDisplayImagePayload, NativeDisplayImageBlock } from "./ToolImages";
 import { ToolTraceGroup } from "./ToolTraceGroup";
+import { WorkTextClamp } from "./WorkTextClamp";
 
 const EMPTY_RUNNING_TOOL_CALL_IDS: string[] = [];
 
@@ -188,7 +188,7 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
     if (isInterstitialWorkText) {
       // 处理过程中的正文：与思考同高的限高滚动窗口。不加 useScrollFollow——这段已经
       // 写完，静态停在顶部更符合「这是刚才那一步的正文」的语义，也不干扰会话的贴底跟随。
-      content = <div className={cn(WORK_DISCLOSURE_MAX_HEIGHT_CLASS, "pr-1")}>{content}</div>;
+      content = <WorkTextClamp className="pr-1">{content}</WorkTextClamp>;
     }
   } else {
     content = null;
