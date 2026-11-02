@@ -74,7 +74,9 @@ export function ThinkingDisclosure(props: {
     config: { reattachZonePx: 0 },
   });
 
-  const durationMs = resolveThinkingDurationMs(trackKey, active);
+  // 传文本长度作为「还在出字」的证据：工具执行期间 active 仍为真，但那段时间
+  // 不算思考（否则会显示几十分钟）。
+  const durationMs = resolveThinkingDurationMs(trackKey, active, Date.now(), text.length);
 
   // 流式中只把尾部窗口交给 Markdown：视口高度上限（见 WORK_DISCLOSURE_MAX_HEIGHT_CLASS）
   // 本来只看得到尾部，而全文重排是 O(累计思考长度)/帧。落定后展开渲染全文。

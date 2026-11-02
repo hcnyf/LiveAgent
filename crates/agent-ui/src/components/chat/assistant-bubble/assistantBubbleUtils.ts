@@ -553,7 +553,7 @@ export function segmentWorkEntries(
  * 一致（思考框比原来矮 1/3、子代理详情跟它同高），所以只留一处类名，超出滚动。
  */
 export const WORK_DISCLOSURE_MAX_HEIGHT_CLASS =
-  "max-h-[213px] overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]";
+  "max-h-[213px] overflow-y-auto pr-1 [scrollbar-gutter:stable]";
 
 /**
  * 活回合里「模型还没有写出东西」的那一截 work entry：从末尾往前扫，遇到正文或压缩

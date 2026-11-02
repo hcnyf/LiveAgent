@@ -217,3 +217,21 @@ test("a key reused by the next turn measures that turn instead of the previous o
   assert.equal(resolveThinkingDurationMs("reuse:r1:thinking-1", true, 60_000), null);
   assert.equal(resolveThinkingDurationMs("reuse:r1:thinking-1", false, 62_500), 2_500);
 });
+
+test("thinking time stops at the last reasoning delta, not at turn end", () => {
+  const key = "activity:r1:thinking-1";
+  assert.equal(resolveThinkingDurationMs(key, true, 1_000, 10), null);
+  assert.equal(resolveThinkingDurationMs(key, true, 3_000, 40), null);
+  // 之后整轮还在跑工具（active 仍为真），但文本不再增长：不该继续计时。
+  assert.equal(resolveThinkingDurationMs(key, true, 90_000, 40), null);
+  assert.equal(resolveThinkingDurationMs(key, false, 90_000, 40), 2_000);
+});
+
+test("a stale key from an unsettled previous turn restarts instead of inheriting its start", () => {
+  const key = "stale:r1:thinking-1";
+  assert.equal(resolveThinkingDurationMs(key, true, 1_000, 8), null);
+  // 上一轮被卸载、没有结算；下一轮复用同一个键时已过去很久 → 重新起表。
+  assert.equal(resolveThinkingDurationMs(key, true, 200_000, 3), null);
+  assert.equal(resolveThinkingDurationMs(key, true, 200_500, 12), null);
+  assert.equal(resolveThinkingDurationMs(key, false, 201_000, 12), 500);
+});

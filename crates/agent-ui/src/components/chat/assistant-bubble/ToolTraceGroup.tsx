@@ -266,7 +266,7 @@ function ToolTraceGroupInner(props: {
             <div
               data-tool-trace-scroll=""
               className={cn(
-                "-mx-3 flex max-h-400px flex-col gap-1 overflow-y-auto overscroll-contain px-3",
+                "-mx-3 flex max-h-400px flex-col gap-1 overflow-y-auto px-3",
                 "[scrollbar-gutter:stable]",
               )}
             >
