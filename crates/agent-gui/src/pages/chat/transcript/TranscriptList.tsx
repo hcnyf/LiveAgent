@@ -315,14 +315,23 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
     rangeExtractor: extractVirtualRange,
   });
 
-  // 快速滚动（甩轮/触控板惯性）标记：大于 1.2px/ms 视为惯性滚动，停手 160ms 后
-  // 复位并让虚拟化重新测量一次，避免滚动期间反复写 scrollTop 造成"跳段"。
+  // 惯性滚动（甩轮/触控板快速滑动）标记。
+  //
+  // 只认**用户手势之后 220ms 内**发生的滚动：切换会话、贴底跟随、还原阅读位置
+  // 都是程序化滚动，位移同样很大，若一并算成"快速滚动"，补偿会被永久冻结，
+  // 行高停留在估算值 → 内容重叠 + 反复重排（曾出现的回归就是这么来的）。
+  // 停手只复位标记，绝不调用 measure()：那会把尺寸打回估算值，制造新一轮重排。
   const fastScrollingRef = useRef(false);
   useEffect(() => {
     if (!scrollViewport) return;
+    fastScrollingRef.current = false;
+    let lastUserGestureAt = 0;
     let lastTop = scrollViewport.scrollTop;
     let lastAt = performance.now();
     let idleTimer: number | null = null;
+    const markUserGesture = () => {
+      lastUserGestureAt = performance.now();
+    };
     const onScroll = () => {
       const now = performance.now();
       const top = scrollViewport.scrollTop;
@@ -330,21 +339,29 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
       const elapsed = Math.max(1, now - lastAt);
       lastTop = top;
       lastAt = now;
-      if (delta / elapsed > 1.2) fastScrollingRef.current = true;
+      if (now - lastUserGestureAt < 220 && delta / elapsed > 2.5) {
+        fastScrollingRef.current = true;
+      }
       if (idleTimer !== null) window.clearTimeout(idleTimer);
       idleTimer = window.setTimeout(() => {
         idleTimer = null;
-        if (!fastScrollingRef.current) return;
         fastScrollingRef.current = false;
-        virtualizer.measure();
       }, 160);
     };
+    scrollViewport.addEventListener("wheel", markUserGesture, { passive: true });
+    scrollViewport.addEventListener("touchstart", markUserGesture, { passive: true });
+    scrollViewport.addEventListener("touchmove", markUserGesture, { passive: true });
+    scrollViewport.addEventListener("keydown", markUserGesture);
     scrollViewport.addEventListener("scroll", onScroll, { passive: true });
     return () => {
+      scrollViewport.removeEventListener("wheel", markUserGesture);
+      scrollViewport.removeEventListener("touchstart", markUserGesture);
+      scrollViewport.removeEventListener("touchmove", markUserGesture);
+      scrollViewport.removeEventListener("keydown", markUserGesture);
       scrollViewport.removeEventListener("scroll", onScroll);
       if (idleTimer !== null) window.clearTimeout(idleTimer);
     };
-  }, [scrollViewport, virtualizer]);
+  }, [scrollViewport]);
 
   // TanStack exposes the resize-compensation predicate as an instance field,
   // not an option; reassigning per render keeps the closure's inputs current.
