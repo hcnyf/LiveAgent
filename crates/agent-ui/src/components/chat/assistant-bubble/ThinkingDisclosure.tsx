@@ -67,10 +67,12 @@ export function ThinkingDisclosure(props: {
   // inner content wrapper: once max-h clamps the scroller its border box stops
   // resizing while scrollHeight keeps growing. Follow only runs while the
   // segment streams; a settled segment reads top-down.
+  // 读者已经翻到历史里（不在底部）时停止内部跟随：否则思考框会在他读旧内容
+  // 的同时把新推理滚进来，滚动过程看起来就是内容在闪/在跑。
   useScrollFollow({
     viewport: scrollViewport,
     content: scrollContent,
-    enabled: active && open,
+    enabled: active && open && !readerDetached,
     config: { reattachZonePx: 0 },
   });
 
