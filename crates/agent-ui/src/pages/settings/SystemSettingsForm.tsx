@@ -73,6 +73,7 @@ import {
   THEME_COLOR_PRESETS,
   type ThemePalette,
   type ThemePresetId,
+  withCustomPreset,
   withThemePalette,
   withThemePreset,
 } from "@liveagent/ui/lib/theme/themeColors";
@@ -1047,6 +1048,8 @@ function ThemeColorControls(props: {
   const fallback = mode === "dark" ? DARK_FALLBACK_PALETTE : LIGHT_FALLBACK_PALETTE;
   const palette = resolveThemePalette(settings.themeColors, mode) ?? fallback;
   const preset = settings.themeColors?.preset ?? "default";
+  // 记住过的自定义色（任一模式）——有它才提供「自定义」选项。
+  const hasCustomPalette = Boolean(settings.themeColors?.light || settings.themeColors?.dark);
   const presetLabel = (id: string) =>
     id === "custom" ? t("settings.themeColorPreset.custom") : t(`settings.themeColorPreset.${id}`);
 
@@ -1062,10 +1065,12 @@ function ThemeColorControls(props: {
       <Select
         value={preset}
         onValueChange={(value) => {
-          if (value === "custom") return;
           setSettings((prev) => ({
             ...prev,
-            themeColors: withThemePreset(value as ThemePresetId),
+            themeColors:
+              value === "custom"
+                ? withCustomPreset(prev.themeColors, mode, palette)
+                : withThemePreset(prev.themeColors, value as ThemePresetId),
           }));
         }}
       >
@@ -1078,11 +1083,9 @@ function ThemeColorControls(props: {
               {presetLabel(entry.id)}
             </SelectItem>
           ))}
-          {/* 「自定义」只作当前值的展示，不可手动选：手动取色时自动进入该状态。 */}
-          {preset === "custom" ? (
-            <SelectItem value="custom" disabled>
-              {presetLabel("custom")}
-            </SelectItem>
+          {/* 手动取过色之后才出现：选中即回到上一次自定义的颜色。 */}
+          {hasCustomPalette || preset === "custom" ? (
+            <SelectItem value="custom">{presetLabel("custom")}</SelectItem>
           ) : null}
         </SettingsSelectContent>
       </Select>

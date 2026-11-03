@@ -89,18 +89,24 @@ export function normalizeThemeColors(input: unknown): ThemeColors | undefined {
   };
 }
 
-/** 当前模式实际生效的调色板：预设优先，其次自定义；都没有则返回 undefined（用内置色）。 */
+/**
+ * 当前模式实际生效的调色板。
+ *
+ * `preset === "custom"` 才使用保存的自定义色；选的是具名预设就用预设色；`default`
+ * （或缺失 preset）一律回内置色——即使工具栏里还留着上一次的自定义色，也不能在
+ * 「默认」状态下偷偷生效。
+ */
 export function resolveThemePalette(
   colors: ThemeColors | undefined,
   mode: ThemeMode,
 ): ThemePalette | undefined {
   if (!colors) return undefined;
-  if (colors.preset && colors.preset !== "custom") {
+  if (colors.preset === "custom") return colors[mode];
+  if (colors.preset) {
     const preset = THEME_COLOR_PRESETS.find((entry) => entry.id === colors.preset);
-    const palette = preset?.[mode];
-    if (palette) return palette;
+    return preset?.[mode] ?? undefined;
   }
-  return colors[mode];
+  return undefined;
 }
 
 export function withThemePalette(
@@ -115,8 +121,31 @@ export function withThemePalette(
   };
 }
 
-export function withThemePreset(preset: ThemePresetId): ThemeColors | undefined {
-  return preset === "default" ? undefined : { preset };
+/**
+ * 切换预设：**保留**已保存的自定义色，这样之后再选「自定义」能回到上次手调的颜色。
+ * 「默认」只清掉 preset（外观回内置色），自定义色仍留在存储里备用。
+ */
+export function withThemePreset(
+  colors: ThemeColors | undefined,
+  preset: ThemePresetId,
+): ThemeColors | undefined {
+  const next: ThemeColors = {
+    ...colors,
+    ...(preset === "default" ? { preset: undefined } : { preset }),
+  };
+  const hasCustom = Boolean(next.light || next.dark);
+  if (!hasCustom && !next.preset) return undefined;
+  return next;
+}
+
+/** 选中「自定义」：已有自定义色就用它，否则把当前生效的颜色存成自定义起点。 */
+export function withCustomPreset(
+  colors: ThemeColors | undefined,
+  mode: ThemeMode,
+  fallback: ThemePalette,
+): ThemeColors {
+  if (colors?.[mode]) return { ...colors, preset: "custom" };
+  return withThemePalette(colors, mode, resolveThemePalette(colors, mode) ?? fallback);
 }
 
 type Hsl = { h: number; s: number; l: number };

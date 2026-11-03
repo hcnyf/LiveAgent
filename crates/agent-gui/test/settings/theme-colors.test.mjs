@@ -87,3 +87,31 @@ test("theme colors survive the local UI settings projection", async () => {
   assert.match(source, /hasChanged\(prev\.themeColors, next\.themeColors\)/);
   assert.match(source, /themeColors: next\.themeColors/);
 });
+
+test("switching presets remembers the last custom palette", () => {
+  const custom = { preset: "custom", light: { background: "#fafafa", foreground: "#111111" } };
+
+  // 切到预设：自定义色仍保留在存储里，之后再选「自定义」能回到它。
+  const sage = theme.withThemePreset(custom, "sage");
+  assert.equal(sage.preset, "sage");
+  assert.deepEqual(sage.light, custom.light);
+
+  // 「默认」只清 preset，外观回内置色，但自定义色照样留着。
+  const reset = theme.withThemePreset(custom, "default");
+  assert.equal(reset.preset, undefined);
+  assert.deepEqual(reset.light, custom.light);
+  assert.equal(theme.resolveThemePalette(reset, "light"), undefined);
+
+  // 选回「自定义」：直接恢复上次的颜色。
+  const restored = theme.withCustomPreset(sage, "light", { background: "#ffffff", foreground: "#000000" });
+  assert.equal(restored.preset, "custom");
+  assert.deepEqual(theme.resolveThemePalette(restored, "light"), custom.light);
+
+  // 没有历史自定义色时，以当前生效色作为起点。
+  const seeded = theme.withCustomPreset(undefined, "light", {
+    background: "#123456",
+    foreground: "#abcdef",
+  });
+  assert.equal(seeded.preset, "custom");
+  assert.deepEqual(seeded.light, { background: "#123456", foreground: "#abcdef" });
+});
