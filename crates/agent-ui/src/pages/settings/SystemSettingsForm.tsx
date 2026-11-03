@@ -1078,8 +1078,11 @@ function ThemeColorControls(props: {
               {presetLabel(entry.id)}
             </SelectItem>
           ))}
+          {/* 「自定义」只作当前值的展示，不可手动选：手动取色时自动进入该状态。 */}
           {preset === "custom" ? (
-            <SelectItem value="custom">{presetLabel("custom")}</SelectItem>
+            <SelectItem value="custom" disabled>
+              {presetLabel("custom")}
+            </SelectItem>
           ) : null}
         </SettingsSelectContent>
       </Select>

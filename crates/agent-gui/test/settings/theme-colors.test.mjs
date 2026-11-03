@@ -70,3 +70,20 @@ test("applying a palette writes CSS variables and clears them on reset", () => {
   theme.applyThemeColors(root, undefined, "light");
   assert.equal(vars.size, 0);
 });
+
+test("theme colors survive the local UI settings projection", async () => {
+  // 反漂移锁：themeColors 是 UI 本地设置，必须同时出现在读取、返回与写入投影里，
+  // 否则重进设置时会被静默丢弃（曾出现：回主页再进设置，预设被重置为默认）。
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("../../../agent-gui/src/lib/settings/storage.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /themeColors\?: unknown;/);
+  assert.match(source, /themeColors: normalizeThemeColors\(parsed\?\.themeColors\)/);
+  assert.match(source, /themeColors: localUi\.themeColors/);
+  assert.match(source, /themeColors: settings\.themeColors/);
+  // 只有配色变化也要触发落盘（否则改完颜色不保存）。
+  assert.match(source, /hasChanged\(prev\.themeColors, next\.themeColors\)/);
+  assert.match(source, /themeColors: next\.themeColors/);
+});

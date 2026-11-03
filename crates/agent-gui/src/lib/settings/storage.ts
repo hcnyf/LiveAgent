@@ -3,6 +3,7 @@ import {
   buildGatewaySettingsSyncPayload,
   buildGatewaySettingsSyncUpdatePayload,
 } from "@liveagent/ui/lib/settings/sync";
+import { normalizeThemeColors } from "@liveagent/ui/lib/theme/themeColors";
 import { invoke } from "@tauri-apps/api/core";
 import { type Locale, normalizeLocale } from "../../i18n/config";
 import { SettingsStorageError, type SettingsStorageErrorCode } from "./errors";
@@ -52,6 +53,7 @@ type LocalUiSettings = {
   modelFailover?: unknown;
   retryErrorSettings?: unknown;
   theme?: unknown;
+  themeColors?: unknown;
   locale?: unknown;
   closeWindowBehavior?: unknown;
 };
@@ -106,6 +108,7 @@ function readLocalUiSettings(): {
    */
   retryErrorSettings: unknown;
   theme: Theme;
+  themeColors?: AppSettings["themeColors"];
   locale: Locale;
   closeWindowBehavior: CloseWindowBehavior;
 } {
@@ -156,6 +159,7 @@ function readLocalUiSettings(): {
         modelFailover: defaults.modelFailover,
         retryErrorSettings: defaults.retryErrorSettings,
         theme: defaults.theme,
+        themeColors: defaults.themeColors,
         locale: defaults.locale,
         closeWindowBehavior: defaults.closeWindowBehavior,
       };
@@ -177,6 +181,7 @@ function readLocalUiSettings(): {
       modelFailover: parsed?.modelFailover ?? defaults.modelFailover,
       retryErrorSettings: parsed?.retryErrorSettings ?? defaults.retryErrorSettings,
       theme: normalizeTheme(parsed?.theme ?? defaults.theme),
+      themeColors: normalizeThemeColors(parsed?.themeColors),
       locale: normalizeLocale(hasStoredLocale ? parsed?.locale : defaults.locale),
       closeWindowBehavior: normalizeCloseWindowBehavior(
         parsed?.closeWindowBehavior ?? defaults.closeWindowBehavior,
@@ -192,6 +197,7 @@ function readLocalUiSettings(): {
       modelFailover: defaults.modelFailover,
       retryErrorSettings: defaults.retryErrorSettings,
       theme: defaults.theme,
+      themeColors: defaults.themeColors,
       locale: defaults.locale,
       closeWindowBehavior: defaults.closeWindowBehavior,
     };
@@ -207,6 +213,7 @@ function writeLocalUiSettings(
     | "updates"
     | "selectedModel"
     | "theme"
+    | "themeColors"
     | "locale"
     | "closeWindowBehavior"
     | "retryErrorSettings"
@@ -219,6 +226,7 @@ function writeLocalUiSettings(
     updates: settings.updates,
     selectedModel: settings.selectedModel,
     theme: settings.theme,
+    themeColors: settings.themeColors,
     locale: settings.locale,
     closeWindowBehavior: settings.closeWindowBehavior,
     retryErrorSettings: settings.retryErrorSettings,
@@ -289,6 +297,7 @@ export async function loadPersistedSettingsWithDefaults(): Promise<PersistedSett
       localUi.modelFailover) as AppSettings["modelFailover"],
     retryErrorSettings: localUi.retryErrorSettings as AppSettings["retryErrorSettings"],
     theme: localUi.theme,
+    themeColors: localUi.themeColors,
     locale: localUi.locale,
     closeWindowBehavior: localUi.closeWindowBehavior,
   });
@@ -407,6 +416,7 @@ export async function persistSettings(
     hasChanged(prev.updates, next.updates) ||
     hasChanged(prev.selectedModel ?? null, next.selectedModel ?? null) ||
     hasChanged(prev.theme, next.theme) ||
+    hasChanged(prev.themeColors, next.themeColors) ||
     hasChanged(prev.locale, next.locale) ||
     hasChanged(prev.closeWindowBehavior, next.closeWindowBehavior) ||
     hasChanged(prev.retryErrorSettings, next.retryErrorSettings)
@@ -418,6 +428,7 @@ export async function persistSettings(
       updates: next.updates,
       selectedModel: next.selectedModel,
       theme: next.theme,
+      themeColors: next.themeColors,
       locale: next.locale,
       closeWindowBehavior: next.closeWindowBehavior,
       retryErrorSettings: next.retryErrorSettings,
