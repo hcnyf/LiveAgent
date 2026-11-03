@@ -18,8 +18,7 @@
   "bundle": {
     "createUpdaterArtifacts": true,
     "targets": [
-      "nsis",
-      "msi"
+      "nsis"
     ],
     "icon": [
       "icons/32x32-windows.png",
