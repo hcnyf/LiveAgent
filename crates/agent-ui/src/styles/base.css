@@ -419,6 +419,13 @@ html.theme-background .bg-card {
   backdrop-filter: blur(12px);
 }
 
+/* 弹窗保持较高不透明度：盖在底图上的大块文字需要稳定对比度。 */
+html.theme-background [role="dialog"],
+html.theme-background [role="alertdialog"] {
+  background-color: hsl(var(--background) / 0.92);
+  backdrop-filter: blur(18px);
+}
+
 /* 设置页的面板底色同样让位，否则整块挡住底图。 */
 html.theme-background [class~="bg-settings-rail"],
 html.theme-background [class~="bg-settings-tile"],
