@@ -34,6 +34,7 @@ import {
   MAX_CHAT_TRANSCRIPT_WIDTH,
   MIN_CHAT_TRANSCRIPT_WIDTH,
 } from "@liveagent/ui/lib/transcript-width/transcriptWidthModel";
+import { normalizeThemeColors } from "../theme/themeColors";
 import {
   isImageGenerationProviderId,
   normalizeImageCount,
@@ -2220,6 +2221,9 @@ export function normalizeSettings(input?: Partial<AppSettings> | null): AppSetti
     ),
     selectedModel,
     theme: normalizeTheme(obj.theme),
+    ...(normalizeThemeColors(obj.themeColors)
+      ? { themeColors: normalizeThemeColors(obj.themeColors) }
+      : {}),
     locale: normalizeLocale(locale),
     closeWindowBehavior: normalizeCloseWindowBehavior(obj.closeWindowBehavior),
   };

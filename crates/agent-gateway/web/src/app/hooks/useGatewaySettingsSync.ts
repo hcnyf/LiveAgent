@@ -13,6 +13,7 @@ import {
   redactSettingsForWebStorage,
 } from "@liveagent/ui/lib/settings/sync";
 import { applyFontFamilies } from "@liveagent/ui/lib/shared/fontFamily";
+import { applyThemeColors } from "@liveagent/ui/lib/theme/themeColors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Locale, t } from "@/i18n/config";
 import type { GatewayWebSocketClientLike } from "@/lib/gatewaySocket";
@@ -73,7 +74,9 @@ export function useGatewaySettingsSync(params: {
   // biome-ignore lint/correctness/useExhaustiveDependencies: system theme notifications intentionally invalidate the computed theme
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle("dark", resolveEffectiveTheme(settings.theme) === "dark");
+    const mode = resolveEffectiveTheme(settings.theme);
+    root.classList.toggle("dark", mode === "dark");
+    applyThemeColors(root, settings.themeColors, mode);
   }, [settings.theme, systemThemeVersion]);
 
   useEffect(() => {

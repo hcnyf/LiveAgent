@@ -8,6 +8,7 @@ import {
   toFontFamilySelectValue,
 } from "@liveagent/adapters/systemSettings";
 import {
+  type AppSettings,
   AUTO_COMPACT_THRESHOLD_PERCENT_MAX,
   AUTO_COMPACT_THRESHOLD_PERCENT_MIN,
   type ExecutionMode,
@@ -16,6 +17,7 @@ import {
   normalizeAutoCompactThresholdPercent,
   normalizeWorkTraceDisclosure,
   resolveDefaultTimeZone,
+  resolveEffectiveTheme,
   type SystemProxyConfig,
   type SystemProxyMode,
   type SystemProxyType,
@@ -66,6 +68,14 @@ import { Select, SelectItem, SelectValue } from "@liveagent/ui/components/ui/sel
 import { Switch } from "@liveagent/ui/components/ui/switch";
 import { type Locale, SUPPORTED_LOCALES, useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
+import {
+  resolveThemePalette,
+  THEME_COLOR_PRESETS,
+  type ThemePalette,
+  type ThemePresetId,
+  withThemePalette,
+  withThemePreset,
+} from "@liveagent/ui/lib/theme/themeColors";
 import {
   AgentActivationSwitch,
   SettingsGroup,
@@ -548,6 +558,12 @@ export function SystemSettingsForm(props: SettingsSectionProps) {
         />
 
         <SettingsRow
+          title={t("settings.themeColors")}
+          description={t("settings.themeColorsDesc")}
+          control={<ThemeColorControls settings={settings} setSettings={setSettings} />}
+        />
+
+        <SettingsRow
           title={t("settings.language")}
           description={t("settings.languageDesc")}
           control={
@@ -1013,6 +1029,77 @@ export function SystemSettingsForm(props: SettingsSectionProps) {
           <option key={family} value={family} />
         ))}
       </datalist>
+    </div>
+  );
+}
+
+const LIGHT_FALLBACK_PALETTE: ThemePalette = { background: "#ffffff", foreground: "#0b1220" };
+const DARK_FALLBACK_PALETTE: ThemePalette = { background: "#181818", foreground: "#fafafa" };
+
+/** 主题配色：预设下拉 + 前景/背景取色器（浅色/深色分别保存）。 */
+function ThemeColorControls(props: {
+  settings: AppSettings;
+  setSettings: (updater: (prev: AppSettings) => AppSettings) => void;
+}) {
+  const { settings, setSettings } = props;
+  const { t } = useLocale();
+  const mode = resolveEffectiveTheme(settings.theme);
+  const fallback = mode === "dark" ? DARK_FALLBACK_PALETTE : LIGHT_FALLBACK_PALETTE;
+  const palette = resolveThemePalette(settings.themeColors, mode) ?? fallback;
+  const preset = settings.themeColors?.preset ?? "default";
+  const presetLabel = (id: string) =>
+    id === "custom" ? t("settings.themeColorPreset.custom") : t(`settings.themeColorPreset.${id}`);
+
+  const updatePalette = (patch: Partial<ThemePalette>) => {
+    setSettings((prev) => ({
+      ...prev,
+      themeColors: withThemePalette(prev.themeColors, mode, { ...palette, ...patch }),
+    }));
+  };
+
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-3">
+      <Select
+        value={preset}
+        onValueChange={(value) => {
+          if (value === "custom") return;
+          setSettings((prev) => ({
+            ...prev,
+            themeColors: withThemePreset(value as ThemePresetId),
+          }));
+        }}
+      >
+        <SettingsSelectTrigger className="w-28">
+          <SelectValue>{presetLabel(preset)}</SelectValue>
+        </SettingsSelectTrigger>
+        <SettingsSelectContent>
+          {THEME_COLOR_PRESETS.map((entry) => (
+            <SelectItem key={entry.id} value={entry.id}>
+              {presetLabel(entry.id)}
+            </SelectItem>
+          ))}
+          {preset === "custom" ? (
+            <SelectItem value="custom">{presetLabel("custom")}</SelectItem>
+          ) : null}
+        </SettingsSelectContent>
+      </Select>
+      {(
+        [
+          ["background", t("settings.themeColorBackground")],
+          ["foreground", t("settings.themeColorForeground")],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <input
+            type="color"
+            aria-label={label}
+            value={palette[key]}
+            onChange={(event) => updatePalette({ [key]: event.target.value })}
+            className="size-7 cursor-pointer rounded-md border border-border bg-transparent p-0"
+          />
+          {label}
+        </label>
+      ))}
     </div>
   );
 }

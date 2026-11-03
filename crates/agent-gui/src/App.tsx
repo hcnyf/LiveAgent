@@ -14,6 +14,7 @@ import {
 import { useSettingsOverlay } from "@liveagent/ui/lib/settings/useSettingsOverlay";
 import { applyFontFamilies } from "@liveagent/ui/lib/shared/fontFamily";
 import { cn } from "@liveagent/ui/lib/shared/utils";
+import { applyThemeColors } from "@liveagent/ui/lib/theme/themeColors";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -286,11 +287,13 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", effectiveTheme === "dark");
+    // 自定义前景/背景色（含护眼预设）随当前模式一起写进 CSS 变量。
+    applyThemeColors(root, settings.themeColors, effectiveTheme);
     // index.html 的启动脚本在 system 主题下会监听系统主题；React 接管后移除它。
     const bootWindow = window as Window & { __liveagentBootThemeCleanup?: () => void };
     bootWindow.__liveagentBootThemeCleanup?.();
     bootWindow.__liveagentBootThemeCleanup = undefined;
-  }, [effectiveTheme]);
+  }, [effectiveTheme, settings.themeColors]);
 
   useEffect(() => {
     applyFontFamilies({

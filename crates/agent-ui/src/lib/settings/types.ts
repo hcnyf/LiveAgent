@@ -1,6 +1,7 @@
 import type { Locale } from "@liveagent/app/i18n/config";
 import type { ThinkingLevel } from "@liveagent/ui/lib/models/modelThinking";
 import type { WorkspaceProjectGroup } from "@liveagent/ui/lib/workspaceProjectTypes";
+import type { ThemeColors } from "../theme/themeColors";
 
 import type { SidebarShortcuts } from "./sidebarShortcuts";
 
@@ -873,6 +874,8 @@ export type AppSettings = {
   chatRuntimeControls: ChatRuntimeControls;
   selectedModel?: SelectedModel;
   theme: Theme;
+  /** 自定义前景/背景色与护眼预设（浅/深各一套）；缺失 = 使用内置配色。 */
+  themeColors?: ThemeColors;
   locale: Locale;
   /** Desktop-only: close title-bar X to hide to tray or exit the application. */
   closeWindowBehavior: CloseWindowBehavior;
