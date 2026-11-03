@@ -124,7 +124,7 @@ export function SettingsShell<Context>(props: SettingsShellProps<Context>) {
   return (
     <div
       className={cn(
-        "flex h-full bg-background",
+        "settings-page-surface flex h-full bg-background",
         web &&
           "web:min-w-0 web:max-820:h-full web:max-820:min-h-0 web:max-820:flex-col web:max-820:overflow-hidden [&_.settings-section-actions]:min-w-0 [&_.settings-card-actions]:min-w-0",
         web && WEB_SETTINGS_CONTENT_RESPONSIVE_CLASS,

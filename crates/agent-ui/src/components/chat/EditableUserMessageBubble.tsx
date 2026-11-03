@@ -104,7 +104,7 @@ export const EditableUserMessageBubble = memo(function EditableUserMessageBubble
   return (
     <div
       className={cn(
-        "w-full max-w-user-bubble-gui rounded-2xl border border-border bg-[hsl(var(--chat-user-bg))] p-3",
+        "chat-user-bubble w-full max-w-user-bubble-gui rounded-2xl border border-border p-3",
         className,
       )}
     >
