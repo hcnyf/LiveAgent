@@ -1419,9 +1419,10 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
           ) : null}
           <div
             className={cn(
-              "composer-input-surface relative z-10 flex flex-col overflow-hidden rounded-2xl bg-background",
+              "composer-input-surface relative z-10 flex flex-col overflow-hidden rounded-2xl",
               isComposerExpanded && "min-h-0 flex-1",
             )}
+            style={{ backgroundColor: "var(--composer-surface)" }}
           >
             {pendingUploadedFiles.length > 0 ? (
               <div

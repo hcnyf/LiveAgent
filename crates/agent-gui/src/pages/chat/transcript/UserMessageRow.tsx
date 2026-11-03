@@ -87,6 +87,7 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
           "chat-user-bubble whitespace-pre-wrap rounded-2xl rounded-br-md px-4 py-2.5",
           "font-chat text-sm leading-relaxed break-words text-[hsl(var(--chat-user-fg))] [overflow-wrap:anywhere]",
         )}
+        style={{ backgroundColor: "var(--chat-user-surface)" }}
       >
         <UserAttachmentCards files={visibleFiles} workspaceRoot={workspaceRoot} />
         {item.text ? (

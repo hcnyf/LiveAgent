@@ -107,6 +107,7 @@ export const EditableUserMessageBubble = memo(function EditableUserMessageBubble
         "chat-user-bubble w-full max-w-user-bubble-gui rounded-2xl border border-border p-3",
         className,
       )}
+      style={{ backgroundColor: "var(--chat-user-surface)" }}
     >
       <UserAttachmentCards
         files={visibleAttachments}
