@@ -74,9 +74,11 @@ function normalizePalette(input: unknown): ThemePalette | undefined {
 export function normalizeThemeColors(input: unknown): ThemeColors | undefined {
   if (!input || typeof input !== "object") return undefined;
   const record = input as { preset?: unknown; light?: unknown; dark?: unknown };
+  // `custom` 不是可选预设项，但它是合法的存储状态（手调过颜色），必须保留。
   const preset =
-    typeof record.preset === "string" &&
-    (THEME_PRESET_IDS as readonly string[]).includes(record.preset)
+    record.preset === "custom" ||
+    (typeof record.preset === "string" &&
+      (THEME_PRESET_IDS as readonly string[]).includes(record.preset))
       ? record.preset
       : undefined;
   const light = normalizePalette(record.light);

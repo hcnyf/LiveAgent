@@ -115,3 +115,23 @@ test("switching presets remembers the last custom palette", () => {
   assert.equal(seeded.preset, "custom");
   assert.deepEqual(seeded.light, { background: "#123456", foreground: "#abcdef" });
 });
+
+test("the custom preset state survives settings normalization", async () => {
+  // 关键回归：`custom` 不在可选预设列表里，归一化时曾被当成非法值丢掉，
+  // 表现为「手动取色后下拉回到默认、颜色也不生效」。
+  const normalized = theme.normalizeThemeColors({
+    preset: "custom",
+    light: { background: "#fafafa", foreground: "#111111" },
+  });
+  assert.equal(normalized.preset, "custom");
+
+  const settingsLoader = createTsModuleLoader().loadModule("src/lib/settings/index.ts");
+  const settings = settingsLoader.normalizeSettings({
+    themeColors: { preset: "custom", light: { background: "#fafafa", foreground: "#111111" } },
+  });
+  assert.equal(settings.themeColors.preset, "custom");
+  assert.deepEqual(theme.resolveThemePalette(settings.themeColors, "light"), {
+    background: "#fafafa",
+    foreground: "#111111",
+  });
+});
