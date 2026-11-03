@@ -375,8 +375,10 @@ body > div:has([data-streamdown="table-fullscreen"]):not(#root) {
 }
 
 /* 主题背景图（全局玻璃拟态）。
-   背景铺满窗口且不随内容滚动；表面色改成半透明 + 轻微模糊，让底图透出来。
-   只作用于可交互界面，打印/导出时不受影响。 */
+   结构：背景图（z:-2）→ 单层 scrim（z:-1，统一压暗保证对比度）→ 内容。
+   关键点：**只在 scrim 这一层做半透明**。之前把 bg-background 自己调成 72% 透明，
+   多层容器嵌套会让 alpha 反复叠加（0.72ⁿ），主页这类深层页面几乎看不到底图，
+   设置页层数少反而"能看见一点"。 */
 html.theme-background,
 html.theme-background body,
 html.theme-background #root {
@@ -387,7 +389,7 @@ html.theme-background body::before {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   background-image: var(--theme-background-image);
   background-size: cover;
   background-position: center;
@@ -396,18 +398,38 @@ html.theme-background body::before {
   pointer-events: none;
 }
 
+/* 单层 scrim：固定压暗量，不随页面层级变化。 */
+html.theme-background body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-color: hsl(var(--background) / 0.55);
+  pointer-events: none;
+}
+
+/* 表面不再自己上色，底图/Scrim 直接透上来。 */
 html.theme-background .bg-background {
-  background-color: hsl(var(--background) / 0.72);
-  backdrop-filter: blur(10px) saturate(1.05);
+  background-color: transparent;
+  backdrop-filter: none;
 }
 
 html.theme-background .bg-card {
-  background-color: hsl(var(--card) / 0.75);
-  backdrop-filter: blur(8px);
+  background-color: hsl(var(--card) / 0.5);
+  backdrop-filter: blur(12px);
+}
+
+/* 设置页的面板底色同样让位，否则整块挡住底图。 */
+html.theme-background [class~="bg-settings-rail"],
+html.theme-background [class~="bg-settings-tile"],
+html.theme-background [class~="bg-settings-tile-hover"],
+html.theme-background [class~="bg-settings-active"] {
+  background-color: hsl(var(--background) / 0.35);
 }
 
 @media print {
-  html.theme-background body::before {
+  html.theme-background body::before,
+  html.theme-background body::after {
     display: none;
   }
 }
