@@ -321,7 +321,7 @@ export default function App() {
     root.style.setProperty("--theme-background-image", `url("${themeBackgroundUrl}")`);
     root.style.setProperty(
       "--theme-background-opacity",
-      String(settings.themeBackground?.opacity ?? 0.35),
+      String(settings.themeBackground?.opacity ?? 0.5),
     );
   }, [themeBackgroundUrl, settings.themeBackground?.opacity]);
 

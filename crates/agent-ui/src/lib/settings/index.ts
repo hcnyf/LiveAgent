@@ -257,7 +257,7 @@ function normalizeThemeBackground(input: unknown): { path: string; opacity: numb
   const opacity =
     typeof record.opacity === "number" && Number.isFinite(record.opacity)
       ? Math.min(1, Math.max(0, record.opacity))
-      : 0.35;
+      : 0.5;
   return { path, opacity };
 }
 

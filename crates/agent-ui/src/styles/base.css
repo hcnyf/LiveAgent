@@ -394,7 +394,7 @@ html.theme-background body::before {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  opacity: var(--theme-background-opacity, 0.35);
+  opacity: var(--theme-background-opacity, 0.5);
   pointer-events: none;
 }
 
@@ -404,7 +404,7 @@ html.theme-background body::after {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background-color: hsl(var(--background) / 0.55);
+  background-color: hsl(var(--background) / 0.42);
   pointer-events: none;
 }
 
@@ -415,8 +415,8 @@ html.theme-background .bg-background {
 }
 
 html.theme-background .bg-card {
-  background-color: hsl(var(--card) / 0.5);
-  backdrop-filter: blur(12px);
+  background-color: hsl(var(--card) / 0.4);
+  backdrop-filter: blur(10px);
 }
 
 /* 弹窗保持较高不透明度：盖在底图上的大块文字需要稳定对比度。 */
@@ -432,8 +432,9 @@ html.theme-background [role="alertdialog"] {
 }
 
 html.theme-background .chat-user-bubble {
-  background-color: hsl(var(--chat-user-bg) / 0.62);
-  backdrop-filter: blur(10px);
+  /* 气泡是小面积色块：太厚会看起来像实色，0.5 + 轻模糊刚好能透出纹理。 */
+  background-color: hsl(var(--chat-user-bg) / 0.42);
+  backdrop-filter: blur(6px) saturate(1.05);
 }
 
 /* 输入框：透明外壳 + 磨砂，避免看起来像一块实色面板。 */
@@ -442,8 +443,8 @@ html.theme-background [data-composer-backing] {
 }
 
 html.theme-background .composer-input-surface {
-  background-color: hsl(var(--background) / 0.72);
-  backdrop-filter: blur(16px) saturate(1.05);
+  background-color: hsl(var(--background) / 0.35);
+  backdrop-filter: blur(8px) saturate(1.08);
 }
 
 /* 设置页是整页界面，必须压住底图：否则会透出下面的对话内容。 */

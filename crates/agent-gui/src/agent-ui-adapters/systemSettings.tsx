@@ -41,7 +41,7 @@ export function SystemSettingsExtensions(props: SettingsSectionProps) {
   const { t } = useLocale();
   const trayPrefs = useTrayPrefs();
   const isMacPlatform = useMemo(() => inferRuntimePlatform() === "macos", []);
-  const backgroundOpacity = Math.round((settings.themeBackground?.opacity ?? 0.35) * 100);
+  const backgroundOpacity = Math.round((settings.themeBackground?.opacity ?? 0.5) * 100);
 
   const pickBackground = async () => {
     try {
@@ -54,7 +54,7 @@ export function SystemSettingsExtensions(props: SettingsSectionProps) {
       const stored = await invoke<string>("system_set_theme_background", { path: picked });
       setSettings((previous) => ({
         ...previous,
-        themeBackground: { path: stored, opacity: previous.themeBackground?.opacity ?? 0.35 },
+        themeBackground: { path: stored, opacity: previous.themeBackground?.opacity ?? 0.5 },
       }));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
