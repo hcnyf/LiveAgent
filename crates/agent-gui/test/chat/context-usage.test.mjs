@@ -36,6 +36,10 @@ const composerControlStylesSource = readFileSync(
   new URL("../../../agent-ui/src/lib/chat/composerControlStyles.ts", import.meta.url),
   "utf8",
 );
+const baseCssSource = readFileSync(
+  new URL("../../../agent-ui/src/styles/base.css", import.meta.url),
+  "utf8",
+);
 
 const {
   CONTEXT_USAGE_WARN_RATIO,
@@ -129,14 +133,31 @@ test("composer uses the opaque Tessera surface and a compact idle height", () =>
     classSource,
     /composer-glass-card[^\n]+rounded-2xl[^\n]+border-border\/65 bg-muted/,
   );
-  assert.match(
-    classSource,
-    /composer-input-surface[^\n]+rounded-2xl bg-background/,
-  );
+  // 输入区底色不再由 `bg-background` 类给（那会盖掉玻璃模式下的半透明），
+  // 改为内联 CSS 变量：普通主题 = muted 实色，玻璃主题 = muted + alpha。
+  assert.match(classSource, /composer-input-surface[^\n]+rounded-2xl/);
+  assert.doesNotMatch(classSource, /composer-input-surface[^\n]+bg-background/);
+  assert.match(chatComposerBarSource, /backgroundColor: "var\(--composer-surface\)"/);
   assert.match(classSource, /composer-control-deck[^\n]+min-h-8[^\n]+bg-muted/);
   assert.doesNotMatch(classSource, /composer-input-surface[^\n]+bg-white\/76/);
   assert.doesNotMatch(classSource, /composer-glass-card[^\n]+bg-black\/\[0\.035\]/);
   assert.match(mentionComposerSource, /mention-composer min-h-10 max-h-160px/);
+});
+
+test("theme background lets the composer surface show through the card", () => {
+  // 输入卡片自身的 bg-muted 是**不透明**底色：内层 .composer-input-surface 即使
+  // 是半透明，叠在它上面也只会得到一块实心面板（背景图主题下输入框"永远不透明"
+  // 的根因）。玻璃模式必须让卡片透明，颜色只由内层半透明表面提供。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-glass-card \{\n\s*background-color: transparent;/,
+  );
+  assert.match(
+    baseCssSource,
+    /--composer-surface: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\)/,
+  );
+  // 默认（无背景图）必须与原来的 bg-muted 同色，否则普通主题下输入框会变白。
+  assert.match(baseCssSource, /--composer-surface: hsl\(var\(--muted\)\);/);
 });
 
 test("composer toolbar height shrinks the deck itself, never its controls", () => {

@@ -380,8 +380,9 @@ body > div:has([data-streamdown="table-fullscreen"]):not(#root) {
    多层容器嵌套会让 alpha 反复叠加（0.72ⁿ），主页这类深层页面几乎看不到底图，
    设置页层数少反而"能看见一点"。 */
 :root {
-  /* 输入框 / 用户气泡的默认底色；玻璃模式下由下方规则改成半透明。 */
-  --composer-surface: hsl(var(--background));
+  /* 输入框 / 用户气泡的默认底色；玻璃模式下由下方规则改成半透明。
+     输入框卡片本身就是 bg-muted，所以默认值必须同色，否则普通主题下会变白。 */
+  --composer-surface: hsl(var(--muted));
   --chat-user-surface: hsl(var(--chat-user-bg));
 }
 
@@ -389,7 +390,9 @@ html.theme-background {
   /* 玻璃表面统一不透明度：一处可调，避免各块观感不一致。 */
   --glass-surface-alpha: 0.38;
   --glass-surface-strong-alpha: 0.55;
-  --composer-surface: hsl(var(--background) / var(--glass-surface-alpha));
+  /* 输入框单独一档：对齐代码输出区的 bg-muted/40，用户要求两者观感一致。 */
+  --glass-input-alpha: 0.4;
+  --composer-surface: hsl(var(--muted) / var(--glass-input-alpha));
   --chat-user-surface: hsl(var(--chat-user-bg) / var(--glass-surface-alpha));
 }
 
@@ -456,9 +459,16 @@ html.theme-background [data-composer-backing] {
   background-color: transparent;
 }
 
+/* 输入卡片自己的 bg-muted 是最容易踩的坑：它是**不透明**底色，会把内层
+   .composer-input-surface 的半透明背景整个盖住，输入框就永远像一块实心面板
+   （玻璃模式下类选择器/内联变量都"生效了"却看不出来）。这里让卡片自身透明，
+   颜色只由内层半透明表面提供。 */
+html.theme-background .composer-glass-card {
+  background-color: transparent;
+}
+
 html.theme-background .composer-input-surface {
-  /* 同上：去掉模糊，让输入框里能直接看到底图纹理。 */
-  background-color: hsl(var(--background) / var(--glass-surface-alpha));
+  /* 底色由内联的 --composer-surface 提供（行内样式优先级最高），此处只补描边。 */
   box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.7);
 }
 
