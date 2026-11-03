@@ -373,3 +373,41 @@ body > div:has([data-streamdown="table-fullscreen"]):not(#root) {
 .chat-user-trailing-newline::before {
   content: "\200b";
 }
+
+/* 主题背景图（全局玻璃拟态）。
+   背景铺满窗口且不随内容滚动；表面色改成半透明 + 轻微模糊，让底图透出来。
+   只作用于可交互界面，打印/导出时不受影响。 */
+html.theme-background,
+html.theme-background body,
+html.theme-background #root {
+  background-color: transparent;
+}
+
+html.theme-background body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--theme-background-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--theme-background-opacity, 0.35);
+  pointer-events: none;
+}
+
+html.theme-background .bg-background {
+  background-color: hsl(var(--background) / 0.72);
+  backdrop-filter: blur(10px) saturate(1.05);
+}
+
+html.theme-background .bg-card {
+  background-color: hsl(var(--card) / 0.75);
+  backdrop-filter: blur(8px);
+}
+
+@media print {
+  html.theme-background body::before {
+    display: none;
+  }
+}

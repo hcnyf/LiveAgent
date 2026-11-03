@@ -238,8 +238,19 @@ export const EN_US_SETTINGS_TRANSLATIONS = {
   "settings.saveError": "Save failed",
   "settings.saved": "Saved",
   "settings.savedDesc": "Settings written to local storage",
+  "settings.themeBackground": "Background image",
+  "settings.themeBackgroundImage": "Window background",
+  "settings.themeBackgroundDesc":
+    "Pick an image as the window background. It is copied into the app data folder, so moving the original is safe.",
+  "settings.themeBackgroundChoose": "Choose image",
+  "settings.themeBackgroundReplace": "Replace image",
+  "settings.themeBackgroundClear": "Remove",
+  "settings.themeBackgroundOpacity": "Background opacity",
+  "settings.themeBackgroundOpacityDesc":
+    "Affects only the background layer; text and controls stay crisp.",
   "settings.themeColors": "Theme colors",
-  "settings.themeColorsDesc": "Pick custom background and text colors, or an eye-friendly preset. Light and dark are stored separately.",
+  "settings.themeColorsDesc":
+    "Pick custom background and text colors, or an eye-friendly preset. Light and dark are stored separately.",
   "settings.themeColorBackground": "Background",
   "settings.themeColorForeground": "Text",
   "settings.themeColorPreset.default": "Default",

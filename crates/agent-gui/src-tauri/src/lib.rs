@@ -326,6 +326,8 @@ macro_rules! app_invoke_handler {
             commands::system::system_resolve_dropped_workspace_folders,
             commands::system::system_classify_dropped_paths,
             commands::system::system_pick_file,
+            commands::system::system_set_theme_background,
+            commands::system::system_clear_theme_background,
             commands::system::system_sandbox_capability,
             commands::system::system_save_preview_file,
             commands::system::system_create_project_folder,

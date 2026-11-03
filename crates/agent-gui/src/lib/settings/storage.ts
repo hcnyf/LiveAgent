@@ -54,6 +54,7 @@ type LocalUiSettings = {
   retryErrorSettings?: unknown;
   theme?: unknown;
   themeColors?: unknown;
+  themeBackground?: unknown;
   locale?: unknown;
   closeWindowBehavior?: unknown;
 };
@@ -109,6 +110,7 @@ function readLocalUiSettings(): {
   retryErrorSettings: unknown;
   theme: Theme;
   themeColors?: AppSettings["themeColors"];
+  themeBackground?: AppSettings["themeBackground"];
   locale: Locale;
   closeWindowBehavior: CloseWindowBehavior;
 } {
@@ -160,6 +162,7 @@ function readLocalUiSettings(): {
         retryErrorSettings: defaults.retryErrorSettings,
         theme: defaults.theme,
         themeColors: defaults.themeColors,
+        themeBackground: defaults.themeBackground,
         locale: defaults.locale,
         closeWindowBehavior: defaults.closeWindowBehavior,
       };
@@ -182,6 +185,7 @@ function readLocalUiSettings(): {
       retryErrorSettings: parsed?.retryErrorSettings ?? defaults.retryErrorSettings,
       theme: normalizeTheme(parsed?.theme ?? defaults.theme),
       themeColors: normalizeThemeColors(parsed?.themeColors),
+      themeBackground: parsed?.themeBackground as AppSettings["themeBackground"],
       locale: normalizeLocale(hasStoredLocale ? parsed?.locale : defaults.locale),
       closeWindowBehavior: normalizeCloseWindowBehavior(
         parsed?.closeWindowBehavior ?? defaults.closeWindowBehavior,
@@ -198,6 +202,7 @@ function readLocalUiSettings(): {
       retryErrorSettings: defaults.retryErrorSettings,
       theme: defaults.theme,
       themeColors: defaults.themeColors,
+      themeBackground: defaults.themeBackground,
       locale: defaults.locale,
       closeWindowBehavior: defaults.closeWindowBehavior,
     };
@@ -214,6 +219,7 @@ function writeLocalUiSettings(
     | "selectedModel"
     | "theme"
     | "themeColors"
+    | "themeBackground"
     | "locale"
     | "closeWindowBehavior"
     | "retryErrorSettings"
@@ -227,6 +233,7 @@ function writeLocalUiSettings(
     selectedModel: settings.selectedModel,
     theme: settings.theme,
     themeColors: settings.themeColors,
+    themeBackground: settings.themeBackground,
     locale: settings.locale,
     closeWindowBehavior: settings.closeWindowBehavior,
     retryErrorSettings: settings.retryErrorSettings,
@@ -298,6 +305,7 @@ export async function loadPersistedSettingsWithDefaults(): Promise<PersistedSett
     retryErrorSettings: localUi.retryErrorSettings as AppSettings["retryErrorSettings"],
     theme: localUi.theme,
     themeColors: localUi.themeColors,
+    themeBackground: localUi.themeBackground,
     locale: localUi.locale,
     closeWindowBehavior: localUi.closeWindowBehavior,
   });
@@ -417,6 +425,7 @@ export async function persistSettings(
     hasChanged(prev.selectedModel ?? null, next.selectedModel ?? null) ||
     hasChanged(prev.theme, next.theme) ||
     hasChanged(prev.themeColors, next.themeColors) ||
+    hasChanged(prev.themeBackground ?? null, next.themeBackground ?? null) ||
     hasChanged(prev.locale, next.locale) ||
     hasChanged(prev.closeWindowBehavior, next.closeWindowBehavior) ||
     hasChanged(prev.retryErrorSettings, next.retryErrorSettings)
@@ -429,6 +438,7 @@ export async function persistSettings(
       selectedModel: next.selectedModel,
       theme: next.theme,
       themeColors: next.themeColors,
+      themeBackground: next.themeBackground,
       locale: next.locale,
       closeWindowBehavior: next.closeWindowBehavior,
       retryErrorSettings: next.retryErrorSettings,

@@ -2723,6 +2723,66 @@ pub async fn system_pick_file(
     .map_err(|e| format!("system_pick_file join 失败：{e}"))?
 }
 
+/// 主题背景图：把用户挑的图片复制到 `~/.liveagent/background/`，返回落盘后的路径。
+/// 复制而不是引用原图，避免用户移动/删除源文件后背景失效。
+#[tauri::command(rename_all = "snake_case")]
+pub async fn system_set_theme_background(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = std::path::PathBuf::from(path.trim());
+        if !source.is_file() {
+            return Err("选择的文件不存在".to_string());
+        }
+        let extension = source
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        const ALLOWED: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp"];
+        if !ALLOWED.contains(&extension.as_str()) {
+            return Err("仅支持 png / jpg / webp / gif / avif / bmp 图片".to_string());
+        }
+        let metadata = std::fs::metadata(&source).map_err(|error| format!("读取图片信息失败：{error}"))?;
+        if metadata.len() > 12 * 1024 * 1024 {
+            return Err("图片超过 12MB，请换一张更小的".to_string());
+        }
+        let dir = dirs::home_dir()
+            .ok_or_else(|| "无法定位用户目录".to_string())?
+            .join(".liveagent")
+            .join("background");
+        std::fs::create_dir_all(&dir).map_err(|error| format!("创建背景目录失败：{error}"))?;
+        // 只保留一份：换图时先清掉旧文件，避免目录无限增长。
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        let target = dir.join(format!("background.{extension}"));
+        std::fs::copy(&source, &target).map_err(|error| format!("复制背景图失败：{error}"))?;
+        Ok(target.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| format!("system_set_theme_background join 失败：{error}"))?
+}
+
+/// 移除已保存的主题背景图。
+#[tauri::command(rename_all = "snake_case")]
+pub async fn system_clear_theme_background() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(home) = dirs::home_dir() else {
+            return Ok(());
+        };
+        let dir = home.join(".liveagent").join("background");
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|error| format!("system_clear_theme_background join 失败：{error}"))?
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn system_save_preview_file(
     file_name: String,

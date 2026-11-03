@@ -283,6 +283,48 @@ export default function App() {
     });
   }, [settings.theme]);
 
+  // 主题背景图：路径变化时读成内存 data URL（避免把大图塞进设置），失败静默降级。
+  const [themeBackgroundUrl, setThemeBackgroundUrl] = useState<string | null>(null);
+  const themeBackgroundPath = settings.themeBackground?.path;
+  useEffect(() => {
+    if (!themeBackgroundPath) {
+      setThemeBackgroundUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void invoke<{ mimeType?: string; data?: string }>("fs_read_image_source", {
+      workdir: "",
+      source: themeBackgroundPath,
+      source_type: "path",
+    })
+      .then((result) => {
+        if (cancelled || !result?.data) return;
+        setThemeBackgroundUrl(`data:${result.mimeType || "image/png"};base64,${result.data}`);
+      })
+      .catch(() => {
+        if (!cancelled) setThemeBackgroundUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [themeBackgroundPath]);
+
+  // 全局玻璃拟态：把背景图挂到 <html> 上，表面色改由 base.css 的半透明规则接管。
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!themeBackgroundUrl) {
+      root.classList.remove("theme-background");
+      root.style.removeProperty("--theme-background-image");
+      return;
+    }
+    root.classList.add("theme-background");
+    root.style.setProperty("--theme-background-image", `url("${themeBackgroundUrl}")`);
+    root.style.setProperty(
+      "--theme-background-opacity",
+      String(settings.themeBackground?.opacity ?? 0.35),
+    );
+  }, [themeBackgroundUrl, settings.themeBackground?.opacity]);
+
   // 同步主题 class 到 <html> 根节点
   useEffect(() => {
     const root = document.documentElement;

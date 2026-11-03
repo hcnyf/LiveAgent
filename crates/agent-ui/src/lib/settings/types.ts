@@ -798,6 +798,9 @@ export const PROVIDER_RETRY_DEFAULT_MAX_RETRIES = 5;
 
 export type EffectiveTheme = "light" | "dark";
 
+/** 主题背景图：`opacity` 是背景层不透明度（0~1），文字不受影响。 */
+export type ThemeBackground = { path: string; opacity: number };
+
 export type Theme = EffectiveTheme | "system";
 
 export type CloseWindowBehavior = "minimize" | "exit";
@@ -876,6 +879,8 @@ export type AppSettings = {
   theme: Theme;
   /** 自定义前景/背景色与护眼预设（浅/深各一套）；缺失 = 使用内置配色。 */
   themeColors?: ThemeColors;
+  /** 全局玻璃拟态的窗口背景图（path 指向 ~/.liveagent/background/ 下的副本）。 */
+  themeBackground?: ThemeBackground;
   locale: Locale;
   /** Desktop-only: close title-bar X to hide to tray or exit the application. */
   closeWindowBehavior: CloseWindowBehavior;

@@ -135,3 +135,32 @@ test("the custom preset state survives settings normalization", async () => {
     foreground: "#111111",
   });
 });
+
+test("theme background normalizes the path and clamps opacity", () => {
+  const settingsLoader = createTsModuleLoader().loadModule("src/lib/settings/index.ts");
+  const kept = settingsLoader.normalizeSettings({
+    themeBackground: { path: " C:/pics/bg.png ", opacity: 3 },
+  });
+  assert.deepEqual(kept.themeBackground, { path: "C:/pics/bg.png", opacity: 1 });
+
+  const clamped = settingsLoader.normalizeSettings({
+    themeBackground: { path: "C:/pics/bg.png", opacity: -1 },
+  });
+  assert.equal(clamped.themeBackground.opacity, 0);
+
+  // 没有路径 = 关闭背景，不保留半截配置。
+  const dropped = settingsLoader.normalizeSettings({ themeBackground: { opacity: 0.5 } });
+  assert.equal("themeBackground" in dropped, false);
+});
+
+test("theme background survives the local UI settings projection", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(
+    new URL("../../../agent-gui/src/lib/settings/storage.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /themeBackground\?: unknown;/);
+  assert.match(source, /themeBackground: settings\.themeBackground/);
+  assert.match(source, /hasChanged\(prev\.themeBackground \?\? null, next\.themeBackground \?\? null\)/);
+  assert.match(source, /themeBackground: localUi\.themeBackground/);
+});

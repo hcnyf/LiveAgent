@@ -249,6 +249,18 @@ const CODEX_RESPONSE_SUFFIX = "/response";
 const CODEX_CHAT_COMPLETIONS_SUFFIX = "/chat/completions";
 const DEFAULT_MCP_TIMEOUT_MS = 60_000;
 
+function normalizeThemeBackground(input: unknown): { path: string; opacity: number } | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const record = input as { path?: unknown; opacity?: unknown };
+  const path = typeof record.path === "string" ? record.path.trim() : "";
+  if (!path) return undefined;
+  const opacity =
+    typeof record.opacity === "number" && Number.isFinite(record.opacity)
+      ? Math.min(1, Math.max(0, record.opacity))
+      : 0.35;
+  return { path, opacity };
+}
+
 function normalizeCodexRequestFormat(input: unknown): CodexRequestFormat | undefined {
   switch (input) {
     case "openai-completions":
@@ -2221,6 +2233,9 @@ export function normalizeSettings(input?: Partial<AppSettings> | null): AppSetti
     ),
     selectedModel,
     theme: normalizeTheme(obj.theme),
+    ...(normalizeThemeBackground(obj.themeBackground)
+      ? { themeBackground: normalizeThemeBackground(obj.themeBackground) }
+      : {}),
     ...(normalizeThemeColors(obj.themeColors)
       ? { themeColors: normalizeThemeColors(obj.themeColors) }
       : {}),
