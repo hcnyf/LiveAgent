@@ -165,6 +165,29 @@ test("theme background lets the composer surface show through the card", () => {
     baseCssSource,
     /html\.theme-background \.composer-glass-card \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
+  // 卡片与下方读数区必须连成同一条表面：底边不留圆角也不留边框线，否则中间
+  // 会形成一个"缺口"（工具栏底部圆角 vs 读数区顶部直角的观感来源）。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-color: transparent;/,
+  );
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-left-radius: 0;/,
+  );
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-right-radius: 0;/,
+  );
+  // 输入表面同理：底部圆角与底部描边都要让位，接缝处才没有断面。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-input-surface \{[\s\S]*?box-shadow: inset 0 1px 0 0 hsl\(var\(--border\) \/ 0\.7\);/,
+  );
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-input-surface \{[\s\S]*?border-bottom-left-radius: 0;/,
+  );
   assert.match(
     baseCssSource,
     /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
@@ -181,12 +204,16 @@ test("theme background glasses the left sidebar", () => {
   // bg-sidebar 是不透明实色，玻璃模式下换成同一档磨砂。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar \{\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
+  // 模糊必须放在 ::before 上并比父级少 1px：元素高度等于视口高度时 Chromium 会
+  // 直接跳过 backdrop-filter（实测 100% 高完全不模糊、少 1px 立即生效），
+  // 而侧栏正是 100vh——直接写在 .bg-sidebar 上会"透明了但没有磨砂"。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
+    /html\.theme-background \.bg-sidebar::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
+  assert.match(baseCssSource, /html\.theme-background \.bg-sidebar::before \{[\s\S]*?z-index: -1;/);
 });
 
 test("theme background glasses the composer toolbar and every popover surface", () => {

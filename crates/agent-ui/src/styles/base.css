@@ -489,13 +489,21 @@ html.theme-background [data-composer-backing] {
    的观感来源）。 */
 html.theme-background .composer-glass-card {
   background-color: transparent;
+  /* 卡片与下方读数区要连成同一条表面：底边既不留圆角也不留边框线，否则
+     两者之间会出现一个"缺口"。顶部两角仍是圆角，整体读作一块带上圆角的玻璃。 */
+  border-bottom-color: transparent;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
   -webkit-backdrop-filter: var(--glass-surface-blur);
   backdrop-filter: var(--glass-surface-blur);
 }
 
 html.theme-background .composer-input-surface {
-  /* 底色由内联的 --composer-surface 提供（行内样式优先级最高），此处只补描边。 */
-  box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.7);
+  /* 底色由内联的 --composer-surface 提供（行内样式优先级最高）。
+     描边只留顶边：底边那条线会横在卡片与读数区的接缝处，把"连起来的"切开。 */
+  box-shadow: inset 0 1px 0 0 hsl(var(--border) / 0.7);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 /* 卡片底部那条工具栏（模型/安全模式/发送）也带 bg-muted：它落在卡片内部，
@@ -523,12 +531,23 @@ html.theme-background .stats-bar-skirt {
   backdrop-filter: var(--glass-surface-blur);
 }
 
-/* 左侧边栏：bg-sidebar 是不透明实色，玻璃模式下换成磨砂。宽度只有一列，模糊
-   半径沿用正文表面那一档，性能和观感都不至于喧宾夺主。 */
+/* 左侧边栏：bg-sidebar 是不透明实色，玻璃模式下换成磨砂。
+   注意：元素高度等于视口高度时 Chromium 会**跳过** backdrop-filter（实测
+   100% 高完全不模糊，少 1px 立即生效），而侧栏正是 100vh。所以模糊放在伪
+   元素上，并让它的高度比父级少 1px；父级背景仍覆盖整高，那 1px 看不出来。 */
 html.theme-background .bg-sidebar {
+  position: relative;
   background-color: hsl(var(--sidebar-bg) / var(--glass-sidebar-alpha));
+}
+
+html.theme-background .bg-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 1px 0;
+  z-index: -1;
   -webkit-backdrop-filter: var(--glass-surface-blur);
   backdrop-filter: var(--glass-surface-blur);
+  pointer-events: none;
 }
 
 /* 设置页是整页界面，必须压住底图：否则会透出下面的对话内容。 */
