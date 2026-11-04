@@ -147,10 +147,16 @@ test("composer uses the opaque Tessera surface and a compact idle height", () =>
 test("theme background lets the composer surface show through the card", () => {
   // 输入卡片自身的 bg-muted 是**不透明**底色：内层 .composer-input-surface 即使
   // 是半透明，叠在它上面也只会得到一块实心面板（背景图主题下输入框"永远不透明"
-  // 的根因）。玻璃模式必须让卡片透明，颜色只由内层半透明表面提供。
+  // 的根因）。玻璃模式下面色统一由卡片提供：卡片是 toolbar 的父级，把 0.34 放在
+  // 这一层，输入区与工具栏（两者是兄弟节点）才必然同色——放在内层则只有输入区有。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card \{\n\s*background-color: transparent;/,
+    /html\.theme-background \.composer-glass-card \{[\s\S]*?background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
+  );
+  // 内层底色是行内 style，必须 !important 才能让位，否则卡片 + 内层叠成 0.56。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-input-surface \{[\s\S]*?background-color: transparent !important;/,
   );
   assert.match(
     baseCssSource,
@@ -204,16 +210,29 @@ test("theme background glasses the left sidebar", () => {
   // bg-sidebar 是不透明实色，玻璃模式下换成同一档磨砂。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
+  // 定位只对桌面侧栏做：移动端 SheetContent 自身是 fixed，加 relative 会把它
+  // 改成普通流元素、塌成内容高度。
+  assert.doesNotMatch(baseCssSource, /html\.theme-background \.bg-sidebar \{\n/);
   // 模糊必须放在 ::before 上并比父级少 1px：元素高度等于视口高度时 Chromium 会
   // 直接跳过 backdrop-filter（实测 100% 高完全不模糊、少 1px 立即生效），
   // 而侧栏正是 100vh——直接写在 .bg-sidebar 上会"透明了但没有磨砂"。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;[\s\S]*?z-index: 0;/,
   );
-  assert.match(baseCssSource, /html\.theme-background \.bg-sidebar::before \{[\s\S]*?z-index: -1;/);
+  // 负 z-index 会掉到父级背景与内部内容之下，被 bg-settings-rail 的底色盖住，
+  // 结果只剩透明没有磨砂。
+  assert.doesNotMatch(
+    baseCssSource,
+    /html\.theme-background \.bg-sidebar[^{]*\{[\s\S]*?z-index: -1;/,
+  );
+  // 会话列表那层 bg-settings-rail 必须让位，否则它压在磨砂上把它糊平。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.chat-history-sidebar\.bg-settings-rail \{\n\s*background-color: transparent;/,
+  );
 });
 
 test("theme background glasses the composer toolbar and every popover surface", () => {
