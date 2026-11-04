@@ -441,8 +441,10 @@ html.theme-background body::after {
   pointer-events: none;
 }
 
-/* 表面不再自己上色，底图/Scrim 直接透上来。 */
-html.theme-background .bg-background {
+/* 表面不再自己上色，底图/Scrim 直接透上来。
+   但表单控件要排除在外：输入框、下拉 trigger、勾选框都靠 .bg-background 立起来，
+   一旦被透明化就没有填充（勾选框选中时的 primary 也会被这条规则盖掉，只剩边框）。 */
+html.theme-background .bg-background:not(input):not(textarea):not(select):not(button) {
   background-color: transparent;
   backdrop-filter: none;
 }
@@ -573,14 +575,16 @@ html.theme-background [class~="bg-settings-active"] {
 }
 
 /* 左侧边栏：bg-sidebar 是不透明实色，玻璃模式下换成磨砂。
-   注意两点：
-   1) 元素高度等于视口高度时 Chromium 会**跳过** backdrop-filter（实测 100%
-      高完全不模糊，少 1px 立即生效），而侧栏正是 100vh。所以模糊放在伪元素
-      上，并让它的高度比父级少 1px。
+   注意三点：
+   1) 不用 backdrop-filter：全高元素在 Chromium 里会被直接跳过，侧栏/顶部 chrome
+      的层叠上下文也采不到页面底图。改为铺"固定模糊底图副本"（与顶部 chrome 轨道
+      同一实现、同一缩放基准）。
    2) 定位只对桌面侧栏做（移动端 SheetContent 自身是 fixed，加 relative 会把
-      它改成普通流元素）。 */
+      它改成普通流元素）。
+   3) overflow hidden 用来裁掉伪元素 -24px 的模糊溢出。 */
 html.theme-background .bg-sidebar:not([data-mobile="true"]) {
   position: relative;
+  overflow: hidden;
   background-color: hsl(var(--background) / var(--glass-sidebar-alpha));
   /* 侧栏磨砂后与内容窗同为半透明表面，两者会"融"在一起；补一条分隔线给出边界。 */
   border-right: 1px solid hsl(var(--border) / 0.7);
@@ -608,23 +612,38 @@ html.theme-background .app-workbench-chrome [class~="bg-settings-rail"]::before 
       hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5)))
     ),
     var(--theme-background-image);
-  background-size: cover;
-  background-position: center;
+  /* 与侧栏同一套缩放基准（视口尺寸 + 视口原点偏移），否则两处的山体会在
+     header 下沿错位。 */
+  background-size: 100vw 100vh;
+  background-position: 24px 24px;
   background-repeat: no-repeat;
-  background-attachment: fixed;
+  /* 不要写 background-attachment: fixed：filter 会为元素建立 containing block，
+     fixed 背景在伪元素上不绘制，整张模糊底图会消失（顶部于是又露出清晰壁纸）。 */
   filter: var(--glass-sidebar-blur);
   pointer-events: none;
 }
 
 /* 模糊层用 0 层 + 内容抬到 1 层：不用 isolation。isolate 会把侧栏变成自己的
-   backdrop root，模糊只能采样到侧栏自身背景（纯色），磨砂就看不出"拟态"了。 */
+   backdrop root，模糊只能采样到侧栏自身背景（纯色），磨砂就看不出"拟态"了。
+   这里也不再用 backdrop-filter，而是和顶部 chrome 轨道一样铺"固定模糊底图副本"：
+   两处的缩放基准都按视口（100vw × 100vh）、偏移都按视口原点算，顶部与侧栏的
+   山体走向才是连续的，不会在交界处错位。 */
 html.theme-background .bg-sidebar:not([data-mobile="true"])::before {
   content: "";
   position: absolute;
-  inset: 0 0 1px 0;
+  inset: -24px;
   z-index: 0;
-  -webkit-backdrop-filter: var(--glass-sidebar-blur);
-  backdrop-filter: var(--glass-sidebar-blur);
+  background-image:
+    linear-gradient(hsl(var(--background) / 0.42), hsl(var(--background) / 0.42)),
+    linear-gradient(
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5))),
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5)))
+    ),
+    var(--theme-background-image);
+  background-size: 100vw 100vh;
+  background-position: 24px calc(24px - var(--app-header-height, 48px));
+  background-repeat: no-repeat;
+  filter: var(--glass-sidebar-blur);
   pointer-events: none;
 }
 
@@ -642,15 +661,9 @@ html.theme-background .chat-history-sidebar .bg-settings-rail {
   background-color: transparent;
 }
 
-/* 输入类控件在玻璃模式下要保住轮廓：.bg-background 被统一透明化、plain 变体的
-   .bg-settings-tile-hover 被压到 0.35，两者都没有边框（plain 还是 border-0），
-   结果输入框和弹窗底色一模一样——设置页填 API Key 时看不出哪里能输入。 */
-html.theme-background input[class~="bg-background"],
-html.theme-background textarea[class~="bg-background"],
-html.theme-background select[class~="bg-background"] {
-  background-color: hsl(var(--background) / 0.96);
-}
-
+/* plain 输入框（API Key 用的那个变体）走 bg-settings-tile-hover + border-0，
+   那条底色在玻璃模式下被压到 0.35，输入框与弹窗底色几乎同色。这里恢复实底并
+   补一圈内描边；只限定 input/textarea，不会波及同名的设置页 tile。 */
 html.theme-background input[class~="bg-settings-tile-hover"],
 html.theme-background textarea[class~="bg-settings-tile-hover"] {
   background-color: hsl(var(--background) / 0.96);

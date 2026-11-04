@@ -229,17 +229,20 @@ test("theme background glasses the left sidebar", () => {
   // bg-sidebar 是不透明实色，玻璃模式下换成磨砂。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*overflow: hidden;\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 定位只对桌面侧栏做：移动端 SheetContent 自身是 fixed，加 relative 会把它
   // 改成普通流元素、塌成内容高度。
   assert.doesNotMatch(baseCssSource, /html\.theme-background \.bg-sidebar \{\n/);
-  // 模糊必须放在 ::before 上并比父级少 1px：元素高度等于视口高度时 Chromium 会
-  // 直接跳过 backdrop-filter（实测 100% 高完全不模糊、少 1px 立即生效），
-  // 而侧栏正是 100vh——直接写在 .bg-sidebar 上会"透明了但没有磨砂"。
+  // 侧栏与顶部 chrome 走同一套"固定模糊底图副本"：不用 backdrop-filter（全高元素
+  // 会被跳过、z-20 上下文也采不到页面底图），伪元素上探 24px 让模糊边缘不露白。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;\n\s*z-index: 0;/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: -24px;\n\s*z-index: 0;/,
+  );
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{[\s\S]*?background-size: 100vw 100vh;[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
   );
   // 不能用 isolation：它会把侧栏变成自己的 backdrop root，模糊只能采样到侧栏
   // 自身背景，磨砂就退化成一层纯色蒙板。改用"伪元素 0 层 + 内容抬到 1 层"。
