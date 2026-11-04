@@ -292,6 +292,7 @@ export default function App() {
       return;
     }
     let cancelled = false;
+    let objectUrl: string | null = null;
     void invoke<{ mimeType?: string; data?: string }>("fs_read_image_source", {
       workdir: "",
       source: themeBackgroundPath,
@@ -299,13 +300,24 @@ export default function App() {
     })
       .then((result) => {
         if (cancelled || !result?.data) return;
-        setThemeBackgroundUrl(`data:${result.mimeType || "image/png"};base64,${result.data}`);
+        // base64 转成 Blob URL 再挂样式：2K/7MB 的图 base64 后近 10MB，直接塞进
+        // CSS 变量既吃内存也让样式重算变慢；blob: 只是几十字节的短字符串。
+        const binary = atob(result.data);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+          bytes[index] = binary.charCodeAt(index);
+        }
+        objectUrl = URL.createObjectURL(
+          new Blob([bytes], { type: result.mimeType || "image/jpeg" }),
+        );
+        setThemeBackgroundUrl(objectUrl);
       })
       .catch(() => {
         if (!cancelled) setThemeBackgroundUrl(null);
       });
     return () => {
       cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [themeBackgroundPath]);
 

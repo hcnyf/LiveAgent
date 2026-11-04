@@ -2750,14 +2750,23 @@ pub async fn system_set_theme_background(path: String) -> Result<String, String>
             .join(".liveagent")
             .join("background");
         std::fs::create_dir_all(&dir).map_err(|error| format!("创建背景目录失败：{error}"))?;
-        // 只保留一份：换图时先清掉旧文件，避免目录无限增长。
+        // 文件名带上时间戳：前端只在"路径变化"时重新读图，固定名 background.<ext>
+        // 会让"换一张同格式的图"路径不变、effect 不重跑，看起来像换图无效。
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_millis())
+            .unwrap_or(0);
+        let target = dir.join(format!("background-{stamp}.{extension}"));
+        std::fs::copy(&source, &target).map_err(|error| format!("复制背景图失败：{error}"))?;
+        // 复制成功后再清旧的：只保留一份，避免目录无限增长；中途失败也不会先丢图。
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
-                let _ = std::fs::remove_file(entry.path());
+                let path = entry.path();
+                if path != target {
+                    let _ = std::fs::remove_file(path);
+                }
             }
         }
-        let target = dir.join(format!("background.{extension}"));
-        std::fs::copy(&source, &target).map_err(|error| format!("复制背景图失败：{error}"))?;
         Ok(target.to_string_lossy().into_owned())
     })
     .await
