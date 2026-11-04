@@ -390,8 +390,10 @@ html.theme-background {
   /* 玻璃表面统一不透明度：一处可调，避免各块观感不一致。 */
   --glass-surface-alpha: 0.38;
   --glass-surface-strong-alpha: 0.55;
-  /* 输入框 / 工具栏 / 状态栏同一档：三块必须完全同参，否则并排就是两种材质。 */
-  --glass-input-alpha: 0.34;
+  /* 输入框 / 工具栏 / 状态栏同一档：三块必须完全同参，否则并排就是两种材质。
+     取 0.5 是对齐产物预览行的观感（bg-background/55）：alpha 太低时表面亮度
+     完全跟着背后内容走，同一材质放在亮云雾和暗文字上会像两种颜色。 */
+  --glass-input-alpha: 0.5;
   /* 浮层（模型选择器等）要能读清文字，比正文表面更实一些，靠模糊拉出层次。
      再低就会让底下的正文轮廓透出来干扰阅读，再高则看不出玻璃感。 */
   --glass-popover-alpha: 0.55;
@@ -402,8 +404,9 @@ html.theme-background {
      20px 会把底图糊成均匀色块、看起来"磨砂但不通透"。8px 保留纹理又能压住
      滚过去的正文。 */
   --glass-surface-blur: blur(8px);
-  /* 左侧边栏：比正文表面更"玻璃"一些，模糊更强、底色更薄。 */
-  --glass-sidebar-alpha: 0.34;
+  /* 左侧边栏：与产物预览卡同一档（background/55 那种明确的玻璃块），比正文
+     表面略实一点，顶部 chrome 的轨道也用这一档，两处才读作同一块面板。 */
+  --glass-sidebar-alpha: 0.55;
   --glass-sidebar-blur: blur(14px);
   --composer-surface: hsl(var(--muted) / var(--glass-input-alpha));
   --chat-user-surface: hsl(var(--chat-user-bg) / var(--glass-surface-alpha));
@@ -568,7 +571,7 @@ html.theme-background [class~="bg-settings-active"] {
       它改成普通流元素）。 */
 html.theme-background .bg-sidebar:not([data-mobile="true"]) {
   position: relative;
-  background-color: hsl(var(--sidebar-bg) / var(--glass-sidebar-alpha));
+  background-color: hsl(var(--background) / var(--glass-sidebar-alpha));
   /* 侧栏磨砂后与内容窗同为半透明表面，两者会"融"在一起；补一条分隔线给出边界。 */
   border-right: 1px solid hsl(var(--border) / 0.7);
 }
@@ -576,7 +579,7 @@ html.theme-background .bg-sidebar:not([data-mobile="true"]) {
 /* 顶部工作区 chrome 里有一条与侧栏等宽的 bg-settings-rail，正好压在侧栏顶部，
    让它看起来"顶部另有一层蒙板"。这里改成与侧栏同一套材质，顶部才连成一片。 */
 html.theme-background .app-workbench-chrome [class~="bg-settings-rail"] {
-  background-color: hsl(var(--sidebar-bg) / var(--glass-sidebar-alpha));
+  background-color: hsl(var(--background) / var(--glass-sidebar-alpha));
   -webkit-backdrop-filter: var(--glass-sidebar-blur);
   backdrop-filter: var(--glass-sidebar-blur);
 }

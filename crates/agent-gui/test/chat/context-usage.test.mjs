@@ -212,7 +212,7 @@ test("theme background glasses the left sidebar", () => {
   // bg-sidebar 是不透明实色，玻璃模式下换成磨砂。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 定位只对桌面侧栏做：移动端 SheetContent 自身是 fixed，加 relative 会把它
   // 改成普通流元素、塌成内容高度。
@@ -237,7 +237,7 @@ test("theme background glasses the left sidebar", () => {
   // 顶部 chrome 里那条与侧栏等宽的 rail 必须与侧栏同材质，否则顶部看起来另有一层。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.app-workbench-chrome \[class~="bg-settings-rail"\] \{\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.app-workbench-chrome \[class~="bg-settings-rail"\] \{\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 会话列表那层 bg-settings-rail 必须让位，否则它压在磨砂上把它糊平；
   // footer 里那层同理（用户看到的"底部多一层蒙板"）。
