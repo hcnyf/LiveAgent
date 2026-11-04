@@ -391,7 +391,7 @@ export function ConversationStatsBar(props: {
           空态占位分支不带这层。 */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 -top-8 bottom-0 -z-10 bg-background/70 backdrop-blur-md"
+        className="stats-bar-skirt pointer-events-none absolute inset-x-0 -top-8 bottom-0 -z-10 bg-background/70 backdrop-blur-md"
       />
       {/* overflow-hidden 兜底：tooltip trigger 是 shrink-0，极窄时宁可裁剪也不撑破布局。 */}
       <div className="@container flex h-5 w-full items-center justify-center overflow-hidden">

@@ -394,7 +394,7 @@ html.theme-background {
   --glass-input-alpha: 0.4;
   /* 浮层（模型选择器等）要能读清文字，比正文表面更实一些，靠模糊拉出层次。
      再低就会让底下的正文轮廓透出来干扰阅读，再高则看不出玻璃感。 */
-  --glass-popover-alpha: 0.62;
+  --glass-popover-alpha: 0.55;
   /* 走变量传入：直接把多函数值写进两行 backdrop-filter 时，压缩器会把标准属性
      合并掉、只留 -webkit- 版本（Chromium 读 computed style 就是 none）。 */
   --glass-popover-backdrop: blur(20px) saturate(150%);
@@ -492,6 +492,18 @@ html.theme-background .composer-input-surface {
    让位后工具栏与输入区共用同一层半透明。 */
 html.theme-background .composer-control-deck {
   background-color: transparent;
+}
+
+/* 会话统计状态栏的裙边：默认是 70% 背景色，用来压住滚进来的正文。玻璃模式下
+   薄化成一层磨砂，并给下沿补圆角——否则最底部是一条方角白条，和上面的玻璃
+   卡片不是一套语言。模糊加强到 20px：读数只有 10px 字号，正文透出来的字形
+   必须被糊开才不干扰阅读。 */
+html.theme-background .stats-bar-skirt {
+  background-color: hsl(var(--background) / 0.34);
+  border-bottom-left-radius: var(--radius-xl);
+  border-bottom-right-radius: var(--radius-xl);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
 }
 
 /* 设置页是整页界面，必须压住底图：否则会透出下面的对话内容。 */

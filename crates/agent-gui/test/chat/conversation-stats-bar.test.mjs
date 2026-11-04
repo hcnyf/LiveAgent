@@ -335,8 +335,10 @@ test("读数下是全宽毛玻璃裙边：盖住整行并上探填掉卡片圆�
   ]) {
     assert.ok(skirt.className.includes(cls), `裙边缺少 ${cls}：${skirt.className}`);
   }
-  // 用户反馈：裙边自带的底部圆角又会在两角漏字——裙边不做圆角，方角全覆盖。
-  assert.equal(skirt.className.includes("rounded"), false, "裙边不许带圆角");
+  // 圆角不由类名给：普通主题仍是方角全覆盖（默认形态不能变）；玻璃模式下
+  // 由 base.css 的 .stats-bar-skirt 规则补下沿圆角——那时裙边本身已薄化成
+  // 半透明磨砂，圆角缺口处漏出的正文同样是糊的，不会再像 70% 白条那样突兀。
+  assert.equal(skirt.className.includes("rounded"), false, "裙边类名不许带圆角（圆角由玻璃规则提供）");
   await unmount();
 
   // 空态占位不带裙边：无数据时不显示一条空的毛玻璃。
@@ -344,4 +346,24 @@ test("读数下是全宽毛玻璃裙边：盖住整行并上探填掉卡片圆�
   assert.equal(empty.container.querySelector('[role="status"]'), null);
   assert.equal(empty.container.firstElementChild.children.length, 0);
   await empty.unmount();
+});
+
+test("玻璃模式下状态栏裙边薄化成磨砂并带下沿圆角", () => {
+  const css = readFileSync(
+    new URL("../../../agent-ui/src/styles/base.css", import.meta.url),
+    "utf8",
+  );
+  // 70% 背景色在背景图主题下就是一条不透明的白档，必须薄化到底图能透出来。
+  assert.match(
+    css,
+    /html\.theme-background \.stats-bar-skirt \{\n\s*background-color: hsl\(var\(--background\) \/ 0\.34\);/,
+  );
+  assert.match(css, /border-bottom-left-radius: var\(--radius-xl\);/);
+  assert.match(css, /border-bottom-right-radius: var\(--radius-xl\);/);
+  // 读数只有 10px 字号：模糊必须强于默认的 backdrop-blur-md，才能把透出来的
+  // 正文字形糊开、不干扰数字。
+  assert.match(
+    css,
+    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: blur\(20px\);/,
+  );
 });
