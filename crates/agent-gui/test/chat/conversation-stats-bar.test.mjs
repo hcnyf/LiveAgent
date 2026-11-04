@@ -357,7 +357,7 @@ test("玻璃模式下状态栏裙边与输入卡片同材质并带下沿圆角",
   // 灰度，读数区看起来像贴在卡片下面的独立白板。必须复用输入表面那一档。
   assert.match(
     css,
-    /html\.theme-background \.stats-bar-skirt \{\n\s*background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
+    /html\.theme-background \.stats-bar-skirt \{\n\s*top: calc\(-1 \* var\(--spacing-6px\)\);\n\s*background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
   );
   // 圆角与输入卡片同族（rounded-2xl = radius + 8px）。这里必须断言 calc 形态：
   // var(--radius-2xl) 运行时为空，写了会让整条声明失效、圆角恒为 0（实测踩过）。
@@ -370,10 +370,10 @@ test("玻璃模式下状态栏裙边与输入卡片同材质并带下沿圆角",
     /border-bottom-right-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
   );
   assert.doesNotMatch(css, /border-bottom-left-radius: var\(--radius-2xl\);/);
-  // 读数只有 10px 字号：模糊必须强于默认的 backdrop-blur-md，才能把透出来的
-  // 正文字形糊开、不干扰数字。
+  // 读数只有 10px 字号：必须与输入框共用同一档磨砂（--glass-surface-blur），
+  // 否则一侧模糊一侧不模糊，两块并排会被读成两种底色。
   assert.match(
     css,
-    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: blur\(20px\);/,
+    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
 });

@@ -390,14 +390,20 @@ html.theme-background {
   /* 玻璃表面统一不透明度：一处可调，避免各块观感不一致。 */
   --glass-surface-alpha: 0.38;
   --glass-surface-strong-alpha: 0.55;
-  /* 输入框单独一档：对齐代码输出区的 bg-muted/40，用户要求两者观感一致。 */
-  --glass-input-alpha: 0.4;
+  /* 输入框 / 工具栏 / 状态栏同一档：三块必须完全同参，否则并排就是两种材质。 */
+  --glass-input-alpha: 0.34;
   /* 浮层（模型选择器等）要能读清文字，比正文表面更实一些，靠模糊拉出层次。
      再低就会让底下的正文轮廓透出来干扰阅读，再高则看不出玻璃感。 */
   --glass-popover-alpha: 0.55;
   /* 走变量传入：直接把多函数值写进两行 backdrop-filter 时，压缩器会把标准属性
      合并掉、只留 -webkit- 版本（Chromium 读 computed style 就是 none）。 */
   --glass-popover-backdrop: blur(20px) saturate(150%);
+  /* 正文表面（输入框 / 工具栏 / 状态栏）的磨砂档：产物预览行是 blur-sm(4px)，
+     20px 会把底图糊成均匀色块、看起来"磨砂但不通透"。8px 保留纹理又能压住
+     滚过去的正文。 */
+  --glass-surface-blur: blur(8px);
+  /* 左侧边栏：文字密集、背后没有内容滚动，比正文表面实一点更耐读。 */
+  --glass-sidebar-alpha: 0.45;
   --composer-surface: hsl(var(--muted) / var(--glass-input-alpha));
   --chat-user-surface: hsl(var(--chat-user-bg) / var(--glass-surface-alpha));
 }
@@ -483,8 +489,8 @@ html.theme-background [data-composer-backing] {
    的观感来源）。 */
 html.theme-background .composer-glass-card {
   background-color: transparent;
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: var(--glass-surface-blur);
+  backdrop-filter: var(--glass-surface-blur);
 }
 
 html.theme-background .composer-input-surface {
@@ -500,11 +506,12 @@ html.theme-background .composer-control-deck {
 }
 
 /* 会话统计状态栏的裙边：默认是 70% 背景色，用来压住滚进来的正文。玻璃模式下
-   必须与输入卡片**同材质**：底色取自 --composer-surface 那一档 muted/0.4，圆角
-   取卡片的 --radius-2xl。之前用 background/0.34 + 14px，与卡片是两种灰度、两种
-   弧线，读数区看起来像贴在卡片下面的一块独立白板（割裂感）。
-   模糊加强到 20px：读数只有 10px 字号，正文透出来的字形必须被糊开才不干扰。 */
+   必须与输入卡片**同材质**：同色、同 alpha、同模糊、同圆角。
+   关键一点：上探量必须收到只覆盖"卡片与读数之间那 6px 间隙"。原本 -top-8 会
+   钻到卡片背后再铺一层 0.4，卡片区域于是叠成 1-(1-0.4)² ≈ 0.64，而读数区只有
+   0.4——这就是"状态栏比输入框更透"的来源。 */
 html.theme-background .stats-bar-skirt {
+  top: calc(-1 * var(--spacing-6px));
   background-color: hsl(var(--muted) / var(--glass-input-alpha));
   /* 必须写成 calc，不能写 var(--radius-2xl)：Tailwind 只把 --radius-2xl 输出给
      自己编译 `.rounded-2xl` 用，运行时它并不在 :root 上（实测 computed 为空），
@@ -512,8 +519,16 @@ html.theme-background .stats-bar-skirt {
      的编译结果逐字一致，才能保证与卡片同弧线。 */
   border-bottom-left-radius: calc(var(--radius) + var(--radius-8px));
   border-bottom-right-radius: calc(var(--radius) + var(--radius-8px));
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: var(--glass-surface-blur);
+  backdrop-filter: var(--glass-surface-blur);
+}
+
+/* 左侧边栏：bg-sidebar 是不透明实色，玻璃模式下换成磨砂。宽度只有一列，模糊
+   半径沿用正文表面那一档，性能和观感都不至于喧宾夺主。 */
+html.theme-background .bg-sidebar {
+  background-color: hsl(var(--sidebar-bg) / var(--glass-sidebar-alpha));
+  -webkit-backdrop-filter: var(--glass-surface-blur);
+  backdrop-filter: var(--glass-surface-blur);
 }
 
 /* 设置页是整页界面，必须压住底图：否则会透出下面的对话内容。 */

@@ -160,13 +160,32 @@ test("theme background lets the composer surface show through the card", () => {
   assert.match(baseCssSource, /--composer-surface: hsl\(var\(--muted\)\);/);
   // 磨砂参数必须与状态栏裙边逐字相同：同 alpha 下一侧模糊一侧不模糊，会把底图
   // 平均成柔和色块 vs 保留清晰纹理，两块的"底色"看起来就不一致。
+  assert.match(baseCssSource, /--glass-surface-blur: blur\(8px\);/);
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card \{[\s\S]*?backdrop-filter: blur\(20px\);/,
+    /html\.theme-background \.composer-glass-card \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: blur\(20px\);/,
+    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
+  );
+  // 裙边只许覆盖卡片与读数之间那 6px 间隙：上探到卡片背后会再铺一层 alpha，
+  // 卡片叠成 1-(1-a)² 而读数区只有 a，这就是"状态栏比输入框更透"的来源。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.stats-bar-skirt \{\n\s*top: calc\(-1 \* var\(--spacing-6px\)\);/,
+  );
+});
+
+test("theme background glasses the left sidebar", () => {
+  // bg-sidebar 是不透明实色，玻璃模式下换成同一档磨砂。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.bg-sidebar \{\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
+  );
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.bg-sidebar \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
 });
 
