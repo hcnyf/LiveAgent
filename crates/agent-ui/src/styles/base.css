@@ -577,11 +577,33 @@ html.theme-background .bg-sidebar:not([data-mobile="true"]) {
 }
 
 /* 顶部工作区 chrome 里有一条与侧栏等宽的 bg-settings-rail，正好压在侧栏顶部，
-   让它看起来"顶部另有一层蒙板"。这里改成与侧栏同一套材质，顶部才连成一片。 */
+   让它看起来"顶部另有一层蒙板"。这里改成与侧栏同一套材质，顶部才连成一片。
+   注意不能用 backdrop-filter：这个 chrome 是 z-20 的层叠上下文，模糊只能采样
+   到它内部（空的），顶部会透出清晰底图、和侧栏的磨砂对不上。改用一张固定的
+   模糊底图副本，并按页面底图的不透明度/scrim 叠一遍，亮度才对得上。 */
 html.theme-background .app-workbench-chrome [class~="bg-settings-rail"] {
+  overflow: hidden;
   background-color: hsl(var(--background) / var(--glass-sidebar-alpha));
-  -webkit-backdrop-filter: var(--glass-sidebar-blur);
-  backdrop-filter: var(--glass-sidebar-blur);
+}
+
+html.theme-background .app-workbench-chrome [class~="bg-settings-rail"]::before {
+  content: "";
+  position: absolute;
+  inset: -24px;
+  z-index: 0;
+  background-image:
+    linear-gradient(hsl(var(--background) / 0.42), hsl(var(--background) / 0.42)),
+    linear-gradient(
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5))),
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5)))
+    ),
+    var(--theme-background-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  filter: var(--glass-sidebar-blur);
+  pointer-events: none;
 }
 
 /* 模糊层用 0 层 + 内容抬到 1 层：不用 isolation。isolate 会把侧栏变成自己的
@@ -608,6 +630,21 @@ html.theme-background .bg-sidebar:not([data-mobile="true"]) > * {
 html.theme-background .chat-history-sidebar.bg-settings-rail,
 html.theme-background .chat-history-sidebar .bg-settings-rail {
   background-color: transparent;
+}
+
+/* 输入类控件在玻璃模式下要保住轮廓：.bg-background 被统一透明化、plain 变体的
+   .bg-settings-tile-hover 被压到 0.35，两者都没有边框（plain 还是 border-0），
+   结果输入框和弹窗底色一模一样——设置页填 API Key 时看不出哪里能输入。 */
+html.theme-background input[class~="bg-background"],
+html.theme-background textarea[class~="bg-background"],
+html.theme-background select[class~="bg-background"] {
+  background-color: hsl(var(--background) / 0.96);
+}
+
+html.theme-background input[class~="bg-settings-tile-hover"],
+html.theme-background textarea[class~="bg-settings-tile-hover"] {
+  background-color: hsl(var(--background) / 0.96);
+  box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.9);
 }
 
 /* 设置页是整页界面，必须压住底图：否则会透出下面的对话内容。 */

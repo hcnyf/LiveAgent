@@ -237,7 +237,13 @@ test("theme background glasses the left sidebar", () => {
   // 顶部 chrome 里那条与侧栏等宽的 rail 必须与侧栏同材质，否则顶部看起来另有一层。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.app-workbench-chrome \[class~="bg-settings-rail"\] \{\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.app-workbench-chrome \[class~="bg-settings-rail"\] \{\n\s*overflow: hidden;\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
+  );
+  // 顶部 chrome 是 z-20 的层叠上下文，backdrop-filter 采不到页面底图，只能用
+  // 固定模糊副本；这里锁住这条选择器里必须出现 filter 而不是 backdrop-filter。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.app-workbench-chrome \[class~="bg-settings-rail"\]::before \{[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
   );
   // 会话列表那层 bg-settings-rail 必须让位，否则它压在磨砂上把它糊平；
   // footer 里那层同理（用户看到的"底部多一层蒙板"）。
