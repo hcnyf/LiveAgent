@@ -348,18 +348,28 @@ test("读数下是全宽毛玻璃裙边：盖住整行并上探填掉卡片圆�
   await empty.unmount();
 });
 
-test("玻璃模式下状态栏裙边薄化成磨砂并带下沿圆角", () => {
+test("玻璃模式下状态栏裙边与输入卡片同材质并带下沿圆角", () => {
   const css = readFileSync(
     new URL("../../../agent-ui/src/styles/base.css", import.meta.url),
     "utf8",
   );
-  // 70% 背景色在背景图主题下就是一条不透明的白档，必须薄化到底图能透出来。
+  // 70% 背景色在背景图主题下就是一条不透明的白档；而且与卡片的 muted 是两种
+  // 灰度，读数区看起来像贴在卡片下面的独立白板。必须复用输入表面那一档。
   assert.match(
     css,
-    /html\.theme-background \.stats-bar-skirt \{\n\s*background-color: hsl\(var\(--background\) \/ 0\.34\);/,
+    /html\.theme-background \.stats-bar-skirt \{\n\s*background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
   );
-  assert.match(css, /border-bottom-left-radius: var\(--radius-xl\);/);
-  assert.match(css, /border-bottom-right-radius: var\(--radius-xl\);/);
+  // 圆角与输入卡片同族（rounded-2xl = radius + 8px）。这里必须断言 calc 形态：
+  // var(--radius-2xl) 运行时为空，写了会让整条声明失效、圆角恒为 0（实测踩过）。
+  assert.match(
+    css,
+    /border-bottom-left-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
+  );
+  assert.match(
+    css,
+    /border-bottom-right-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
+  );
+  assert.doesNotMatch(css, /border-bottom-left-radius: var\(--radius-2xl\);/);
   // 读数只有 10px 字号：模糊必须强于默认的 backdrop-blur-md，才能把透出来的
   // 正文字形糊开、不干扰数字。
   assert.match(

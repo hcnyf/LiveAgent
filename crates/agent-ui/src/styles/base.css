@@ -495,13 +495,18 @@ html.theme-background .composer-control-deck {
 }
 
 /* 会话统计状态栏的裙边：默认是 70% 背景色，用来压住滚进来的正文。玻璃模式下
-   薄化成一层磨砂，并给下沿补圆角——否则最底部是一条方角白条，和上面的玻璃
-   卡片不是一套语言。模糊加强到 20px：读数只有 10px 字号，正文透出来的字形
-   必须被糊开才不干扰阅读。 */
+   必须与输入卡片**同材质**：底色取自 --composer-surface 那一档 muted/0.4，圆角
+   取卡片的 --radius-2xl。之前用 background/0.34 + 14px，与卡片是两种灰度、两种
+   弧线，读数区看起来像贴在卡片下面的一块独立白板（割裂感）。
+   模糊加强到 20px：读数只有 10px 字号，正文透出来的字形必须被糊开才不干扰。 */
 html.theme-background .stats-bar-skirt {
-  background-color: hsl(var(--background) / 0.34);
-  border-bottom-left-radius: var(--radius-xl);
-  border-bottom-right-radius: var(--radius-xl);
+  background-color: hsl(var(--muted) / var(--glass-input-alpha));
+  /* 必须写成 calc，不能写 var(--radius-2xl)：Tailwind 只把 --radius-2xl 输出给
+     自己编译 `.rounded-2xl` 用，运行时它并不在 :root 上（实测 computed 为空），
+     写 var(--radius-2xl) 会整条声明失效 → 圆角恒为 0。这段 calc 与 `.rounded-2xl`
+     的编译结果逐字一致，才能保证与卡片同弧线。 */
+  border-bottom-left-radius: calc(var(--radius) + var(--radius-8px));
+  border-bottom-right-radius: calc(var(--radius) + var(--radius-8px));
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
 }
