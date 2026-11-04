@@ -477,9 +477,14 @@ html.theme-background [data-composer-backing] {
 /* 输入卡片自己的 bg-muted 是最容易踩的坑：它是**不透明**底色，会把内层
    .composer-input-surface 的半透明背景整个盖住，输入框就永远像一块实心面板
    （玻璃模式下类选择器/内联变量都"生效了"却看不出来）。这里让卡片自身透明，
-   颜色只由内层半透明表面提供。 */
+   颜色只由内层半透明表面提供。
+   磨砂必须与状态栏裙边同参数：同一档 alpha 下，模糊过的一侧会把底图平均成
+   柔和色块，不模糊的一侧保留清晰纹理，两块并排就是两种材质（"底色不一致"
+   的观感来源）。 */
 html.theme-background .composer-glass-card {
   background-color: transparent;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
 }
 
 html.theme-background .composer-input-surface {

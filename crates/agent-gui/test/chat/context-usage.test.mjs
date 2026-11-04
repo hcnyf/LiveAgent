@@ -158,6 +158,16 @@ test("theme background lets the composer surface show through the card", () => {
   );
   // 默认（无背景图）必须与原来的 bg-muted 同色，否则普通主题下输入框会变白。
   assert.match(baseCssSource, /--composer-surface: hsl\(var\(--muted\)\);/);
+  // 磨砂参数必须与状态栏裙边逐字相同：同 alpha 下一侧模糊一侧不模糊，会把底图
+  // 平均成柔和色块 vs 保留清晰纹理，两块的"底色"看起来就不一致。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-glass-card \{[\s\S]*?backdrop-filter: blur\(20px\);/,
+  );
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: blur\(20px\);/,
+  );
 });
 
 test("theme background glasses the composer toolbar and every popover surface", () => {
