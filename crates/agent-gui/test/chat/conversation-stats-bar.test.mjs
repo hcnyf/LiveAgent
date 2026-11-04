@@ -314,9 +314,11 @@ test("approvalBar 可见时状态栏让位（ChatComposerBar 插槽互斥）", (
   // 让读数落在卡片与底栏之间偏中的位置。
   assert.match(
     composerSource,
-    /<div className="mt-1\.5">\{statsBar\}<\/div>/,
+    /<div className="composer-stats-slot mt-1\.5">\{statsBar\}<\/div>/,
     "statsBar 必须包在带 mt-1.5 的插槽里（与卡片留 6px、与底栏留 10px）",
   );
+  // 卡片靠 :has(+ .composer-stats-slot) 判断"有没有读数行"，从而决定底部直角还是圆角。
+  assert.match(composerSource, /composer-stats-slot/);
 });
 
 test("读数下是全宽毛玻璃裙边：盖住整行并上探填掉卡片圆角外的缺口", async () => {

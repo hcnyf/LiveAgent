@@ -171,20 +171,22 @@ test("theme background lets the composer surface show through the card", () => {
     baseCssSource,
     /html\.theme-background \.composer-glass-card \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
-  // 卡片与下方读数区必须连成同一条表面：底边不留圆角也不留边框线，否则中间
-  // 会形成一个"缺口"（工具栏底部圆角 vs 读数区顶部直角的观感来源）。
+  // 卡片与下方读数区必须连成同一条表面：有读数时底边不留圆角、不留边框线，
+  // 否则中间会形成一个"缺口"。新会话还没有读数，此时保留底部圆角。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-color: transparent;/,
+    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-left-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
   );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-left-radius: 0;/,
+    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot\) \{[\s\S]*?border-bottom-color: transparent;[\s\S]*?border-bottom-left-radius: 0;/,
   );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-right-radius: 0;/,
+    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot\) \{[\s\S]*?border-bottom-right-radius: 0;/,
   );
+  // 读数插槽必须带语义类名，:has 才能判断"下面有没有读数行"。
+  assert.match(chatComposerBarSource, /className="composer-stats-slot mt-1\.5"/);
   // 输入表面同理：底部圆角与底部描边都要让位，接缝处才没有断面。
   assert.match(
     baseCssSource,
@@ -210,7 +212,7 @@ test("theme background glasses the left sidebar", () => {
   // bg-sidebar 是不透明实色，玻璃模式下换成同一档磨砂。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*\/\*[\s\S]*?\*\/\n\s*isolation: isolate;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 定位只对桌面侧栏做：移动端 SheetContent 自身是 fixed，加 relative 会把它
   // 改成普通流元素、塌成内容高度。
@@ -220,18 +222,23 @@ test("theme background glasses the left sidebar", () => {
   // 而侧栏正是 100vh——直接写在 .bg-sidebar 上会"透明了但没有磨砂"。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;[\s\S]*?z-index: 0;/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;\n\s*z-index: -1;/,
   );
-  // 负 z-index 会掉到父级背景与内部内容之下，被 bg-settings-rail 的底色盖住，
-  // 结果只剩透明没有磨砂。
-  assert.doesNotMatch(
-    baseCssSource,
-    /html\.theme-background \.bg-sidebar[^{]*\{[\s\S]*?z-index: -1;/,
-  );
-  // 会话列表那层 bg-settings-rail 必须让位，否则它压在磨砂上把它糊平。
+  // 负 z-index 必须配合父级的 isolation：否则模糊层会掉到 #root 的负层、
+  // 被侧栏内部的半透明底盖住（只剩透明没有磨砂）。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.chat-history-sidebar\.bg-settings-rail \{\n\s*background-color: transparent;/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*\/\*[\s\S]*?\*\/\n\s*isolation: isolate;/,
+  );
+  // 会话列表那层 bg-settings-rail 必须让位，否则它压在磨砂上把它糊平；
+  // footer 里那层同理（用户看到的"底部多一层蒙板"）。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.chat-history-sidebar\.bg-settings-rail,\n/,
+  );
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.chat-history-sidebar \.bg-settings-rail \{\n\s*background-color: transparent;/,
   );
 });
 

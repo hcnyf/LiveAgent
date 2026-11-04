@@ -1807,7 +1807,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
             即落在两者之间偏中的位置；审批面板可见时让位；只在 "ring" 展示模式下
             不挂载——"statsBar" 与 "both" 都渲染（§4.7）。 */}
         {statsBar && approvalBar == null && contextDisplayMode !== "ring" ? (
-          <div className="mt-1.5">{statsBar}</div>
+          <div className="composer-stats-slot mt-1.5">{statsBar}</div>
         ) : null}
       </div>
     </div>

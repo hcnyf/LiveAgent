@@ -403,7 +403,7 @@ html.theme-background {
      滚过去的正文。 */
   --glass-surface-blur: blur(8px);
   /* 左侧边栏：文字密集、背后没有内容滚动，比正文表面实一点更耐读。 */
-  --glass-sidebar-alpha: 0.45;
+  --glass-sidebar-alpha: 0.36;
   --composer-surface: hsl(var(--muted) / var(--glass-input-alpha));
   --chat-user-surface: hsl(var(--chat-user-bg) / var(--glass-surface-alpha));
 }
@@ -491,13 +491,20 @@ html.theme-background .composer-glass-card {
   /* 底色上移到卡片本身：输入区与工具栏从此共用同一层背景，中间不再有"内层
      自己叠一层"的可能，两者必然同色同透。 */
   background-color: hsl(var(--muted) / var(--glass-input-alpha));
-  /* 卡片与下方读数区要连成同一条表面：底边既不留圆角也不留边框线，否则
-     两者之间会出现一个"缺口"。顶部两角仍是圆角，整体读作一块带上圆角的玻璃。 */
+  /* 默认保留底部圆角（新会话还没有上下文读数时，直角收尾会很难看）。 */
+  border-bottom-left-radius: calc(var(--radius) + var(--radius-8px));
+  border-bottom-right-radius: calc(var(--radius) + var(--radius-8px));
+  -webkit-backdrop-filter: var(--glass-surface-blur);
+  backdrop-filter: var(--glass-surface-blur);
+}
+
+/* 有上下文读数时，卡片与读数区要连成一条表面：底部改成直角、底边框透明，
+   由读数区从 6px 间隙接着铺，只有最底部是圆角。:has 选的是紧邻的读数插槽，
+   新会话没有这一行时会自动回落到上面的圆角形态。 */
+html.theme-background .composer-glass-card:has(+ .composer-stats-slot) {
   border-bottom-color: transparent;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
-  -webkit-backdrop-filter: var(--glass-surface-blur);
-  backdrop-filter: var(--glass-surface-blur);
 }
 
 html.theme-background .composer-input-surface {
@@ -544,26 +551,30 @@ html.theme-background .stats-bar-skirt {
       它改成普通流元素）。 */
 html.theme-background .bg-sidebar:not([data-mobile="true"]) {
   position: relative;
+  /* 建一个自己的层叠上下文：模糊层用负 z-index 时才会落在"本侧栏背景之上、
+     内容之下"，既不会被内部容器盖住，也不会盖住文字。 */
+  isolation: isolate;
   background-color: hsl(var(--sidebar-bg) / var(--glass-sidebar-alpha));
+  /* 侧栏磨砂后与内容窗同为半透明表面，两者会"融"在一起；补一条分隔线给出边界。 */
+  border-right: 1px solid hsl(var(--border) / 0.7);
 }
 
 html.theme-background .bg-sidebar:not([data-mobile="true"])::before {
   content: "";
   position: absolute;
   inset: 0 0 1px 0;
-  /* 不能用负 z-index：那会掉到父级背景和内部内容之下，被会话列表那层
-     bg-settings-rail 半透明底盖住，结果只剩"透明"没有"磨砂"。留在 0 层，
-     DOM 顺序在内容之前，文字仍在上方。 */
-  z-index: 0;
+  z-index: -1;
   -webkit-backdrop-filter: var(--glass-surface-blur);
   backdrop-filter: var(--glass-surface-blur);
   pointer-events: none;
 }
 
-/* 侧栏内部的会话列表容器自带 bg-settings-rail（设置页导航也用这个 token）。
-   它会在外层磨砂之上再压一层底色，把磨砂糊掉；外层 .bg-sidebar 已经提供了
-   背景与模糊，这一层让位即可（设置页的导航条不受影响）。 */
-html.theme-background .chat-history-sidebar.bg-settings-rail {
+/* 侧栏内部的会话列表容器与底部 footer 都带 bg-settings-rail（设置页导航也用
+   这个 token）。它们会在外层磨砂之上再压一层底色，把磨砂糊掉（footer 就是
+   用户看到"底部多一层蒙板"的来源）；外层 .bg-sidebar 已经提供了背景与模糊，
+   这些层让位即可（设置页的导航条不受影响）。 */
+html.theme-background .chat-history-sidebar.bg-settings-rail,
+html.theme-background .chat-history-sidebar .bg-settings-rail {
   background-color: transparent;
 }
 

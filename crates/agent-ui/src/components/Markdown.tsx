@@ -12,6 +12,7 @@ import {
   useId,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 import remarkBreaks from "remark-breaks";
 import {
@@ -746,6 +747,18 @@ const MARKDOWN_EMBED_CLASSNAME = cn(
   "[&_strong]:font-medium [&_[data-streamdown='strong']]:font-medium",
 );
 
+/** `<html class="dark">` 是主题的唯一真相（app shell 直接切 class），高亮要跟着它。 */
+function subscribeToDarkMode(onChange: () => void): () => void {
+  if (typeof document === "undefined") return () => {};
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
+
+function readDarkMode(): boolean {
+  return typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+}
+
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
   const {
     content,
@@ -758,6 +771,11 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     workdir,
     onOpenFileLink,
   } = props;
+  // shiki 只把 themes[0] 的颜色写进 token 的 --sdm-c（--shiki-dark 从未输出），
+  // 所以双主题里排第一的始终生效。暗色主题下若仍是 github-light，代码块就是
+  // 一组深色 token 叠在深色底上——用户看到的"代码区看不见字"。按当前主题只传
+  // 一套配色（同一个主题传两次），两套变量才一致。
+  const isDarkMode = useSyncExternalStore(subscribeToDarkMode, readDarkMode, () => false);
   const streaming = renderMode === "streaming";
   const normalizedContent = useMemo(
     () => normalizeLatexDelimiters(content, streaming && showCaret),
@@ -815,7 +833,11 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
           enabled: !readOnly,
           renderModal: (modalProps) => <ExternalLinkModal {...modalProps} />,
         }}
-        shikiTheme={["github-light", "github-dark"] as const}
+        shikiTheme={
+          isDarkMode
+            ? (["github-dark", "github-dark"] as const)
+            : (["github-light", "github-light"] as const)
+        }
         controls={{
           code: false,
           mermaid: {
