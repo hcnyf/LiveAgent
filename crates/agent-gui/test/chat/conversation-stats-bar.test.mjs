@@ -350,16 +350,22 @@ test("读数下是全宽毛玻璃裙边：盖住整行并上探填掉卡片圆�
   await empty.unmount();
 });
 
-test("玻璃模式下状态栏裙边与输入卡片同材质并带下沿圆角", () => {
+test("玻璃模式下读数区与输入卡片共用同一层背景", () => {
   const css = readFileSync(
     new URL("../../../agent-ui/src/styles/base.css", import.meta.url),
     "utf8",
   );
-  // 70% 背景色在背景图主题下就是一条不透明的白档；而且与卡片的 muted 是两种
-  // 灰度，读数区看起来像贴在卡片下面的独立白板。必须复用输入表面那一档。
+  // 裙边不再自己上色/模糊：两块各自 backdrop-filter 时会因为背后内容不同
+  // （一个背后是正文、一个背后是底图）显出深浅差，这正是"工具栏与读数区不一致"。
   assert.match(
     css,
-    /html\.theme-background \.stats-bar-skirt \{\n\s*top: calc\(-1 \* var\(--spacing-6px\)\);\n\s*background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
+    /html\.theme-background \.stats-bar-skirt \{\n\s*top: calc\(-1 \* var\(--spacing-6px\)\);\n\s*\/\*[\s\S]*?\*\/\n\s*background-color: transparent;/,
+  );
+  assert.match(css, /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: none;/);
+  // 颜色与模糊统一由 column 的 ::after 提供，覆盖"卡片下方 6px 间隙 + 读数行"。
+  assert.match(
+    css,
+    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?height: calc\(20px \+ var\(--spacing-6px\)\);/,
   );
   // 圆角与输入卡片同族（rounded-2xl = radius + 8px）。这里必须断言 calc 形态：
   // var(--radius-2xl) 运行时为空，写了会让整条声明失效、圆角恒为 0（实测踩过）。
@@ -372,10 +378,13 @@ test("玻璃模式下状态栏裙边与输入卡片同材质并带下沿圆角",
     /border-bottom-right-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
   );
   assert.doesNotMatch(css, /border-bottom-left-radius: var\(--radius-2xl\);/);
-  // 读数只有 10px 字号：必须与输入框共用同一档磨砂（--glass-surface-blur），
-  // 否则一侧模糊一侧不模糊，两块并排会被读成两种底色。
+  // 读数区与输入框必须共用同一档磨砂与同一档底色，否则并排会被读成两层。
   assert.match(
     css,
-    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
+    /\.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
+  );
+  assert.match(
+    css,
+    /\.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
 });

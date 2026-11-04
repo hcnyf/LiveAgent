@@ -1140,6 +1140,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
       <div
         ref={composerColumnRef}
         className={cn(
+          "composer-column",
           surface === "desktop"
             ? "pointer-events-auto relative w-full max-w-transcript-gui"
             : cn(
