@@ -402,8 +402,9 @@ html.theme-background {
      20px 会把底图糊成均匀色块、看起来"磨砂但不通透"。8px 保留纹理又能压住
      滚过去的正文。 */
   --glass-surface-blur: blur(8px);
-  /* 左侧边栏：文字密集、背后没有内容滚动，比正文表面实一点更耐读。 */
-  --glass-sidebar-alpha: 0.36;
+  /* 左侧边栏：比正文表面更"玻璃"一些，模糊更强、底色更薄。 */
+  --glass-sidebar-alpha: 0.34;
+  --glass-sidebar-blur: blur(14px);
   --composer-surface: hsl(var(--muted) / var(--glass-input-alpha));
   --chat-user-surface: hsl(var(--chat-user-bg) / var(--glass-surface-alpha));
 }
@@ -499,9 +500,9 @@ html.theme-background .composer-glass-card {
 }
 
 /* 有上下文读数时，卡片与读数区要连成一条表面：底部改成直角、底边框透明，
-   由读数区从 6px 间隙接着铺，只有最底部是圆角。:has 选的是紧邻的读数插槽，
-   新会话没有这一行时会自动回落到上面的圆角形态。 */
-html.theme-background .composer-glass-card:has(+ .composer-stats-slot) {
+   由读数区从 6px 间隙接着铺，只有最底部是圆角。判断条件是"插槽里真的有读数
+   裙边"——空态占位不带裙边，此时保留圆角（新会话不会出现难看的直角收尾）。 */
+html.theme-background .composer-glass-card:has(+ .composer-stats-slot .stats-bar-skirt) {
   border-bottom-color: transparent;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
@@ -510,6 +511,7 @@ html.theme-background .composer-glass-card:has(+ .composer-stats-slot) {
 html.theme-background .composer-input-surface {
   /* 内层的底色是行内 style（var(--composer-surface)），必须 !important 才能让位：
      否则卡片上已经有一层 0.34，内层再叠一层就变成 0.56。 */
+  /* biome-ignore lint/complexity/noImportantStyles: 行内 style 只能靠 !important 覆盖 */
   background-color: transparent !important;
   /* 描边只留顶边：底边那条线会横在卡片与读数区的接缝处，把"连起来的"切开。 */
   box-shadow: inset 0 1px 0 0 hsl(var(--border) / 0.7);
@@ -532,6 +534,11 @@ html.theme-background .composer-control-deck {
 html.theme-background .stats-bar-skirt {
   top: calc(-1 * var(--spacing-6px));
   background-color: hsl(var(--muted) / var(--glass-input-alpha));
+  /* 卡片有 1px 边框，读数区没有会显得"半截没描边"、两块割裂；这里补上左右与
+     底部（顶部不画，接缝处才是一整块）。 */
+  border: 1px solid hsl(var(--border) / 0.65);
+  border-top: 0;
+  background-clip: padding-box;
   /* 必须写成 calc，不能写 var(--radius-2xl)：Tailwind 只把 --radius-2xl 输出给
      自己编译 `.rounded-2xl` 用，运行时它并不在 :root 上（实测 computed 为空），
      写 var(--radius-2xl) 会整条声明失效 → 圆角恒为 0。这段 calc 与 `.rounded-2xl`
@@ -540,6 +547,16 @@ html.theme-background .stats-bar-skirt {
   border-bottom-right-radius: calc(var(--radius) + var(--radius-8px));
   -webkit-backdrop-filter: var(--glass-surface-blur);
   backdrop-filter: var(--glass-surface-blur);
+}
+
+/* 设置页的面板底色同样让位，否则整块挡住底图。
+   放在侧栏规则之前：带 class 元素属性的选择器特异性低，排在后面会形成
+   "后出现的规则更容易被前一条高特异性规则覆盖"的隐患（biome 的 descending 警告）。 */
+html.theme-background [class~="bg-settings-rail"],
+html.theme-background [class~="bg-settings-tile"],
+html.theme-background [class~="bg-settings-tile-hover"],
+html.theme-background [class~="bg-settings-active"] {
+  background-color: hsl(var(--background) / 0.35);
 }
 
 /* 左侧边栏：bg-sidebar 是不透明实色，玻璃模式下换成磨砂。
@@ -551,22 +568,34 @@ html.theme-background .stats-bar-skirt {
       它改成普通流元素）。 */
 html.theme-background .bg-sidebar:not([data-mobile="true"]) {
   position: relative;
-  /* 建一个自己的层叠上下文：模糊层用负 z-index 时才会落在"本侧栏背景之上、
-     内容之下"，既不会被内部容器盖住，也不会盖住文字。 */
-  isolation: isolate;
   background-color: hsl(var(--sidebar-bg) / var(--glass-sidebar-alpha));
   /* 侧栏磨砂后与内容窗同为半透明表面，两者会"融"在一起；补一条分隔线给出边界。 */
   border-right: 1px solid hsl(var(--border) / 0.7);
 }
 
+/* 顶部工作区 chrome 里有一条与侧栏等宽的 bg-settings-rail，正好压在侧栏顶部，
+   让它看起来"顶部另有一层蒙板"。这里改成与侧栏同一套材质，顶部才连成一片。 */
+html.theme-background .app-workbench-chrome [class~="bg-settings-rail"] {
+  background-color: hsl(var(--sidebar-bg) / var(--glass-sidebar-alpha));
+  -webkit-backdrop-filter: var(--glass-sidebar-blur);
+  backdrop-filter: var(--glass-sidebar-blur);
+}
+
+/* 模糊层用 0 层 + 内容抬到 1 层：不用 isolation。isolate 会把侧栏变成自己的
+   backdrop root，模糊只能采样到侧栏自身背景（纯色），磨砂就看不出"拟态"了。 */
 html.theme-background .bg-sidebar:not([data-mobile="true"])::before {
   content: "";
   position: absolute;
   inset: 0 0 1px 0;
-  z-index: -1;
-  -webkit-backdrop-filter: var(--glass-surface-blur);
-  backdrop-filter: var(--glass-surface-blur);
+  z-index: 0;
+  -webkit-backdrop-filter: var(--glass-sidebar-blur);
+  backdrop-filter: var(--glass-sidebar-blur);
   pointer-events: none;
+}
+
+html.theme-background .bg-sidebar:not([data-mobile="true"]) > * {
+  position: relative;
+  z-index: 1;
 }
 
 /* 侧栏内部的会话列表容器与底部 footer 都带 bg-settings-rail（设置页导航也用
@@ -582,14 +611,6 @@ html.theme-background .chat-history-sidebar .bg-settings-rail {
 html.theme-background .settings-page-surface {
   background-color: hsl(var(--background) / 0.94);
   backdrop-filter: blur(18px);
-}
-
-/* 设置页的面板底色同样让位，否则整块挡住底图。 */
-html.theme-background [class~="bg-settings-rail"],
-html.theme-background [class~="bg-settings-tile"],
-html.theme-background [class~="bg-settings-tile-hover"],
-html.theme-background [class~="bg-settings-active"] {
-  background-color: hsl(var(--background) / 0.35);
 }
 
 @media print {

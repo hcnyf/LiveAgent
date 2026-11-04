@@ -179,11 +179,11 @@ test("theme background lets the composer surface show through the card", () => {
   );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot\) \{[\s\S]*?border-bottom-color: transparent;[\s\S]*?border-bottom-left-radius: 0;/,
+    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot \.stats-bar-skirt\) \{[\s\S]*?border-bottom-color: transparent;[\s\S]*?border-bottom-left-radius: 0;/,
   );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot\) \{[\s\S]*?border-bottom-right-radius: 0;/,
+    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot \.stats-bar-skirt\) \{[\s\S]*?border-bottom-right-radius: 0;/,
   );
   // 读数插槽必须带语义类名，:has 才能判断"下面有没有读数行"。
   assert.match(chatComposerBarSource, /className="composer-stats-slot mt-1\.5"/);
@@ -209,10 +209,10 @@ test("theme background lets the composer surface show through the card", () => {
 });
 
 test("theme background glasses the left sidebar", () => {
-  // bg-sidebar 是不透明实色，玻璃模式下换成同一档磨砂。
+  // bg-sidebar 是不透明实色，玻璃模式下换成磨砂。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*\/\*[\s\S]*?\*\/\n\s*isolation: isolate;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 定位只对桌面侧栏做：移动端 SheetContent 自身是 fixed，加 relative 会把它
   // 改成普通流元素、塌成内容高度。
@@ -222,13 +222,22 @@ test("theme background glasses the left sidebar", () => {
   // 而侧栏正是 100vh——直接写在 .bg-sidebar 上会"透明了但没有磨砂"。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;\n\s*z-index: -1;/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: 0 0 1px 0;\n\s*z-index: 0;/,
   );
-  // 负 z-index 必须配合父级的 isolation：否则模糊层会掉到 #root 的负层、
-  // 被侧栏内部的半透明底盖住（只剩透明没有磨砂）。
+  // 不能用 isolation：它会把侧栏变成自己的 backdrop root，模糊只能采样到侧栏
+  // 自身背景，磨砂就退化成一层纯色蒙板。改用"伪元素 0 层 + 内容抬到 1 层"。
+  assert.doesNotMatch(
+    baseCssSource,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{[^}]*isolation: isolate;/,
+  );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*\/\*[\s\S]*?\*\/\n\s*isolation: isolate;/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) > \* \{\n\s*position: relative;\n\s*z-index: 1;/,
+  );
+  // 顶部 chrome 里那条与侧栏等宽的 rail 必须与侧栏同材质，否则顶部看起来另有一层。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.app-workbench-chrome \[class~="bg-settings-rail"\] \{\n\s*background-color: hsl\(var\(--sidebar-bg\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 会话列表那层 bg-settings-rail 必须让位，否则它压在磨砂上把它糊平；
   // footer 里那层同理（用户看到的"底部多一层蒙板"）。
