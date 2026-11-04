@@ -392,6 +392,12 @@ html.theme-background {
   --glass-surface-strong-alpha: 0.55;
   /* 输入框单独一档：对齐代码输出区的 bg-muted/40，用户要求两者观感一致。 */
   --glass-input-alpha: 0.4;
+  /* 浮层（模型选择器等）要能读清文字，比正文表面更实一些，靠模糊拉出层次。
+     再低就会让底下的正文轮廓透出来干扰阅读，再高则看不出玻璃感。 */
+  --glass-popover-alpha: 0.62;
+  /* 走变量传入：直接把多函数值写进两行 backdrop-filter 时，压缩器会把标准属性
+     合并掉、只留 -webkit- 版本（Chromium 读 computed style 就是 none）。 */
+  --glass-popover-backdrop: blur(20px) saturate(150%);
   --composer-surface: hsl(var(--muted) / var(--glass-input-alpha));
   --chat-user-surface: hsl(var(--chat-user-bg) / var(--glass-surface-alpha));
 }
@@ -443,6 +449,15 @@ html.theme-background [role="alertdialog"] {
   backdrop-filter: blur(18px);
 }
 
+/* 浮层（下拉、选择器、命令面板、提示）：bg-popover 是实色，玻璃模式下改成
+   半透明磨砂。这里必须保留模糊——纯半透明的浮层会让背后的正文文字透出来，
+   和菜单文字互相穿插、无法阅读。dialog 规则在前，仍然以 0.92 覆盖大面板。 */
+html.theme-background .bg-popover {
+  background-color: hsl(var(--popover) / var(--glass-popover-alpha));
+  -webkit-backdrop-filter: var(--glass-popover-backdrop);
+  backdrop-filter: var(--glass-popover-backdrop);
+}
+
 /* 用户消息气泡：默认用主题里的气泡色，玻璃模式下让它透出底图。 */
 .chat-user-bubble {
   background-color: hsl(var(--chat-user-bg));
@@ -470,6 +485,13 @@ html.theme-background .composer-glass-card {
 html.theme-background .composer-input-surface {
   /* 底色由内联的 --composer-surface 提供（行内样式优先级最高），此处只补描边。 */
   box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.7);
+}
+
+/* 卡片底部那条工具栏（模型/安全模式/发送）也带 bg-muted：它落在卡片内部，
+   不透明就会在已半透明的表面里再铺一层实色，看起来工具栏和正文是两种材质。
+   让位后工具栏与输入区共用同一层半透明。 */
+html.theme-background .composer-control-deck {
+  background-color: transparent;
 }
 
 /* 设置页是整页界面，必须压住底图：否则会透出下面的对话内容。 */

@@ -160,6 +160,27 @@ test("theme background lets the composer surface show through the card", () => {
   assert.match(baseCssSource, /--composer-surface: hsl\(var\(--muted\)\);/);
 });
 
+test("theme background glasses the composer toolbar and every popover surface", () => {
+  // 卡片底部工具栏自带 bg-muted，落在卡片内部会把半透明表面再盖一层实色。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.composer-control-deck \{\n\s*background-color: transparent;/,
+  );
+  // 所有菜单/选择器/命令面板共用 menu-surface 的 bg-popover（实色），玻璃模式
+  // 必须统一改成半透明。模糊值走变量：如果两行 backdrop-filter 直接写多函数值，
+  // 压缩器会把标准属性合并掉、只留 -webkit- 版本——Chromium 的 computed style
+  // 就是 none，等于没有模糊（实测踩过一次）。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.bg-popover \{\n\s*background-color: hsl\(var\(--popover\) \/ var\(--glass-popover-alpha\)\);/,
+  );
+  assert.match(
+    baseCssSource,
+    /-webkit-backdrop-filter: var\(--glass-popover-backdrop\);\n\s*backdrop-filter: var\(--glass-popover-backdrop\);/,
+  );
+  assert.match(baseCssSource, /--glass-popover-backdrop: blur\(20px\) saturate\(150%\);/);
+});
+
 test("composer toolbar height shrinks the deck itself, never its controls", () => {
   const classSource = normalizeClassGroups(chatComposerBarSource);
   // deck 靠自身收口到 32px：min-h-8 且不得再有纵向 padding——py-1(8px) 会让它回到 40px，
