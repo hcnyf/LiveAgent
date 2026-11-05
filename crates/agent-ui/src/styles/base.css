@@ -565,15 +565,10 @@ html.theme-background .stats-bar-skirt {
   backdrop-filter: none;
 }
 
-/* 设置页的面板底色同样让位，否则整块挡住底图。
-   放在侧栏规则之前：带 class 元素属性的选择器特异性低，排在后面会形成
-   "后出现的规则更容易被前一条高特异性规则覆盖"的隐患（biome 的 descending 警告）。 */
-html.theme-background [class~="bg-settings-rail"],
-html.theme-background [class~="bg-settings-tile"],
-html.theme-background [class~="bg-settings-tile-hover"],
-html.theme-background [class~="bg-settings-active"] {
-  background-color: hsl(var(--background) / 0.35);
-}
+/* 设置页的整体实底由 .settings-page-surface 提供，内部不再统一压平。
+   之前把 bg-settings-rail / tile / tile-hover / active 一律改成 background/0.35，
+   这些 token 同时被列表项、服务类型选项条、hover 态使用——压平后它们和页面底色
+   几乎同色，看起来"透明了、hover 也没反应"。现在保留各自的 token 原值。 */
 
 /* 左侧边栏：bg-sidebar 是不透明实色，玻璃模式下换成真实磨砂。
    两个已知坑：
@@ -665,12 +660,11 @@ html.theme-background [role="combobox"][class~="bg-settings-tile-hover"] {
   box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.9);
 }
 
-/* 多选框（模型能力 / 思考档位）选中必须有实心填充：不依赖组件类名拼写，
-   直接按语义属性兜底，避免 data-checked / data-state 两种输出差异导致只剩边框。 */
+/* 多选框（模型能力 / 思考档位）选中必须有实心填充：只按 role=checkbox 兜底，
+   不扩大到 button[data-checked]——那会命中 Switch（开关），把它的 sky-500 轨道
+   覆盖成 primary，看起来像"样式崩了"。 */
 html.theme-background [role="checkbox"][data-checked],
-html.theme-background [role="checkbox"][aria-checked="true"],
-html.theme-background button[data-checked],
-html.theme-background button[data-state="checked"] {
+html.theme-background [role="checkbox"][aria-checked="true"] {
   background-color: hsl(var(--primary));
   border-color: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
