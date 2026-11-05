@@ -579,21 +579,39 @@ html.theme-background .stats-bar-skirt {
       改成普通流元素）。 */
 html.theme-background .bg-sidebar:not([data-mobile="true"]) {
   position: relative;
-  height: calc(100% - 1px);
   background-color: hsl(var(--background) / var(--glass-sidebar-alpha));
   /* 侧栏磨砂后与内容窗同为半透明表面，两者会"融"在一起；补一条分隔线给出边界。 */
   border-right: 1px solid hsl(var(--border) / 0.7);
 }
 
-/* 模糊放在侧栏内部的会话容器上，而不是 .bg-sidebar：
-   外层在真实应用里往往挂着别的层（Provider wrapper / 内部 rail），backdrop-filter
-   采不到页面底图；这一层离内容最近，采样才稳定。高度同样让出 1px 绕开
-   "等于视口高就跳过模糊"的规则。 */
+/* 侧栏磨砂与顶部 chrome 轨道用**同一套实现**：都是"静态模糊底图副本"。
+   实时 backdrop 采样与静态副本在交界处的模糊图案对不上，正是顶部/侧栏割裂感的
+   来源（不是缝）。副本用 isolation + 负 z-index，落在本元素背景之上、内容之下，
+   既不会被内部容器盖住，也不会盖住文字。 */
 html.theme-background .chat-history-sidebar {
   position: relative;
-  height: calc(100% - 1px);
-  -webkit-backdrop-filter: var(--glass-sidebar-blur);
-  backdrop-filter: var(--glass-sidebar-blur);
+  isolation: isolate;
+  overflow: hidden;
+  height: 100%;
+}
+
+html.theme-background .chat-history-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: -24px;
+  z-index: -1;
+  background-image:
+    linear-gradient(hsl(var(--background) / 0.42), hsl(var(--background) / 0.42)),
+    linear-gradient(
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5))),
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5)))
+    ),
+    var(--theme-background-image);
+  background-size: 100vw 100vh;
+  background-position: 24px calc(24px - var(--app-header-height, 48px));
+  background-repeat: no-repeat;
+  filter: var(--glass-sidebar-blur);
+  pointer-events: none;
 }
 
 /* 顶部工作区 chrome 里有一条与侧栏等宽的 bg-settings-rail，正好压在侧栏顶部，
@@ -658,6 +676,12 @@ html.theme-background button[class~="bg-settings-tile-hover"],
 html.theme-background [role="combobox"][class~="bg-settings-tile-hover"] {
   background-color: hsl(var(--background) / 0.96);
   box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.9);
+}
+
+/* 开关的滑块是白色圆点，玻璃模式下不能被任何表面规则吞掉；这里显式保住它。 */
+html.theme-background [data-slot="switch-thumb"] {
+  background-color: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
 }
 
 /* 多选框（模型能力 / 思考档位）选中必须有实心填充：只按 role=checkbox 兜底，

@@ -197,26 +197,28 @@ test("theme background lets the composer surface show through the card", () => {
 });
 
 test("theme background glasses the left sidebar", () => {
-  // bg-sidebar 是不透明实色，玻璃模式下换成真实磨砂。
+  // bg-sidebar 提供侧栏的整体底色与分隔线；磨砂由内部容器的模糊副本负责。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*height: calc\(100% - 1px\);\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 定位只对桌面侧栏做：移动端 SheetContent 自身是 fixed，加 relative 会把它
   // 改成普通流元素、塌成内容高度。
   assert.doesNotMatch(baseCssSource, /html\.theme-background \.bg-sidebar \{\n/);
-  // 高度必须让出 1px：元素等于视口高时 Chromium 会跳过 backdrop-filter
-  //（实测 100% 完全不模糊、845px 立即生效），侧栏正是 100vh。
-  // 模糊放在侧栏内部的会话容器上（外层在真实应用里常挂着别的层，backdrop-filter
-  // 采不到页面底图）；同样让出 1px 高度绕开"等于视口高就跳过模糊"的规则。
+  // 侧栏与顶部 chrome 轨道用同一套"静态模糊副本"：实时采样与静态副本在交界处
+  // 的模糊图案对不上，正是顶部/侧栏割裂感的来源（不是缝）。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.chat-history-sidebar \{[\s\S]*?height: calc\(100% - 1px\);[\s\S]*?backdrop-filter: var\(--glass-sidebar-blur\);/,
+    /html\.theme-background \.chat-history-sidebar \{[\s\S]*?isolation: isolate;[\s\S]*?overflow: hidden;/,
   );
-  // 不要再用伪元素铺底图副本：真实结构里它没画出来（侧栏只剩透明没有磨砂）。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.chat-history-sidebar::before \{[\s\S]*?background-size: 100vw 100vh;[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
+  );
+  // 副本用负 z-index 配合 isolation，落在背景之上、内容之下；不能再写 backdrop-filter。
   assert.doesNotMatch(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before/,
+    /html\.theme-background \.chat-history-sidebar \{[^}]*backdrop-filter:/,
   );
   // 顶部 chrome 里那条与侧栏等宽的 rail 必须与侧栏同材质，否则顶部看起来另有一层。
   assert.match(
