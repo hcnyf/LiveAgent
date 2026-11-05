@@ -205,7 +205,7 @@ test("theme background lets the composer surface show through the card", () => {
   );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: auto 0 0 0;\n\s*height: calc\(20px \+ var\(--spacing-6px\)\);/,
+    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: auto 0 0 0;\n\s*\/\*[\s\S]*?\*\/\n\s*height: calc\(20px \+ var\(--spacing-6px\) \+ 1px\);/,
   );
   assert.match(
     baseCssSource,
@@ -226,33 +226,24 @@ test("theme background lets the composer surface show through the card", () => {
 });
 
 test("theme background glasses the left sidebar", () => {
-  // bg-sidebar 是不透明实色，玻璃模式下换成磨砂。
+  // bg-sidebar 是不透明实色，玻璃模式下换成真实磨砂。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*overflow: hidden;\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{\n\s*position: relative;\n\s*height: calc\(100% - 1px\);\n\s*background-color: hsl\(var\(--background\) \/ var\(--glass-sidebar-alpha\)\);/,
   );
   // 定位只对桌面侧栏做：移动端 SheetContent 自身是 fixed，加 relative 会把它
   // 改成普通流元素、塌成内容高度。
   assert.doesNotMatch(baseCssSource, /html\.theme-background \.bg-sidebar \{\n/);
-  // 侧栏与顶部 chrome 走同一套"固定模糊底图副本"：不用 backdrop-filter（全高元素
-  // 会被跳过、z-20 上下文也采不到页面底图），伪元素上探 24px 让模糊边缘不露白。
+  // 高度必须让出 1px：元素等于视口高时 Chromium 会跳过 backdrop-filter
+  //（实测 100% 完全不模糊、845px 立即生效），侧栏正是 100vh。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: -24px;\n\s*z-index: 0;/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{[\s\S]*?height: calc\(100% - 1px\);[\s\S]*?backdrop-filter: var\(--glass-sidebar-blur\);/,
   );
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before \{[\s\S]*?background-size: 100vw 100vh;[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
-  );
-  // 不能用 isolation：它会把侧栏变成自己的 backdrop root，模糊只能采样到侧栏
-  // 自身背景，磨砂就退化成一层纯色蒙板。改用"伪元素 0 层 + 内容抬到 1 层"。
+  // 不要再用伪元素铺底图副本：真实结构里它没画出来（侧栏只剩透明没有磨砂）。
   assert.doesNotMatch(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{[^}]*isolation: isolate;/,
-  );
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) > \* \{\n\s*position: relative;\n\s*z-index: 1;/,
+    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\)::before/,
   );
   // 顶部 chrome 里那条与侧栏等宽的 rail 必须与侧栏同材质，否则顶部看起来另有一层。
   assert.match(

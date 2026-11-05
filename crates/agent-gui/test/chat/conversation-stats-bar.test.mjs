@@ -365,7 +365,7 @@ test("玻璃模式下读数区与输入卡片共用同一层背景", () => {
   // 颜色与模糊统一由 column 的 ::after 提供，覆盖"卡片下方 6px 间隙 + 读数行"。
   assert.match(
     css,
-    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?height: calc\(20px \+ var\(--spacing-6px\)\);/,
+    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?height: calc\(20px \+ var\(--spacing-6px\) \+ 1px\);/,
   );
   // 圆角与输入卡片同族（rounded-2xl = radius + 8px）。这里必须断言 calc 形态：
   // var(--radius-2xl) 运行时为空，写了会让整条声明失效、圆角恒为 0（实测踩过）。
