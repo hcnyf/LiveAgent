@@ -220,6 +220,17 @@ test("theme background glasses the left sidebar", () => {
     baseCssSource,
     /html\.theme-background \.chat-history-sidebar \{[^}]*backdrop-filter:/,
   );
+  // 右侧项目工具面板与左侧同材质：同一份副本、同一档模糊，按右侧边缘做视口对齐。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.project-tools-panel::before \{[\s\S]*?background-image: var\(--glass-sidebar-copy\);[\s\S]*?background-position: calc\(100% - 100vw - 24px\)[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
+  );
+  // 副本压一层半透明，让底图细节透上来（"背景更清晰"），同时保留磨砂。
+  assert.match(baseCssSource, /--glass-sidebar-veil: 0\.78;/);
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \.chat-history-sidebar::before \{[\s\S]*?opacity: var\(--glass-sidebar-veil\);/,
+  );
   // 顶部 chrome 里那条与侧栏等宽的 rail 必须与侧栏同材质，否则顶部看起来另有一层。
   assert.match(
     baseCssSource,

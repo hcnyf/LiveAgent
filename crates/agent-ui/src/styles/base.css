@@ -406,8 +406,17 @@ html.theme-background {
   --glass-surface-blur: blur(8px);
   /* 左侧边栏：与产物预览卡同一档（background/55 那种明确的玻璃块），比正文
      表面略实一点，顶部 chrome 的轨道也用这一档，两处才读作同一块面板。 */
-  --glass-sidebar-alpha: 0.55;
+  --glass-sidebar-alpha: 0.42;
   --glass-sidebar-blur: blur(14px);
+  /* 副本本身的不透明度：越低越能透出底图细节（"背景更清晰"），越高越像磨砂。 */
+  --glass-sidebar-veil: 0.78;
+  --glass-sidebar-copy:
+    linear-gradient(hsl(var(--background) / 0.42), hsl(var(--background) / 0.42)),
+    linear-gradient(
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5))),
+      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5)))
+    ),
+    var(--theme-background-image);
   --composer-surface: hsl(var(--muted) / var(--glass-input-alpha));
   --chat-user-surface: hsl(var(--chat-user-bg) / var(--glass-surface-alpha));
 }
@@ -600,17 +609,37 @@ html.theme-background .chat-history-sidebar::before {
   position: absolute;
   inset: -24px;
   z-index: -1;
-  background-image:
-    linear-gradient(hsl(var(--background) / 0.42), hsl(var(--background) / 0.42)),
-    linear-gradient(
-      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5))),
-      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5)))
-    ),
-    var(--theme-background-image);
+  background-image: var(--glass-sidebar-copy);
   background-size: 100vw 100vh;
   background-position: 24px calc(24px - var(--app-header-height, 48px));
   background-repeat: no-repeat;
   filter: var(--glass-sidebar-blur);
+  /* 副本压一层半透明：底图细节透上来，"背景更清晰"，同时保持磨砂。 */
+  opacity: var(--glass-sidebar-veil);
+  pointer-events: none;
+}
+
+/* 右侧项目工具面板（RightDockPanel）同样是整列面板，背景是 .bg-background——
+   玻璃模式下被统一透明化，于是只剩"透明"没有"磨砂"。给它与左侧完全相同的副本。 */
+html.theme-background .project-tools-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: hsl(var(--background) / var(--glass-sidebar-alpha));
+}
+
+html.theme-background .project-tools-panel::before {
+  content: "";
+  position: absolute;
+  inset: -24px;
+  z-index: -1;
+  background-image: var(--glass-sidebar-copy);
+  background-size: 100vw 100vh;
+  /* 面板贴右边：让底图按视口原点对齐（右侧偏移 = 100vw - 面板宽）。 */
+  background-position: calc(100% - 100vw - 24px) calc(24px - var(--app-header-height, 48px));
+  background-repeat: no-repeat;
+  filter: var(--glass-sidebar-blur);
+  opacity: var(--glass-sidebar-veil);
   pointer-events: none;
 }
 
@@ -629,13 +658,7 @@ html.theme-background .app-workbench-chrome [class~="bg-settings-rail"]::before 
   position: absolute;
   inset: -24px;
   z-index: 0;
-  background-image:
-    linear-gradient(hsl(var(--background) / 0.42), hsl(var(--background) / 0.42)),
-    linear-gradient(
-      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5))),
-      hsl(var(--background) / calc(1 - var(--theme-background-opacity, 0.5)))
-    ),
-    var(--theme-background-image);
+  background-image: var(--glass-sidebar-copy);
   /* 与侧栏同一套缩放基准（视口尺寸 + 视口原点偏移），否则两处的山体会在
      header 下沿错位。 */
   background-size: 100vw 100vh;
@@ -644,6 +667,7 @@ html.theme-background .app-workbench-chrome [class~="bg-settings-rail"]::before 
   /* 不要写 background-attachment: fixed：filter 会为元素建立 containing block，
      fixed 背景在伪元素上不绘制，整张模糊底图会消失（顶部于是又露出清晰壁纸）。 */
   filter: var(--glass-sidebar-blur);
+  opacity: var(--glass-sidebar-veil);
   pointer-events: none;
 }
 
@@ -678,10 +702,14 @@ html.theme-background [role="combobox"][class~="bg-settings-tile-hover"] {
   box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.9);
 }
 
-/* 开关的滑块是白色圆点，玻璃模式下不能被任何表面规则吞掉；这里显式保住它。 */
+/* 开关的滑块是白色圆点，玻璃模式下不能被任何表面规则吞掉；transition 也显式补上，
+   避免某些层级下组件自带的 transition-transform 被覆盖后"点了不动"。 */
 html.theme-background [data-slot="switch-thumb"] {
   background-color: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition:
+    translate 160ms ease,
+    transform 160ms ease;
 }
 
 /* 多选框（模型能力 / 思考档位）选中必须有实心填充：只按 role=checkbox 兜底，
