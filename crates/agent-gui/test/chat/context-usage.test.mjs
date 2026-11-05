@@ -207,9 +207,11 @@ test("theme background glasses the left sidebar", () => {
   assert.doesNotMatch(baseCssSource, /html\.theme-background \.bg-sidebar \{\n/);
   // 高度必须让出 1px：元素等于视口高时 Chromium 会跳过 backdrop-filter
   //（实测 100% 完全不模糊、845px 立即生效），侧栏正是 100vh。
+  // 模糊放在侧栏内部的会话容器上（外层在真实应用里常挂着别的层，backdrop-filter
+  // 采不到页面底图）；同样让出 1px 高度绕开"等于视口高就跳过模糊"的规则。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.bg-sidebar:not\(\[data-mobile="true"\]\) \{[\s\S]*?height: calc\(100% - 1px\);[\s\S]*?backdrop-filter: var\(--glass-sidebar-blur\);/,
+    /html\.theme-background \.chat-history-sidebar \{[\s\S]*?height: calc\(100% - 1px\);[\s\S]*?backdrop-filter: var\(--glass-sidebar-blur\);/,
   );
   // 不要再用伪元素铺底图副本：真实结构里它没画出来（侧栏只剩透明没有磨砂）。
   assert.doesNotMatch(

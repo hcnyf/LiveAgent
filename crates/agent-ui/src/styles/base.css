@@ -516,6 +516,15 @@ html.theme-background .composer-glass-band::before {
   pointer-events: none;
 }
 
+/* 插槽在、但没有真实读数行（空态占位 / ring 模式）时，玻璃带必须缩回到工具栏
+   底部，不能把读数区那块也铺上。没有插槽时 band 本身就只到卡片底部，无需缩进。 */
+html.theme-background
+.composer-glass-band:has(.composer-stats-slot):not(
+  :has(.composer-stats-slot .stats-bar-skirt)
+)::before {
+  inset: 0 0 calc(20px + var(--spacing-6px)) 0;
+}
+
 /* 卡片自身不再画任何东西：底色、边框、模糊、圆角全部交给 band。 */
 html.theme-background .composer-glass-card {
   background-color: transparent;
@@ -579,6 +588,15 @@ html.theme-background .bg-sidebar:not([data-mobile="true"]) {
   background-color: hsl(var(--background) / var(--glass-sidebar-alpha));
   /* 侧栏磨砂后与内容窗同为半透明表面，两者会"融"在一起；补一条分隔线给出边界。 */
   border-right: 1px solid hsl(var(--border) / 0.7);
+}
+
+/* 模糊放在侧栏内部的会话容器上，而不是 .bg-sidebar：
+   外层在真实应用里往往挂着别的层（Provider wrapper / 内部 rail），backdrop-filter
+   采不到页面底图；这一层离内容最近，采样才稳定。高度同样让出 1px 绕开
+   "等于视口高就跳过模糊"的规则。 */
+html.theme-background .chat-history-sidebar {
+  position: relative;
+  height: calc(100% - 1px);
   -webkit-backdrop-filter: var(--glass-sidebar-blur);
   backdrop-filter: var(--glass-sidebar-blur);
 }
@@ -636,6 +654,26 @@ html.theme-background input[class~="bg-settings-tile-hover"],
 html.theme-background textarea[class~="bg-settings-tile-hover"] {
   background-color: hsl(var(--background) / 0.96);
   box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.9);
+}
+
+/* 下拉 trigger 的 plain 变体（请求格式、DrawerSelect 等）同样是 border-0 +
+   bg-settings-tile-hover：被压到 0.35 后，在图片背景下完全看不出轮廓（展开后的
+   选项在 portal 里，有弹层底色所以看着正常）。 */
+html.theme-background button[class~="bg-settings-tile-hover"],
+html.theme-background [role="combobox"][class~="bg-settings-tile-hover"] {
+  background-color: hsl(var(--background) / 0.96);
+  box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.9);
+}
+
+/* 多选框（模型能力 / 思考档位）选中必须有实心填充：不依赖组件类名拼写，
+   直接按语义属性兜底，避免 data-checked / data-state 两种输出差异导致只剩边框。 */
+html.theme-background [role="checkbox"][data-checked],
+html.theme-background [role="checkbox"][aria-checked="true"],
+html.theme-background button[data-checked],
+html.theme-background button[data-state="checked"] {
+  background-color: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
 }
 
 /* 代码块在玻璃模式下是"透明 + 背后固定壁纸"，滚动时看起来像背景被钉住、没有
