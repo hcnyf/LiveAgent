@@ -226,10 +226,15 @@ test("theme background glasses the left sidebar", () => {
     /html\.theme-background \.project-tools-panel::before \{[\s\S]*?background-image: var\(--glass-sidebar-copy\);[\s\S]*?background-position: calc\(100% - 100vw - 24px\)[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
   );
   // 副本压一层半透明，让底图细节透上来（"背景更清晰"），同时保留磨砂。
-  assert.match(baseCssSource, /--glass-sidebar-veil: 0\.78;/);
+  assert.match(baseCssSource, /--glass-sidebar-veil: 1;/);
   assert.match(
     baseCssSource,
     /html\.theme-background \.chat-history-sidebar::before \{[\s\S]*?opacity: var\(--glass-sidebar-veil\);/,
+  );
+  // 代码编辑器标题栏 / tab 条也要有磨砂。
+  assert.match(
+    baseCssSource,
+    /html\.theme-background \[data-editor-header\][\s\S]*?html\.theme-background \[data-editor-tabs\] \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
   // 顶部 chrome 里那条与侧栏等宽的 rail 必须与侧栏同材质，否则顶部看起来另有一层。
   assert.match(

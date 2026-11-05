@@ -864,6 +864,7 @@ export function WorkspaceCodeEditorOverlay(props: WorkspaceCodeEditorOverlayProp
     >
       <WorkspaceOverlayTitleBar />
       <div
+        data-editor-header=""
         className={cn(
           "flex h-11 shrink-0 items-center gap-2",
           "border-b border-border bg-muted/45 px-3",
@@ -938,6 +939,7 @@ export function WorkspaceCodeEditorOverlay(props: WorkspaceCodeEditorOverlayProp
       </div>
 
       <div
+        data-editor-tabs=""
         className={cn(
           "flex h-10 shrink-0 items-end gap-1 overflow-x-auto",
           "border-b border-border bg-background px-2 pt-1",

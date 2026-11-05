@@ -407,9 +407,10 @@ html.theme-background {
   /* 左侧边栏：与产物预览卡同一档（background/55 那种明确的玻璃块），比正文
      表面略实一点，顶部 chrome 的轨道也用这一档，两处才读作同一块面板。 */
   --glass-sidebar-alpha: 0.42;
-  --glass-sidebar-blur: blur(14px);
-  /* 副本本身的不透明度：越低越能透出底图细节（"背景更清晰"），越高越像磨砂。 */
-  --glass-sidebar-veil: 0.78;
+  /* 副本不透明（veil = 1）：左右两侧背后内容不同（一侧是壁纸、一侧是聊天内容），
+     半透明副本会把"背后差异"变成一层额外的白/黑蒙板。清晰度改用更小的模糊换。 */
+  --glass-sidebar-blur: blur(10px);
+  --glass-sidebar-veil: 1;
   --glass-sidebar-copy:
     linear-gradient(hsl(var(--background) / 0.42), hsl(var(--background) / 0.42)),
     linear-gradient(
@@ -702,11 +703,24 @@ html.theme-background [role="combobox"][class~="bg-settings-tile-hover"] {
   box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.9);
 }
 
-/* 开关的滑块是白色圆点，玻璃模式下不能被任何表面规则吞掉；transition 也显式补上，
-   避免某些层级下组件自带的 transition-transform 被覆盖后"点了不动"。 */
+/* 代码编辑器（产物区点开文件）的标题栏与 tab 条：玻璃模式下给同款磨砂，
+   让它们从"贴着内容"的一层变成悬浮的玻璃条。 */
+html.theme-background [data-editor-header],
+html.theme-background [data-editor-tabs] {
+  background-color: hsl(var(--muted) / 0.55);
+  -webkit-backdrop-filter: var(--glass-surface-blur);
+  backdrop-filter: var(--glass-surface-blur);
+}
+
+/* 开关的滑块是白色圆点，玻璃模式下不能被任何表面规则吞掉；尺寸给一个下限，
+   避免在某些层级里被压成 0 而"完全看不见"。 */
 html.theme-background [data-slot="switch-thumb"] {
+  flex-shrink: 0;
+  min-width: var(--spacing-12px);
+  min-height: var(--spacing-12px);
+  border-radius: 9999px;
   background-color: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   transition:
     translate 160ms ease,
     transform 160ms ease;
