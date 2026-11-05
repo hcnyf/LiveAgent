@@ -44,6 +44,7 @@ export function SwitchIndicator({ checked, className }: { checked: boolean; clas
       )}
     >
       <span
+        data-slot="switch-thumb"
         data-checked={checked ? "" : undefined}
         className={cn(switchThumbClassName, SWITCH_SIZES.default.thumb)}
       />

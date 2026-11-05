@@ -29,7 +29,7 @@ function reportWindowChromeError(action: string, error: unknown) {
 }
 
 const CAPTION_BUTTON_BASE_CLASS = cn(
-  "flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/40 text-foreground/60",
+  "flex size-8 shrink-0 items-center justify-center rounded-md text-foreground/60",
   "transition-[background-color,color] duration-150 ease-out",
   "outline-hidden focus-visible:outline-hidden focus-visible:ring-0",
 );
@@ -212,7 +212,7 @@ export function WindowsTitleBar({ controlsOnly = false }: { controlsOnly?: boole
       data-windows-window-controls=""
       data-tauri-drag-region="false"
       className={cn(
-        "m-0 flex h-full shrink-0 items-center gap-1 border-0 px-1",
+        "m-0 flex h-8 shrink-0 items-center gap-0.5 rounded-lg border-0 bg-muted/40 px-0.5",
         !isFocused && "opacity-60",
       )}
       aria-label={t("window.controls")}

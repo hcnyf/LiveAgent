@@ -714,6 +714,14 @@ html.theme-background [data-editor-tabs] {
   backdrop-filter: var(--glass-surface-blur);
 }
 
+/* 顶栏右侧的动作按钮（主题切换、侧栏开关、设置、项目工具开关）在浅色壁纸下
+   只剩一个低对比度图标；给它们与 [对话][轨迹] 同款的常态底色。 */
+/* 用 :not(:hover) 限定：未分层规则会压过 utilities 层的 hover 变体，
+   不加限定按钮就"hover 没反应"了。 */
+html.theme-background [data-app-workbench-actions] button:not(:hover):not(:active) {
+  background-color: hsl(var(--muted) / 0.4);
+}
+
 /* 开关轨道本身是 bg-muted-foreground/20，在壁纸/玻璃背景上几乎看不见，
    连"有开关"都看不出来。给轨道一圈内描边，滑块才相对可见。 */
 html.theme-background [data-slot="switch"] {
