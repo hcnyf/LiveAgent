@@ -223,7 +223,7 @@ test("theme background glasses the left sidebar", () => {
   // 右侧项目工具面板与左侧同材质：同一份副本、同一档模糊，按右侧边缘做视口对齐。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.project-tools-panel::before \{[\s\S]*?background-image: var\(--glass-sidebar-copy\);[\s\S]*?background-position: calc\(100% - 100vw - 24px\)[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
+    /html\.theme-background \.project-tools-panel::before \{[\s\S]*?background-image: var\(--glass-sidebar-copy\);[\s\S]*?background-size: cover;[\s\S]*?filter: var\(--glass-sidebar-blur\);/,
   );
   // 副本压一层半透明，让底图细节透上来（"背景更清晰"），同时保留磨砂。
   assert.match(baseCssSource, /--glass-sidebar-veil: 1;/);

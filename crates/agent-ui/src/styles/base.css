@@ -635,9 +635,11 @@ html.theme-background .project-tools-panel::before {
   inset: -24px;
   z-index: -1;
   background-image: var(--glass-sidebar-copy);
-  background-size: 100vw 100vh;
-  /* 面板贴右边：让底图按视口原点对齐（右侧偏移 = 100vw - 面板宽）。 */
-  background-position: calc(100% - 100vw - 24px) calc(24px - var(--app-header-height, 48px));
+  /* 用 cover 而不是"按视口原点偏移"：面板宽度在不同布局下会变，偏移算错时
+     图会被推出可视区、只剩一层背景色（看起来就是"多了一层蒙板"）。cover 保证
+     图始终铺满，磨砂一定在。 */
+  background-size: cover;
+  background-position: center;
   background-repeat: no-repeat;
   filter: var(--glass-sidebar-blur);
   opacity: var(--glass-sidebar-veil);
@@ -710,6 +712,12 @@ html.theme-background [data-editor-tabs] {
   background-color: hsl(var(--muted) / 0.55);
   -webkit-backdrop-filter: var(--glass-surface-blur);
   backdrop-filter: var(--glass-surface-blur);
+}
+
+/* 开关轨道本身是 bg-muted-foreground/20，在壁纸/玻璃背景上几乎看不见，
+   连"有开关"都看不出来。给轨道一圈内描边，滑块才相对可见。 */
+html.theme-background [data-slot="switch"] {
+  box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.75);
 }
 
 /* 开关的滑块是白色圆点，玻璃模式下不能被任何表面规则吞掉；尺寸给一个下限，

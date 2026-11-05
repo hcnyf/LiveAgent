@@ -202,7 +202,7 @@ export function MacOsTitleBarToggle({
         aria-expanded={sidebarOpen}
         aria-label={t(sidebarOpen ? "sidebar.closeSidebar" : "tooltip.openSidebar")}
         className={cn(
-          "flex cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors",
+          "flex cursor-pointer items-center justify-center rounded-md bg-muted/40 text-muted-foreground transition-colors",
           "hover:bg-accent/60 hover:text-foreground [-webkit-app-region:no-drag]",
         )}
         style={{
@@ -222,7 +222,7 @@ export function MacOsTitleBarToggle({
           aria-label={t("tooltip.settings")}
           title={t("tooltip.settings")}
           className={cn(
-            "flex cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors",
+            "flex cursor-pointer items-center justify-center rounded-md bg-muted/40 text-muted-foreground transition-colors",
             "hover:bg-accent/60 hover:text-foreground [-webkit-app-region:no-drag]",
           )}
           style={{

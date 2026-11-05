@@ -29,7 +29,7 @@ function reportWindowChromeError(action: string, error: unknown) {
 }
 
 const CAPTION_BUTTON_BASE_CLASS = cn(
-  "flex size-8 shrink-0 items-center justify-center rounded-lg text-foreground/60",
+  "flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/40 text-foreground/60",
   "transition-[background-color,color] duration-150 ease-out",
   "outline-hidden focus-visible:outline-hidden focus-visible:ring-0",
 );
