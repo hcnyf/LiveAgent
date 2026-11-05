@@ -350,41 +350,22 @@ test("读数下是全宽毛玻璃裙边：盖住整行并上探填掉卡片圆�
   await empty.unmount();
 });
 
-test("玻璃模式下读数区与输入卡片共用同一层背景", () => {
+test("玻璃模式下读数区与输入卡片共用同一个玻璃带", () => {
   const css = readFileSync(
     new URL("../../../agent-ui/src/styles/base.css", import.meta.url),
     "utf8",
   );
-  // 裙边不再自己上色/模糊：两块各自 backdrop-filter 时会因为背后内容不同
-  // （一个背后是正文、一个背后是底图）显出深浅差，这正是"工具栏与读数区不一致"。
+  // 裙边不再上色/模糊：整条带的背景与模糊由 .composer-glass-band 绘制一次。
   assert.match(
     css,
-    /html\.theme-background \.stats-bar-skirt \{\n\s*top: calc\(-1 \* var\(--spacing-6px\)\);\n\s*\/\*[\s\S]*?\*\/\n\s*background-color: transparent;/,
+    /html\.theme-background \.stats-bar-skirt \{[\s\S]*?top: calc\(-1 \* var\(--spacing-6px\)\);[\s\S]*?background-color: transparent;/,
   );
-  assert.match(css, /html\.theme-background \.stats-bar-skirt \{[\s\S]*?backdrop-filter: none;/);
-  // 颜色与模糊统一由 column 的 ::after 提供，覆盖"卡片下方 6px 间隙 + 读数行"。
+  // 单一模糊层：相邻元素各自 backdrop-filter 是两次独立采样，花背景下边界处的
+  // 模糊对不上，看起来就像有接缝。
   assert.match(
     css,
-    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?height: calc\(20px \+ var\(--spacing-6px\) \+ 1px\);/,
+    /html\.theme-background \.composer-glass-band::before \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
-  // 圆角与输入卡片同族（rounded-2xl = radius + 8px）。这里必须断言 calc 形态：
-  // var(--radius-2xl) 运行时为空，写了会让整条声明失效、圆角恒为 0（实测踩过）。
-  assert.match(
-    css,
-    /border-bottom-left-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
-  );
-  assert.match(
-    css,
-    /border-bottom-right-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
-  );
-  assert.doesNotMatch(css, /border-bottom-left-radius: var\(--radius-2xl\);/);
-  // 读数区与输入框必须共用同一档磨砂与同一档底色，否则并排会被读成两层。
-  assert.match(
-    css,
-    /\.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
-  );
-  assert.match(
-    css,
-    /\.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[^}]*?backdrop-filter: var\(--glass-surface-blur\);/,
-  );
+  assert.match(css, /html\.theme-background \.composer-glass-band \{[\s\S]*?border-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/);
 });
+

@@ -1329,149 +1329,158 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
             }}
           />
         ) : null}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape 捕获仅在展开态生效，焦点始终在内部 textbox 上，包装层不参与 Tab 序。 */}
+        {/* 输入卡片与读数行放进同一个「玻璃带」：背景与模糊只由这一层绘制一次。
+            两个相邻元素各自 backdrop-filter 时，模糊是两次独立采样，在花背景下
+            边界处的模糊图案对不上，看起来就像有接缝。 */}
         <div
-          hidden={approvalBar != null}
-          ref={glassCardRef}
-          data-file-upload-drop-zone=""
-          data-file-upload-conversation-id={conversationId}
-          data-workspace-path-drop-zone={workspacePathDropState ?? "idle"}
-          data-conversation-reference-drop-zone={
-            canDropConversationReference ? "enabled" : "disabled"
-          }
-          data-conversation-reference-drop-conversation-id={conversationId}
-          onDragEnter={handleComposerDragEnter}
-          onDragOver={handleComposerDragOver}
-          onDragLeave={handleComposerDragLeave}
-          onDrop={handleComposerDrop}
-          onKeyDown={
-            isComposerExpanded
-              ? (event) => {
-                  // mention 弹层消费 Escape 时会 preventDefault，此处让路。
-                  if (event.key === "Escape" && !event.defaultPrevented) {
-                    setComposerExpanded(false);
-                  }
-                }
-              : undefined
-          }
           className={cn(
-            // 过渡只针对 focus-within 的配色/阴影；不能用 transition-all——
-            // 展开态切换 flex-grow 时会被一并动画，导致卡片先跳顶再长满的闪动。
-            // 常驻 flex-col：FLIP 动画把卡片钳在中间高度时，flex-1 的编辑器
-            // 区吸收多余空间，工具栏才能始终贴住卡片底边。
-            "composer-glass-card @container relative flex flex-col overflow-hidden",
-            "rounded-2xl border border-border/65 bg-muted transition-colors focus-within:border-border",
-            surface === "desktop" && "z-10",
-            isComposerExpanded && "min-h-0 flex-1",
+            "composer-glass-band",
+            isComposerExpanded && "flex min-h-0 flex-1 flex-col",
           )}
         >
-          {workspacePathDropState ? (
-            <div
-              aria-hidden
-              className={cn(
-                "pointer-events-none absolute inset-0 z-40 flex items-center justify-center",
-                "rounded-2xl border-2 border-dashed bg-background/90 text-sm font-medium backdrop-blur-sm",
-                workspacePathDropState === "accept"
-                  ? "border-sky-500/70 text-sky-600 dark:text-sky-300"
-                  : "border-destructive/60 text-destructive",
-              )}
-            >
-              {workspacePathDropState === "accept"
-                ? t("chat.workspacePathDrop.reference")
-                : t("chat.workspacePathDrop.crossProject")}
-            </div>
-          ) : conversationDropReference ? (
-            <div
-              className={cn(
-                "pointer-events-none absolute inset-1 z-50 flex items-center justify-center",
-                "rounded-xl border border-dashed border-primary/45 bg-background/88 px-6",
-                "text-center shadow-inner backdrop-blur-sm",
-              )}
-            >
-              <span
-                className={cn(
-                  "max-w-full truncate rounded-full bg-primary/10 px-3 py-1.5",
-                  "text-xs font-medium text-primary",
-                )}
-              >
-                {t("chat.conversationReference.drop").replace(
-                  "{title}",
-                  conversationDropReference.title,
-                )}
-              </span>
-            </div>
-          ) : conversationDropNoticeText ? (
-            <div
-              className={cn(
-                "pointer-events-none absolute inset-1 z-50 flex items-center justify-center",
-                "rounded-xl border border-dashed border-amber-500/45 bg-background/90 px-6",
-                "text-center shadow-inner backdrop-blur-sm",
-              )}
-            >
-              <span
-                className={cn(
-                  "max-w-full rounded-full bg-amber-500/10 px-3 py-1.5",
-                  "text-xs font-medium text-amber-700 dark:text-amber-300",
-                )}
-              >
-                {conversationDropNoticeText}
-              </span>
-            </div>
-          ) : null}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape 捕获仅在展开态生效，焦点始终在内部 textbox 上，包装层不参与 Tab 序。 */}
           <div
+            hidden={approvalBar != null}
+            ref={glassCardRef}
+            data-file-upload-drop-zone=""
+            data-file-upload-conversation-id={conversationId}
+            data-workspace-path-drop-zone={workspacePathDropState ?? "idle"}
+            data-conversation-reference-drop-zone={
+              canDropConversationReference ? "enabled" : "disabled"
+            }
+            data-conversation-reference-drop-conversation-id={conversationId}
+            onDragEnter={handleComposerDragEnter}
+            onDragOver={handleComposerDragOver}
+            onDragLeave={handleComposerDragLeave}
+            onDrop={handleComposerDrop}
+            onKeyDown={
+              isComposerExpanded
+                ? (event) => {
+                    // mention 弹层消费 Escape 时会 preventDefault，此处让路。
+                    if (event.key === "Escape" && !event.defaultPrevented) {
+                      setComposerExpanded(false);
+                    }
+                  }
+                : undefined
+            }
             className={cn(
-              "composer-input-surface relative z-10 flex flex-col overflow-hidden rounded-2xl",
+              // 过渡只针对 focus-within 的配色/阴影；不能用 transition-all——
+              // 展开态切换 flex-grow 时会被一并动画，导致卡片先跳顶再长满的闪动。
+              // 常驻 flex-col：FLIP 动画把卡片钳在中间高度时，flex-1 的编辑器
+              // 区吸收多余空间，工具栏才能始终贴住卡片底边。
+              "composer-glass-card @container relative flex flex-col overflow-hidden",
+              "rounded-2xl border border-border/65 bg-muted transition-colors focus-within:border-border",
+              surface === "desktop" && "z-10",
               isComposerExpanded && "min-h-0 flex-1",
             )}
-            style={{ backgroundColor: "var(--composer-surface)" }}
           >
-            {pendingUploadedFiles.length > 0 ? (
+            {workspacePathDropState ? (
               <div
-                ref={attachmentListRef}
+                aria-hidden
                 className={cn(
-                  "upload-file-list relative z-10 flex shrink-0 items-center gap-1.5 overflow-x-auto",
-                  "overflow-y-hidden overscroll-x-contain pb-1 pl-4 pr-12 pt-2",
-                  "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden [&::-webkit-scrollbar]:size-0",
+                  "pointer-events-none absolute inset-0 z-40 flex items-center justify-center",
+                  "rounded-2xl border-2 border-dashed bg-background/90 text-sm font-medium backdrop-blur-sm",
+                  workspacePathDropState === "accept"
+                    ? "border-sky-500/70 text-sky-600 dark:text-sky-300"
+                    : "border-destructive/60 text-destructive",
                 )}
               >
-                {pendingUploadedFiles.map((file) => (
-                  <PendingComposerAttachment
-                    key={`${file.relativePath}-${file.absolutePath ?? file.fileName}`}
-                    file={file}
-                    workdir={workdir}
-                    disabled={controlsDisabled}
-                    removeLabel={t("chat.upload.removeFile")}
-                    previewLabel={t("chat.upload.previewImage")}
-                    closePreviewLabel={t("chat.upload.closePreview")}
-                    imagePreviewLoader={onLoadUploadedImagePreview}
-                    onRemove={onRemovePendingUpload}
-                  />
-                ))}
+                {workspacePathDropState === "accept"
+                  ? t("chat.workspacePathDrop.reference")
+                  : t("chat.workspacePathDrop.crossProject")}
+              </div>
+            ) : conversationDropReference ? (
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-1 z-50 flex items-center justify-center",
+                  "rounded-xl border border-dashed border-primary/45 bg-background/88 px-6",
+                  "text-center shadow-inner backdrop-blur-sm",
+                )}
+              >
+                <span
+                  className={cn(
+                    "max-w-full truncate rounded-full bg-primary/10 px-3 py-1.5",
+                    "text-xs font-medium text-primary",
+                  )}
+                >
+                  {t("chat.conversationReference.drop").replace(
+                    "{title}",
+                    conversationDropReference.title,
+                  )}
+                </span>
+              </div>
+            ) : conversationDropNoticeText ? (
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-1 z-50 flex items-center justify-center",
+                  "rounded-xl border border-dashed border-amber-500/45 bg-background/90 px-6",
+                  "text-center shadow-inner backdrop-blur-sm",
+                )}
+              >
+                <span
+                  className={cn(
+                    "max-w-full rounded-full bg-amber-500/10 px-3 py-1.5",
+                    "text-xs font-medium text-amber-700 dark:text-amber-300",
+                  )}
+                >
+                  {conversationDropNoticeText}
+                </span>
               </div>
             ) : null}
+            <div
+              className={cn(
+                "composer-input-surface relative z-10 flex flex-col overflow-hidden rounded-2xl",
+                isComposerExpanded && "min-h-0 flex-1",
+              )}
+              style={{ backgroundColor: "var(--composer-surface)" }}
+            >
+              {pendingUploadedFiles.length > 0 ? (
+                <div
+                  ref={attachmentListRef}
+                  className={cn(
+                    "upload-file-list relative z-10 flex shrink-0 items-center gap-1.5 overflow-x-auto",
+                    "overflow-y-hidden overscroll-x-contain pb-1 pl-4 pr-12 pt-2",
+                    "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden [&::-webkit-scrollbar]:size-0",
+                  )}
+                >
+                  {pendingUploadedFiles.map((file) => (
+                    <PendingComposerAttachment
+                      key={`${file.relativePath}-${file.absolutePath ?? file.fileName}`}
+                      file={file}
+                      workdir={workdir}
+                      disabled={controlsDisabled}
+                      removeLabel={t("chat.upload.removeFile")}
+                      previewLabel={t("chat.upload.previewImage")}
+                      closePreviewLabel={t("chat.upload.closePreview")}
+                      imagePreviewLoader={onLoadUploadedImagePreview}
+                      onRemove={onRemovePendingUpload}
+                    />
+                  ))}
+                </div>
+              ) : null}
 
-            {showComposerExpandToggle ? (
-              <button
-                type="button"
-                onClick={toggleComposerExpanded}
-                title={toggleComposerExpandTooltip}
-                aria-label={toggleComposerExpandTooltip}
-                aria-expanded={isComposerExpanded}
-                className={cn(
-                  "absolute right-3 top-2 z-20 inline-flex size-8 items-center justify-center",
-                  "rounded-full bg-clip-content p-0.5 text-muted-foreground/70 outline-hidden transition-[background-color,color,scale]",
-                  "hover:bg-muted/60 hover:text-foreground active:scale-90 focus-visible:bg-muted/60",
-                )}
-              >
-                {isComposerExpanded ? (
-                  <Minimize2 className="size-4" />
-                ) : (
-                  <Maximize2 className="size-4" />
-                )}
-              </button>
-            ) : null}
+              {showComposerExpandToggle ? (
+                <button
+                  type="button"
+                  onClick={toggleComposerExpanded}
+                  title={toggleComposerExpandTooltip}
+                  aria-label={toggleComposerExpandTooltip}
+                  aria-expanded={isComposerExpanded}
+                  className={cn(
+                    "absolute right-3 top-2 z-20 inline-flex size-8 items-center justify-center",
+                    "rounded-full bg-clip-content p-0.5 text-muted-foreground/70 outline-hidden transition-[background-color,color,scale]",
+                    "hover:bg-muted/60 hover:text-foreground active:scale-90 focus-visible:bg-muted/60",
+                  )}
+                >
+                  {isComposerExpanded ? (
+                    <Minimize2 className="size-4" />
+                  ) : (
+                    <Maximize2 className="size-4" />
+                  )}
+                </button>
+              ) : null}
 
-            {/* 常驻 flex-1：动画把卡片钳在中间高度时由本区吸收伸缩，工具栏才能
+              {/* 常驻 flex-1：动画把卡片钳在中间高度时由本区吸收伸缩，工具栏才能
               全程贴住卡片底边。min-h-0 只在展开态加——折叠态靠自动最小高度
               (= 编辑器钳制高) 撑起卡片的固有高度，加了会塌缩。
 
@@ -1479,337 +1488,338 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
               pr-8**——padding 不改变滚动条位置（滚动条恒贴 border box 右缘），
               只挡文字不挡滚动条，溢出时那条 6px 轨会直接压在展开图标上。
               收窄编辑器 border box 才能把滚动条一并推到按钮左侧。 */}
-            <div
-              className={cn(
-                "relative flex flex-1 pl-4 pr-12",
-                pendingUploadedFiles.length > 0 ? "pt-1.5" : "pt-3",
-                isComposerExpanded && "min-h-0",
-              )}
-              onFocusCapture={onPrepareChatRuntime}
-              onInput={handleComposerInput}
-            >
-              <MentionComposer
-                ref={composerRef}
-                onSend={handleComposerSend}
-                onEmptyChange={handleComposerEmptyChange}
-                onBusyChange={onComposerBusyChange}
-                onPasteFiles={onPasteFiles}
-                loadHistoryPrompts={loadHistoryPrompts}
-                placeholder={inputPlaceholder}
-                disabled={isInputDisabled || stt.active}
-                workdir={workdir}
-                enabledSkills={enabledSkills}
-                conversationMentionsEnabled={isAgentExecutionMode(executionMode)}
-                conversations={
-                  isAgentExecutionMode(executionMode)
-                    ? mentionableConversations.filter((item) => item.id !== conversationId)
-                    : []
-                }
-                searchConversations={
-                  isAgentExecutionMode(executionMode) ? searchMentionableConversations : undefined
-                }
-                currentConversationId={conversationId}
-                mentionApps={mentionApps}
+              <div
                 className={cn(
-                  // 右让位由外层容器 pr-12 统一承担（见上），此处不再补 pr——
-                  // 编辑器自身的右内距只会把文字推开、留下滚动条压在控制列上。
-                  // min-h 覆盖编辑器默认 70px，为卡片下方的会话统计栏留出高度预算。
-                  "min-h-60px p-0",
-                  isComposerExpanded &&
-                    (surface === "desktop" ? "h-full max-h-none" : "h-full! max-h-none!"),
+                  "relative flex flex-1 pl-4 pr-12",
+                  pendingUploadedFiles.length > 0 ? "pt-1.5" : "pt-3",
+                  isComposerExpanded && "min-h-0",
                 )}
-              />
-            </div>
+                onFocusCapture={onPrepareChatRuntime}
+                onInput={handleComposerInput}
+              >
+                <MentionComposer
+                  ref={composerRef}
+                  onSend={handleComposerSend}
+                  onEmptyChange={handleComposerEmptyChange}
+                  onBusyChange={onComposerBusyChange}
+                  onPasteFiles={onPasteFiles}
+                  loadHistoryPrompts={loadHistoryPrompts}
+                  placeholder={inputPlaceholder}
+                  disabled={isInputDisabled || stt.active}
+                  workdir={workdir}
+                  enabledSkills={enabledSkills}
+                  conversationMentionsEnabled={isAgentExecutionMode(executionMode)}
+                  conversations={
+                    isAgentExecutionMode(executionMode)
+                      ? mentionableConversations.filter((item) => item.id !== conversationId)
+                      : []
+                  }
+                  searchConversations={
+                    isAgentExecutionMode(executionMode) ? searchMentionableConversations : undefined
+                  }
+                  currentConversationId={conversationId}
+                  mentionApps={mentionApps}
+                  className={cn(
+                    // 右让位由外层容器 pr-12 统一承担（见上），此处不再补 pr——
+                    // 编辑器自身的右内距只会把文字推开、留下滚动条压在控制列上。
+                    // min-h 覆盖编辑器默认 70px，为卡片下方的会话统计栏留出高度预算。
+                    "min-h-60px p-0",
+                    isComposerExpanded &&
+                      (surface === "desktop" ? "h-full max-h-none" : "h-full! max-h-none!"),
+                  )}
+                />
+              </div>
 
-            <div className="relative flex items-center justify-between gap-2 px-3 pb-2 pt-0.5">
-              <div className="flex min-w-0 flex-1 items-center gap-1">
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <button
-                        type="button"
-                        disabled={composerAddMenuDisabled}
-                        aria-label={addMenuTooltip}
-                        title={addMenuTooltip}
-                        className={cn(
-                          "composer-toolbar-action relative inline-flex size-8 shrink-0 items-center justify-center",
-                          "rounded-full outline-hidden transition-colors",
-                          "hover:bg-muted/60 focus-visible:bg-muted/60 data-[popup-open]:bg-muted/60",
-                          "disabled:pointer-events-none disabled:opacity-40",
-                          pendingUploadedFiles.length > 0
-                            ? "text-sky-600 hover:text-sky-700 dark:text-sky-300 dark:hover:text-sky-200"
-                            : "text-muted-foreground hover:text-foreground dark:hover:text-white",
-                        )}
-                      />
-                    }
-                  >
-                    {isUploadingFiles ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Plus className="size-4" />
-                    )}
-                    {pendingUploadedFiles.length > 0 ? (
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "absolute -right-0.5 -top-0.5 flex h-15px min-w-15px items-center justify-center",
-                          "rounded-full bg-sky-500 px-3px",
-                          "text-tiny font-semibold leading-none text-white shadow-ui-chatcomposerbar-41",
-                          "dark:bg-sky-400 dark:text-slate-900 dark:shadow-ui-chatcomposerbar-42",
-                        )}
-                      >
-                        {pendingUploadedFiles.length}
-                      </span>
-                    ) : null}
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    variant="soft"
-                    className="flex w-60 flex-col overflow-hidden"
-                    side="top"
-                    align="start"
-                  >
-                    <DropdownMenuLabel>{t("chat.upload.addSection")}</DropdownMenuLabel>
-                    <DropdownMenuItem
-                      onSelect={onPickReadableFiles}
-                      disabled={uploadDisabled}
-                      className="gap-2"
-                    >
-                      <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="font-medium leading-5">{t("chat.upload.files")}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={onPickWorkspaceFolder}
-                      disabled={uploadDisabled}
-                      className="gap-2"
-                    >
-                      <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="font-medium leading-5">{t("chat.upload.folder")}</span>
-                    </DropdownMenuItem>
-                    {isAgentMode ? (
-                      // 计划模式开关行:整行即开关,右侧迷你 switch 呈现状态。
-                      // closeOnClick=false 让切换就地生效——开关动画可见,菜单
-                      // 不弹跳;行为说明降为 hover 提示,不再挤占行内小字。
-                      <DropdownMenuItem
-                        closeOnClick={false}
-                        role="menuitemcheckbox"
-                        aria-checked={chatRuntimeControls.planModeEnabled}
-                        title={t("chat.runtime.planModeHint")}
-                        onSelect={() =>
-                          onChatRuntimeControlsChange({
-                            planModeEnabled: !chatRuntimeControls.planModeEnabled,
-                          })
-                        }
-                        className="gap-2"
-                      >
-                        <Lightbulb
+              <div className="relative flex items-center justify-between gap-2 px-3 pb-2 pt-0.5">
+                <div className="flex min-w-0 flex-1 items-center gap-1">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <button
+                          type="button"
+                          disabled={composerAddMenuDisabled}
+                          aria-label={addMenuTooltip}
+                          title={addMenuTooltip}
                           className={cn(
-                            "size-3.5 shrink-0 transition-colors",
-                            chatRuntimeControls.planModeEnabled
-                              ? "text-sky-600 dark:text-sky-300"
-                              : "text-muted-foreground",
+                            "composer-toolbar-action relative inline-flex size-8 shrink-0 items-center justify-center",
+                            "rounded-full outline-hidden transition-colors",
+                            "hover:bg-muted/60 focus-visible:bg-muted/60 data-[popup-open]:bg-muted/60",
+                            "disabled:pointer-events-none disabled:opacity-40",
+                            pendingUploadedFiles.length > 0
+                              ? "text-sky-600 hover:text-sky-700 dark:text-sky-300 dark:hover:text-sky-200"
+                              : "text-muted-foreground hover:text-foreground dark:hover:text-white",
                           )}
                         />
-                        <span className="min-w-0 flex-1 truncate font-medium leading-5">
-                          {t("chat.runtime.planModeTitle")}
+                      }
+                    >
+                      {isUploadingFiles ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Plus className="size-4" />
+                      )}
+                      {pendingUploadedFiles.length > 0 ? (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "absolute -right-0.5 -top-0.5 flex h-15px min-w-15px items-center justify-center",
+                            "rounded-full bg-sky-500 px-3px",
+                            "text-tiny font-semibold leading-none text-white shadow-ui-chatcomposerbar-41",
+                            "dark:bg-sky-400 dark:text-slate-900 dark:shadow-ui-chatcomposerbar-42",
+                          )}
+                        >
+                          {pendingUploadedFiles.length}
                         </span>
-                        <SwitchIndicator
-                          className="ml-auto"
-                          checked={chatRuntimeControls.planModeEnabled}
-                        />
+                      ) : null}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      variant="soft"
+                      className="flex w-60 flex-col overflow-hidden"
+                      side="top"
+                      align="start"
+                    >
+                      <DropdownMenuLabel>{t("chat.upload.addSection")}</DropdownMenuLabel>
+                      <DropdownMenuItem
+                        onSelect={onPickReadableFiles}
+                        disabled={uploadDisabled}
+                        className="gap-2"
+                      >
+                        <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="font-medium leading-5">{t("chat.upload.files")}</span>
                       </DropdownMenuItem>
-                    ) : null}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                      <DropdownMenuItem
+                        onSelect={onPickWorkspaceFolder}
+                        disabled={uploadDisabled}
+                        className="gap-2"
+                      >
+                        <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="font-medium leading-5">{t("chat.upload.folder")}</span>
+                      </DropdownMenuItem>
+                      {isAgentMode ? (
+                        // 计划模式开关行:整行即开关,右侧迷你 switch 呈现状态。
+                        // closeOnClick=false 让切换就地生效——开关动画可见,菜单
+                        // 不弹跳;行为说明降为 hover 提示,不再挤占行内小字。
+                        <DropdownMenuItem
+                          closeOnClick={false}
+                          role="menuitemcheckbox"
+                          aria-checked={chatRuntimeControls.planModeEnabled}
+                          title={t("chat.runtime.planModeHint")}
+                          onSelect={() =>
+                            onChatRuntimeControlsChange({
+                              planModeEnabled: !chatRuntimeControls.planModeEnabled,
+                            })
+                          }
+                          className="gap-2"
+                        >
+                          <Lightbulb
+                            className={cn(
+                              "size-3.5 shrink-0 transition-colors",
+                              chatRuntimeControls.planModeEnabled
+                                ? "text-sky-600 dark:text-sky-300"
+                                : "text-muted-foreground",
+                            )}
+                          />
+                          <span className="min-w-0 flex-1 truncate font-medium leading-5">
+                            {t("chat.runtime.planModeTitle")}
+                          </span>
+                          <SwitchIndicator
+                            className="ml-auto"
+                            checked={chatRuntimeControls.planModeEnabled}
+                          />
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
 
-                {/* 计划模式开启指示(Codex 风格 pill):一眼可见,点击即关。 */}
-                {isAgentMode && chatRuntimeControls.planModeEnabled ? (
-                  <button
-                    type="button"
-                    disabled={controlsDisabled}
-                    onClick={() => onChatRuntimeControlsChange({ planModeEnabled: false })}
-                    title={t("chat.runtime.planModeSlashOff")}
-                    aria-label={t("chat.runtime.planModeSlashOff")}
+                  {/* 计划模式开启指示(Codex 风格 pill):一眼可见,点击即关。 */}
+                  {isAgentMode && chatRuntimeControls.planModeEnabled ? (
+                    <button
+                      type="button"
+                      disabled={controlsDisabled}
+                      onClick={() => onChatRuntimeControlsChange({ planModeEnabled: false })}
+                      title={t("chat.runtime.planModeSlashOff")}
+                      aria-label={t("chat.runtime.planModeSlashOff")}
+                      className={cn(
+                        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-sky-500/10 px-2.5",
+                        "text-xs font-medium text-sky-700 outline-hidden transition-colors",
+                        "hover:bg-sky-500/15 focus-visible:ring-2 focus-visible:ring-primary/35 disabled:pointer-events-none disabled:opacity-40 dark:text-sky-300",
+                      )}
+                    >
+                      <Lightbulb className="size-3.5 shrink-0" />
+                      <span className="truncate">{t("chat.runtime.planMode")}</span>
+                    </button>
+                  ) : null}
+
+                  {clarifyEnabled ? (
+                    <RuntimeControlTooltip label={t("chat.clarify.title")}>
+                      <button
+                        type="button"
+                        disabled={clarifyButtonDisabled}
+                        onClick={handleClarifyToggle}
+                        aria-label={t("chat.clarify.title")}
+                        aria-pressed={clarifyOpen}
+                        title={clarifyButtonDisabled ? t("chat.clarify.buttonDisabled") : undefined}
+                        className={cn(
+                          "composer-toolbar-action inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-hidden",
+                          "transition-colors hover:bg-muted/60 focus-visible:bg-muted/60",
+                          "disabled:pointer-events-none disabled:opacity-40",
+                          clarifyOpen && "bg-muted/60 text-foreground",
+                        )}
+                      >
+                        <WandSparkles className="size-4" />
+                      </button>
+                    </RuntimeControlTooltip>
+                  ) : null}
+
+                  {stt.available ? (
+                    <RuntimeControlTooltip label={stt.active ? "停止语音输入" : "开始语音输入"}>
+                      <button
+                        type="button"
+                        disabled={isInputDisabled}
+                        onClick={stt.toggle}
+                        aria-label={stt.active ? "停止语音输入" : "开始语音输入"}
+                        aria-pressed={stt.active}
+                        className={cn(
+                          "composer-toolbar-action inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-hidden",
+                          "transition-colors hover:bg-muted/60 focus-visible:bg-muted/60",
+                          "disabled:pointer-events-none disabled:opacity-40",
+                          stt.active
+                            ? "bg-red-500/10 text-red-600"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {stt.state === "requesting-permission" ||
+                        stt.state === "buffering" ||
+                        stt.state === "stopping" ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : stt.active ? (
+                          <Square className="size-3.5 fill-current" />
+                        ) : (
+                          <Mic className="size-4" />
+                        )}
+                      </button>
+                    </RuntimeControlTooltip>
+                  ) : null}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    disabled={isSending ? false : sendDisabled}
+                    onClick={() => {
+                      if (canQueueDraftWhileSending) {
+                        handleComposerSend();
+                        return;
+                      }
+                      if (isSending) {
+                        onStop();
+                        return;
+                      }
+                      if (sendDisabled) return;
+                      handleComposerSend();
+                    }}
+                    size="sm"
+                    title={primaryActionTitle}
+                    aria-label={primaryActionTitle}
+                    style={
+                      canQueueDraftWhileSending
+                        ? {
+                            backgroundColor: "var(--ui-color-hsl-160-84-39)",
+                            backgroundImage: "none",
+                            color: "white",
+                          }
+                        : isSending
+                          ? {
+                              backgroundColor: "var(--destructive)",
+                              backgroundImage: "none",
+                              color: "var(--destructive-foreground)",
+                            }
+                          : undefined
+                    }
                     className={cn(
-                      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-sky-500/10 px-2.5",
-                      "text-xs font-medium text-sky-700 outline-hidden transition-colors",
-                      "hover:bg-sky-500/15 focus-visible:ring-2 focus-visible:ring-primary/35 disabled:pointer-events-none disabled:opacity-40 dark:text-sky-300",
+                      // 点击区保持 32px；背景经 p-0.5 + bg-clip-content 只涂 28px 内圆，
+                      // 与用量环外径、展开按钮悬停圆等大，避免实心圆盘显大。
+                      "size-8 shrink-0 rounded-full border-0 bg-clip-content p-0.5 shadow-none transition-all",
+                      "[&_svg]:stroke-[2.25]",
+                      canQueueDraftWhileSending
+                        ? "hover:brightness-105 active:scale-95"
+                        : isSending
+                          ? "hover:opacity-90 active:scale-95"
+                          : "disabled:opacity-100 [&:not(:disabled)]:bg-foreground [&:not(:disabled)]:text-background [&:not(:disabled)]:hover:bg-foreground/85 [&:not(:disabled)]:active:scale-95 disabled:bg-muted/60 disabled:text-muted-foreground",
                     )}
                   >
-                    <Lightbulb className="size-3.5 shrink-0" />
-                    <span className="truncate">{t("chat.runtime.planMode")}</span>
-                  </button>
-                ) : null}
-
-                {clarifyEnabled ? (
-                  <RuntimeControlTooltip label={t("chat.clarify.title")}>
-                    <button
-                      type="button"
-                      disabled={clarifyButtonDisabled}
-                      onClick={handleClarifyToggle}
-                      aria-label={t("chat.clarify.title")}
-                      aria-pressed={clarifyOpen}
-                      title={clarifyButtonDisabled ? t("chat.clarify.buttonDisabled") : undefined}
-                      className={cn(
-                        "composer-toolbar-action inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-hidden",
-                        "transition-colors hover:bg-muted/60 focus-visible:bg-muted/60",
-                        "disabled:pointer-events-none disabled:opacity-40",
-                        clarifyOpen && "bg-muted/60 text-foreground",
-                      )}
-                    >
-                      <WandSparkles className="size-4" />
-                    </button>
-                  </RuntimeControlTooltip>
-                ) : null}
-
-                {stt.available ? (
-                  <RuntimeControlTooltip label={stt.active ? "停止语音输入" : "开始语音输入"}>
-                    <button
-                      type="button"
-                      disabled={isInputDisabled}
-                      onClick={stt.toggle}
-                      aria-label={stt.active ? "停止语音输入" : "开始语音输入"}
-                      aria-pressed={stt.active}
-                      className={cn(
-                        "composer-toolbar-action inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-hidden",
-                        "transition-colors hover:bg-muted/60 focus-visible:bg-muted/60",
-                        "disabled:pointer-events-none disabled:opacity-40",
-                        stt.active
-                          ? "bg-red-500/10 text-red-600"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {stt.state === "requesting-permission" ||
-                      stt.state === "buffering" ||
-                      stt.state === "stopping" ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : stt.active ? (
-                        <Square className="size-3.5 fill-current" />
-                      ) : (
-                        <Mic className="size-4" />
-                      )}
-                    </button>
-                  </RuntimeControlTooltip>
-                ) : null}
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  disabled={isSending ? false : sendDisabled}
-                  onClick={() => {
-                    if (canQueueDraftWhileSending) {
-                      handleComposerSend();
-                      return;
-                    }
-                    if (isSending) {
-                      onStop();
-                      return;
-                    }
-                    if (sendDisabled) return;
-                    handleComposerSend();
-                  }}
-                  size="sm"
-                  title={primaryActionTitle}
-                  aria-label={primaryActionTitle}
-                  style={
-                    canQueueDraftWhileSending
-                      ? {
-                          backgroundColor: "var(--ui-color-hsl-160-84-39)",
-                          backgroundImage: "none",
-                          color: "white",
-                        }
-                      : isSending
-                        ? {
-                            backgroundColor: "var(--destructive)",
-                            backgroundImage: "none",
-                            color: "var(--destructive-foreground)",
-                          }
-                        : undefined
-                  }
-                  className={cn(
-                    // 点击区保持 32px；背景经 p-0.5 + bg-clip-content 只涂 28px 内圆，
-                    // 与用量环外径、展开按钮悬停圆等大，避免实心圆盘显大。
-                    "size-8 shrink-0 rounded-full border-0 bg-clip-content p-0.5 shadow-none transition-all",
-                    "[&_svg]:stroke-[2.25]",
-                    canQueueDraftWhileSending
-                      ? "hover:brightness-105 active:scale-95"
-                      : isSending
-                        ? "hover:opacity-90 active:scale-95"
-                        : "disabled:opacity-100 [&:not(:disabled)]:bg-foreground [&:not(:disabled)]:text-background [&:not(:disabled)]:hover:bg-foreground/85 [&:not(:disabled)]:active:scale-95 disabled:bg-muted/60 disabled:text-muted-foreground",
-                  )}
-                >
-                  {canQueueDraftWhileSending ? (
-                    <ArrowUp className="size-4" />
-                  ) : isSending ? (
-                    <Square className="size-3 fill-current" />
-                  ) : (
-                    <ArrowUp className="size-4" />
-                  )}
-                </Button>
+                    {canQueueDraftWhileSending ? (
+                      <ArrowUp className="size-4" />
+                    ) : isSending ? (
+                      <Square className="size-3 fill-current" />
+                    ) : (
+                      <ArrowUp className="size-4" />
+                    )}
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div
-            className={cn(
-              "composer-control-deck relative z-0 flex min-h-8 shrink-0 items-center justify-between",
-              "gap-2 bg-muted px-3",
-            )}
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-              {commandSafetyMode && onCommandSafetyModeChange ? (
-                <CommandSafetyModeSelector
-                  value={commandSafetyMode}
-                  disabled={controlsDisabled || !isAgentMode}
-                  onChange={onCommandSafetyModeChange}
+            <div
+              className={cn(
+                "composer-control-deck relative z-0 flex min-h-8 shrink-0 items-center justify-between",
+                "gap-2 bg-muted px-3",
+              )}
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+                {commandSafetyMode && onCommandSafetyModeChange ? (
+                  <CommandSafetyModeSelector
+                    value={commandSafetyMode}
+                    disabled={controlsDisabled || !isAgentMode}
+                    onChange={onCommandSafetyModeChange}
+                  />
+                ) : null}
+
+                <ComposerModelControls
+                  executionMode={executionMode}
+                  hasModels={hasModels}
+                  currentModelLabel={currentModelLabel}
+                  modelOptions={modelOptions}
+                  selectedValue={selectedValue}
+                  chatRuntimeControls={chatRuntimeControls}
+                  reasoningOptions={reasoningOptions}
+                  thinkingAlwaysOn={thinkingAlwaysOn}
+                  disabled={controlsDisabled}
+                  onSelectModel={onSelectModel}
+                  onSelectExecutionMode={onSelectExecutionMode}
+                  onOpenSettings={onOpenSettings}
+                  onChatRuntimeControlsChange={onChatRuntimeControlsChange}
+                />
+
+                <GitBranchSelector
+                  workdir={workdir}
+                  gitClient={gitClient}
+                  workspaceActivityClient={workspaceActivityClient}
+                  disabled={controlsDisabled}
+                  canWrite={gitWriteEnabled}
+                  disabledMessage={gitDisabledMessage}
+                  onOpenWorktree={onOpenWorktree}
+                  onWorktreeRemoved={onWorktreeRemoved}
+                />
+              </div>
+
+              {contextDisplayMode === "ring" || contextDisplayMode === "both" ? (
+                <ComposerContextUsageRing
+                  source={contextUsageTokensSource}
+                  totalTokens={contextUsageTokens}
+                  contextWindow={contextWindow}
+                  disabled={controlsDisabled || isSending || manualCompactBlocked}
+                  onConfirm={onManualCompactConfirm}
                 />
               ) : null}
-
-              <ComposerModelControls
-                executionMode={executionMode}
-                hasModels={hasModels}
-                currentModelLabel={currentModelLabel}
-                modelOptions={modelOptions}
-                selectedValue={selectedValue}
-                chatRuntimeControls={chatRuntimeControls}
-                reasoningOptions={reasoningOptions}
-                thinkingAlwaysOn={thinkingAlwaysOn}
-                disabled={controlsDisabled}
-                onSelectModel={onSelectModel}
-                onSelectExecutionMode={onSelectExecutionMode}
-                onOpenSettings={onOpenSettings}
-                onChatRuntimeControlsChange={onChatRuntimeControlsChange}
-              />
-
-              <GitBranchSelector
-                workdir={workdir}
-                gitClient={gitClient}
-                workspaceActivityClient={workspaceActivityClient}
-                disabled={controlsDisabled}
-                canWrite={gitWriteEnabled}
-                disabledMessage={gitDisabledMessage}
-                onOpenWorktree={onOpenWorktree}
-                onWorktreeRemoved={onWorktreeRemoved}
-              />
             </div>
-
-            {contextDisplayMode === "ring" || contextDisplayMode === "both" ? (
-              <ComposerContextUsageRing
-                source={contextUsageTokensSource}
-                totalTokens={contextUsageTokens}
-                contextWindow={contextWindow}
-                disabled={controlsDisabled || isSending || manualCompactBlocked}
-                onConfirm={onManualCompactConfirm}
-              />
-            ) : null}
+            {fileDropOverlay}
           </div>
-          {fileDropOverlay}
+          {/* 会话统计状态栏插槽：与卡片之间留 6px，与底栏之间留 10px（图层 pb-2.5），
+              即落在两者之间偏中的位置；审批面板可见时让位；只在 "ring" 展示模式下
+              不挂载——"statsBar" 与 "both" 都渲染（§4.7）。 */}
+          {statsBar && approvalBar == null && contextDisplayMode !== "ring" ? (
+            <div className="composer-stats-slot mt-1.5">{statsBar}</div>
+          ) : null}
         </div>
-        {/* 会话统计状态栏插槽：与卡片之间留 6px，与底栏之间留 10px（图层 pb-2.5），
-            即落在两者之间偏中的位置；审批面板可见时让位；只在 "ring" 展示模式下
-            不挂载——"statsBar" 与 "both" 都渲染（§4.7）。 */}
-        {statsBar && approvalBar == null && contextDisplayMode !== "ring" ? (
-          <div className="composer-stats-slot mt-1.5">{statsBar}</div>
-        ) : null}
       </div>
     </div>
   );

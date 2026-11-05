@@ -494,33 +494,42 @@ html.theme-background [data-composer-backing] {
    磨砂必须与状态栏裙边同参数：同一档 alpha 下，模糊过的一侧会把底图平均成
    柔和色块，不模糊的一侧保留清晰纹理，两块并排就是两种材质（"底色不一致"
    的观感来源）。 */
-html.theme-background .composer-glass-card {
-  /* 底色上移到卡片本身：输入区与工具栏从此共用同一层背景，中间不再有"内层
-     自己叠一层"的可能，两者必然同色同透。 */
-  background-color: hsl(var(--muted) / var(--glass-input-alpha));
-  /* 默认保留底部圆角（新会话还没有上下文读数时，直角收尾会很难看）。 */
-  border-bottom-left-radius: calc(var(--radius) + var(--radius-8px));
-  border-bottom-right-radius: calc(var(--radius) + var(--radius-8px));
-  -webkit-backdrop-filter: var(--glass-surface-blur);
-  backdrop-filter: var(--glass-surface-blur);
+/* 输入卡片与读数行共用一个「玻璃带」：背景、模糊、边框、圆角都由 band 绘制一次。
+   相邻元素各自 backdrop-filter 时是两次独立采样，花背景下边界处模糊对不上，
+   看起来就像有接缝——只有单一模糊层才能真正连续。 */
+html.theme-background .composer-glass-band {
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--radius) + var(--radius-8px));
 }
 
-/* 有上下文读数时，卡片与读数区要连成一条表面：底部改成直角、底边框透明，
-   由读数区从 6px 间隙接着铺，只有最底部是圆角。判断条件是"插槽里真的有读数
-   裙边"——空态占位不带裙边，此时保留圆角（新会话不会出现难看的直角收尾）。 */
-html.theme-background .composer-glass-card:has(+ .composer-stats-slot .stats-bar-skirt) {
-  border-bottom-color: transparent;
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+html.theme-background .composer-glass-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: hsl(var(--muted) / var(--glass-input-alpha));
+  -webkit-backdrop-filter: var(--glass-surface-blur);
+  backdrop-filter: var(--glass-surface-blur);
+  border: 1px solid hsl(var(--border) / 0.65);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* 卡片自身不再画任何东西：底色、边框、模糊、圆角全部交给 band。 */
+html.theme-background .composer-glass-card {
+  background-color: transparent;
+  border-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 html.theme-background .composer-input-surface {
   /* 内层的底色是行内 style（var(--composer-surface)），必须 !important 才能让位：
-     否则卡片上已经有一层 0.34，内层再叠一层就变成 0.56。 */
+     否则 band 上已经有一层底，内层再叠一层就变成 0.75。 */
   /* biome-ignore lint/complexity/noImportantStyles: 行内 style 只能靠 !important 覆盖 */
   background-color: transparent !important;
-  /* 描边只留顶边：底边那条线会横在卡片与读数区的接缝处，把"连起来的"切开。 */
-  box-shadow: inset 0 1px 0 0 hsl(var(--border) / 0.7);
+  box-shadow: none;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
@@ -539,31 +548,12 @@ html.theme-background .composer-control-deck {
    0.4——这就是"状态栏比输入框更透"的来源。 */
 html.theme-background .stats-bar-skirt {
   top: calc(-1 * var(--spacing-6px));
-  /* 读数区不再自己上色：颜色与模糊统一由 .composer-column::after 提供（见下），
-     这样"卡片 → 间隙 → 读数行"是同一层背景，不会因为各自采样不同而深浅不一。 */
+  /* 读数区不再自己上色：颜色、模糊、边框统一由 .composer-glass-band 提供（它同时
+     覆盖卡片与读数行），这样整条带只有一次 backdrop-filter。 */
   background-color: transparent;
   border: 0;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-
-/* 读数区与输入卡片共用同一层背景：由 column 的 ::after 一次性铺过"卡片下方
-   6px 间隙 + 读数行"。blur 与颜色跟卡片同参，两块才读作同一条表面——此前两者
-   各自 backdrop-filter，背景不同（一个背后是正文、一个背后是底图）就会显色差。 */
-html.theme-background .composer-column:has(> .composer-stats-slot .stats-bar-skirt)::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  /* 多让 1px：上沿压到卡片底边之下（卡片 z-10 盖住），接缝处不会露一条缝。 */
-  height: calc(20px + var(--spacing-6px) + 1px);
-  z-index: -1;
-  background-color: hsl(var(--muted) / var(--glass-input-alpha));
-  -webkit-backdrop-filter: var(--glass-surface-blur);
-  backdrop-filter: var(--glass-surface-blur);
-  border: 1px solid hsl(var(--border) / 0.65);
-  border-top: 0;
-  border-radius: 0 0 calc(var(--radius) + var(--radius-8px)) calc(var(--radius) + var(--radius-8px));
-  pointer-events: none;
 }
 
 /* 设置页的面板底色同样让位，否则整块挡住底图。

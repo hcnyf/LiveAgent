@@ -145,15 +145,13 @@ test("composer uses the opaque Tessera surface and a compact idle height", () =>
 });
 
 test("theme background lets the composer surface show through the card", () => {
-  // 输入卡片自身的 bg-muted 是**不透明**底色：内层 .composer-input-surface 即使
-  // 是半透明，叠在它上面也只会得到一块实心面板（背景图主题下输入框"永远不透明"
-  // 的根因）。玻璃模式下面色统一由卡片提供：卡片是 toolbar 的父级，把 0.34 放在
-  // 这一层，输入区与工具栏（两者是兄弟节点）才必然同色——放在内层则只有输入区有。
+  // 输入卡片的 bg-muted 是**不透明**底色，玻璃模式下必须让位；颜色统一由外层
+  // .composer-glass-band 提供（它同时覆盖输入区、工具栏与读数行）。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card \{[\s\S]*?background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
+    /html\.theme-background \.composer-glass-card \{\n\s*background-color: transparent;/,
   );
-  // 内层底色是行内 style，必须 !important 才能让位，否则卡片 + 内层叠成 0.56。
+  // 内层底色是行内 style，必须 !important 才能让位，否则 band + 内层叠成 0.75。
   assert.match(
     baseCssSource,
     /html\.theme-background \.composer-input-surface \{[\s\S]*?background-color: transparent !important;/,
@@ -164,59 +162,32 @@ test("theme background lets the composer surface show through the card", () => {
   );
   // 默认（无背景图）必须与原来的 bg-muted 同色，否则普通主题下输入框会变白。
   assert.match(baseCssSource, /--composer-surface: hsl\(var\(--muted\)\);/);
-  // 磨砂参数必须与状态栏裙边逐字相同：同 alpha 下一侧模糊一侧不模糊，会把底图
+  // 磨砂参数必须与整个玻璃带一致：同 alpha 下一侧模糊一侧不模糊，会把底图
   // 平均成柔和色块 vs 保留清晰纹理，两块的"底色"看起来就不一致。
   assert.match(baseCssSource, /--glass-surface-blur: blur\(8px\);/);
+  // 整条带（输入卡片 + 工具栏 + 读数行）只有 band 这一层做背景与模糊。相邻元素
+  // 各自 backdrop-filter 时是两次独立采样，花背景下边界处的模糊对不上，会像接缝。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
-  );
-  // 卡片与下方读数区必须连成同一条表面：有读数时底边不留圆角、不留边框线，
-  // 否则中间会形成一个"缺口"。新会话还没有读数，此时保留底部圆角。
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.composer-glass-card \{[\s\S]*?border-bottom-left-radius: calc\(var\(--radius\) \+ var\(--radius-8px\)\);/,
+    /html\.theme-background \.composer-glass-band::before \{[\s\S]*?background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
   );
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot \.stats-bar-skirt\) \{[\s\S]*?border-bottom-color: transparent;[\s\S]*?border-bottom-left-radius: 0;/,
+    /html\.theme-background \.composer-glass-band::before \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
   );
+  // 卡片自己不再画底色/边框/模糊，否则又是一层独立表面。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-glass-card:has\(\+ \.composer-stats-slot \.stats-bar-skirt\) \{[\s\S]*?border-bottom-right-radius: 0;/,
+    /html\.theme-background \.composer-glass-card \{\n\s*background-color: transparent;\n\s*border-color: transparent;[\s\S]*?backdrop-filter: none;/,
   );
-  // 读数插槽必须带语义类名，:has 才能判断"下面有没有读数行"。
+  // 读数插槽与卡片都在同一 band 里。
   assert.match(chatComposerBarSource, /className="composer-stats-slot mt-1\.5"/);
-  // 输入表面同理：底部圆角与底部描边都要让位，接缝处才没有断面。
+  assert.match(chatComposerBarSource, /"composer-glass-band",/);
+  // 输入表面让位：底色与描边都不能再叠一层。
   assert.match(
     baseCssSource,
-    /html\.theme-background \.composer-input-surface \{[\s\S]*?box-shadow: inset 0 1px 0 0 hsl\(var\(--border\) \/ 0\.7\);/,
+    /html\.theme-background \.composer-input-surface \{[\s\S]*?background-color: transparent !important;[\s\S]*?box-shadow: none;/,
   );
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.composer-input-surface \{[\s\S]*?border-bottom-left-radius: 0;/,
-  );
-  // 读数区的颜色与模糊不再由裙边自己负责：改为 column 的 ::after 一次性铺过
-  // "卡片下方 6px 间隙 + 读数行"，与卡片共用同一层背景（同色/同模糊/同边框），
-  // 两块才不会因为各自采样不同而深浅不一。
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.stats-bar-skirt \{\n\s*top: calc\(-1 \* var\(--spacing-6px\)\);\n\s*\/\*[\s\S]*?\*\/\n\s*background-color: transparent;/,
-  );
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{\n\s*content: "";\n\s*position: absolute;\n\s*inset: auto 0 0 0;\n\s*\/\*[\s\S]*?\*\/\n\s*height: calc\(20px \+ var\(--spacing-6px\) \+ 1px\);/,
-  );
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[\s\S]*?background-color: hsl\(var\(--muted\) \/ var\(--glass-input-alpha\)\);/,
-  );
-  assert.match(
-    baseCssSource,
-    /html\.theme-background \.composer-column:has\(> \.composer-stats-slot \.stats-bar-skirt\)::after \{[\s\S]*?backdrop-filter: var\(--glass-surface-blur\);/,
-  );
-  // 没有读数行时不能多出一条 26px 的玻璃带。
-  assert.match(chatComposerBarSource, /"composer-column",/);
   // 裙边只许覆盖卡片与读数之间那 6px 间隙：上探到卡片背后会再铺一层 alpha，
   // 卡片叠成 1-(1-a)² 而读数区只有 a，这就是"状态栏比输入框更透"的来源。
   assert.match(
