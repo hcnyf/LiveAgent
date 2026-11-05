@@ -453,9 +453,11 @@ html.theme-background body::after {
 
 /* 表面不再自己上色，底图/Scrim 直接透上来。
    用 :where() 包住排除列表，特异性维持在 (0,2,1)：否则 :not() 链会把特异性抬到
-   6 个类，反过来盖掉后面 .settings-page-surface 的 0.94 实底（设置页因此变透明）。
-   表单控件必须排除：输入框、下拉 trigger、勾选框都靠 .bg-background 立起来。 */
-html.theme-background .bg-background:where(:not(input, textarea, select, button)) {
+   六个类，反过来盖掉后面 .settings-page-surface 的 0.94 实底（设置页因此变透明）。
+   排除项：表单控件（输入框/下拉/勾选框靠 .bg-background 立起来），以及开关内部
+   ——DialogSwitch 的圆点正是用 bg-background 上色，被吞掉就"看不见白点"。 */
+html.theme-background
+.bg-background:where(:not(input, textarea, select, button, [role="switch"] *)) {
   background-color: transparent;
   backdrop-filter: none;
 }
