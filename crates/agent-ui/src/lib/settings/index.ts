@@ -695,15 +695,29 @@ function readThinkingDeclaration(
   const trimmedModelId = modelId?.trim();
   if (!provider || !trimmedModelId || !Array.isArray(provider.models)) return undefined;
   const entry = provider.models.find((item) => item.id === trimmedModelId);
-  const levels = normalizeThinkingLevels(entry?.thinkingLevels);
-  if (!levels) return undefined;
+  const declaredLevels = normalizeThinkingLevels(entry?.thinkingLevels);
   const defaultThinkingLevel = entry?.defaultThinkingLevel;
-  return {
-    levels,
-    ...(defaultThinkingLevel && levels.includes(defaultThinkingLevel)
-      ? { defaultThinkingLevel }
-      : {}),
-  };
+
+  if (declaredLevels) {
+    return {
+      levels: declaredLevels,
+      ...(defaultThinkingLevel && declaredLevels.includes(defaultThinkingLevel)
+        ? { defaultThinkingLevel }
+        : {}),
+    };
+  }
+
+  // 只设了默认档、没勾选档位（新增模型时最常见）：视为「沿用目录档位 + 该默认档」。
+  // 否则整条声明会被判无效、默认档被丢弃，选中模型后落回全局默认——表现为
+  // 「配置里是 max，选中后是 high」。
+  if (defaultThinkingLevel) {
+    const catalogLevels = getKnownModelThinkingLevels(provider.type, trimmedModelId);
+    if (catalogLevels.includes(defaultThinkingLevel)) {
+      return { levels: catalogLevels, defaultThinkingLevel };
+    }
+  }
+
+  return undefined;
 }
 
 export function getChatRuntimeReasoningLevelsForProvider(

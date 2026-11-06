@@ -289,6 +289,23 @@ test("resolveConfiguredDefaultThinkingLevel only accepts a default inside the de
   assert.equal(resolveConfiguredDefaultThinkingLevel({ type: "deepseek" }, "deepseek-v4-pro"), undefined);
 });
 
+test("只设默认档、没勾选档位时，默认档仍然生效（新增模型的场景）", () => {
+  // 新增模型时用户只填了「默认思考程度 = max」，没有逐个勾选档位；这种配置
+  // 以前会被判为"没有声明"，默认档整个被丢掉，选中模型后落回全局默认（high）。
+  const provider = {
+    type: "deepseek",
+    models: [{ id: "deepseek-v4-pro", defaultThinkingLevel: "max" }],
+  };
+  assert.equal(resolveConfiguredDefaultThinkingLevel(provider, "deepseek-v4-pro"), "max");
+  assert.equal(resolveEffectiveDefaultThinkingLevel(provider, "deepseek-v4-pro"), "max");
+  // 档位集合沿用目录（含 low/high/max），会话侧才能正常显示与切换。
+  assert.deepEqual(resolveConfiguredThinkingLevels(provider, "deepseek-v4-pro"), [
+    "low",
+    "high",
+    "max",
+  ]);
+});
+
 test("resolveEffectiveDefaultThinkingLevel falls back to the highest checked level", () => {
   // 手动指定过默认档：用它。
   assert.equal(
