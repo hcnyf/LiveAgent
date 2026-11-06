@@ -13,6 +13,7 @@ import {
   applyModelSwitchSelection,
   applyThinkingPatchToSelection,
   type ChatRuntimeControls,
+  clearModelReasoningSelection,
   findProviderModelConfig,
   getChatRuntimeReasoningLevelsForProvider,
   isAgentDevMode,
@@ -170,20 +171,35 @@ export function useGatewayChatConfiguration({
   const handleSelectModel = useCallback(
     (selection: SelectedModel) => {
       const targetConversationId = displayedConversationId.trim();
+      const provider = settings.customProviders.find(
+        (item) => item.id === selection.customProviderId,
+      );
+      const sameModel =
+        activeSelectedModel?.customProviderId === selection.customProviderId &&
+        activeSelectedModel?.model === selection.model;
       if (targetConversationId) {
         // 换模型：思考程度回到新模型的默认档，旧模型的「关闭思考（off）」不跟随。
-        const nextSelection = applyModelSwitchSelection(
-          activeSelectedModel,
-          selection,
-          settings.customProviders.find((item) => item.id === selection.customProviderId),
-        );
+        const nextSelection = applyModelSwitchSelection(activeSelectedModel, selection, provider);
         setConversationModelOverrides((prev) => {
           const next = new Map(prev);
           next.set(targetConversationId, nextSelection);
           return next;
         });
       }
-      setSettings((prev) => setSelectedModel(prev, selection));
+      setSettings((prev) => {
+        const withModel = setSelectedModel(prev, selection);
+        if (sameModel) return withModel;
+        // 与桌面端同口径：解析时「按模型桶」优先于模型默认档，切换时不清桶，
+        // 切回来看到的仍是上次手选的档位。
+        return {
+          ...withModel,
+          chatRuntimeControls: clearModelReasoningSelection(withModel.chatRuntimeControls, {
+            providerId: provider?.type,
+            modelId: selection.model,
+            provider,
+          }),
+        };
+      });
     },
     [
       activeSelectedModel,

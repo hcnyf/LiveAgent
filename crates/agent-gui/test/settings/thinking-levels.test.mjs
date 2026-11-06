@@ -33,6 +33,8 @@ const {
   resolveConfiguredThinkingLevels,
   resolveEffectiveDefaultThinkingLevel,
   applyModelSwitchSelection,
+  clearModelReasoningSelection,
+  normalizeChatRuntimeControls,
 } = loader.loadModule("src/lib/settings/index.ts");
 
 const BASE_MODEL = { id: "k3", contextWindow: 258000, maxOutputToken: 32000 };
@@ -425,4 +427,45 @@ test("switching models resets the thinking level instead of carrying over off", 
   // 没有档位声明：不写档位（交给运行时），但思考开关要回到默认 on。
   assert.equal("reasoning" in undeclared, false);
   assert.equal(undeclared.thinkingEnabled, true);
+});
+
+test("switching models clears the per-model bucket so the configured default wins", () => {
+  const provider = {
+    type: "deepseek",
+    models: [
+      {
+        id: "deepseek-v4-pro",
+        thinkingLevels: ["low", "high", "max"],
+        defaultThinkingLevel: "max",
+      },
+      {
+        id: "deepseek-v4-flash",
+        thinkingLevels: ["low", "high", "max"],
+        defaultThinkingLevel: "max",
+      },
+    ],
+  };
+  // 用户手选过 high，桶里留着这条记录。
+  const stored = {
+    reasoning: "high",
+    reasoningByProvider: { deepseek: "high" },
+    reasoningByModel: { deepseek: { "deepseek-v4-pro": "high", "deepseek-v4-flash": "max" } },
+  };
+  const params = { providerId: "deepseek", modelId: "deepseek-v4-pro", provider };
+
+  // 不清桶 = 解析优先命中桶，切回来仍是上次手选值（这正是要消除的现象）。
+  assert.equal(normalizeChatRuntimeControlsForProvider(stored, params).reasoning, "high");
+
+  const cleared = clearModelReasoningSelection(stored, params);
+  assert.equal("deepseek-v4-pro" in cleared.reasoningByModel.deepseek, false);
+  // 只清目标模型，其它模型的桶原样保留。
+  assert.equal(cleared.reasoningByModel.deepseek["deepseek-v4-flash"], "max");
+  // 清桶后落到该模型配置的默认档 max，与「手选过」无关。
+  assert.equal(normalizeChatRuntimeControlsForProvider(cleared, params).reasoning, "max");
+
+  // 无 modelId / 全空白：不得改动任何桶。
+  assert.deepEqual(
+    clearModelReasoningSelection(stored, { providerId: "deepseek", modelId: "  " }),
+    normalizeChatRuntimeControls(stored),
+  );
 });

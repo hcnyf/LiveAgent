@@ -11,6 +11,7 @@ import {
   applyModelSwitchSelection,
   applyThinkingPatchToSelection,
   type ChatRuntimeControls,
+  clearModelReasoningSelection,
   findProviderModelConfig,
   getChatRuntimeReasoningLevelsForProvider,
   normalizeChatRuntimeControlsForProvider,
@@ -127,17 +128,32 @@ export function useChatModelSelection(params: UseChatModelSelectionParams) {
     (selection: SelectedModel) => {
       const conversationId = currentConversationIdRef.current;
       const previous = conversationRuntimeCacheRef.current.get(conversationId)?.selectedModel;
+      const provider = settings.customProviders.find(
+        (item) => item.id === selection.customProviderId,
+      );
+      const sameModel =
+        previous?.customProviderId === selection.customProviderId &&
+        previous?.model === selection.model;
       // 换模型：思考程度回到新模型的默认档，旧模型的「关闭思考（off）」不跟随；
       // 同一模型重复点选（选择器置顶行）保留用户手选的档位。
       saveConversationSelection(
         conversationId,
-        applyModelSwitchSelection(
-          previous,
-          selection,
-          settings.customProviders.find((item) => item.id === selection.customProviderId),
-        ),
+        applyModelSwitchSelection(previous, selection, provider),
       );
-      setSettings((prev) => setSelectedModel(prev, selection));
+      setSettings((prev) => {
+        const withModel = setSelectedModel(prev, selection);
+        if (sameModel) return withModel;
+        // 光把档位写进会话选择还不够：解析时「按模型桶」优先，桶里若留着上次手选
+        // 的值，切回来看到的仍是它。切换时清掉该模型的桶项，才会落到配置的默认档。
+        return {
+          ...withModel,
+          chatRuntimeControls: clearModelReasoningSelection(withModel.chatRuntimeControls, {
+            providerId: provider?.type,
+            modelId: selection.model,
+            provider,
+          }),
+        };
+      });
     },
     [
       conversationRuntimeCacheRef,

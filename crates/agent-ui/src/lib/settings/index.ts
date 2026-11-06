@@ -841,6 +841,34 @@ export function updateChatRuntimeControlsForProvider(
   };
 }
 
+/**
+ * 清掉某个模型在「按模型桶」里的历史档位。
+ *
+ * 切换模型时的约定是「档位回到该模型配置的默认档」：只要桶里还留着上次手选的
+ * 值，解析就会优先命中桶，切换回来看到的仍是手选值。切换时清掉这一项，解析才会
+ * 落到 defaultThinkingLevel（有配置时）。
+ */
+export function clearModelReasoningSelection(
+  input: unknown,
+  params: ChatRuntimeReasoningParams,
+): ChatRuntimeControls {
+  const controls = normalizeChatRuntimeControls(input);
+  const key = getChatRuntimeReasoningProviderKey({
+    providerId: params.providerId,
+    requestFormat: params.requestFormat,
+  });
+  const trimmedModelId = params.modelId?.trim();
+  if (!trimmedModelId) return controls;
+  const bucket = controls.reasoningByModel[key];
+  if (!bucket || !(trimmedModelId in bucket)) return controls;
+  const nextBucket = { ...bucket };
+  delete nextBucket[trimmedModelId];
+  return {
+    ...controls,
+    reasoningByModel: { ...controls.reasoningByModel, [key]: nextBucket },
+  };
+}
+
 function normalizeOptionalText(input: unknown): string {
   return typeof input === "string" ? input.trim() : "";
 }
