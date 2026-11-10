@@ -1,7 +1,14 @@
 import type { CustomProvider, ProviderModelConfig } from "@liveagent/app/lib/settings";
 import {
   findProviderModelConfig,
+  GEMINI_IMAGE_ASPECT_RATIOS,
+  imageRatioToCodexSize,
+  imageTierToCodexQuality,
+  imageTierToGeminiSize,
+  isAgnesImageEndpoint,
   isImageGenerationProviderId,
+  normalizeImageRatio,
+  normalizeImageTier,
   type ResolvedImageGenerationParams,
   resolveImageGenerationParams,
 } from "@liveagent/app/lib/settings";
@@ -68,6 +75,12 @@ export function resolveImageGenerationTarget(
   return targets[0] ?? null;
 }
 
+/** 解析后的目标参数：`ratio`/`tier` 只在 Agnes 端点上出现（它的协议字段）。 */
+export type ResolvedTargetImageParams = ResolvedImageGenerationParams & {
+  ratio?: string;
+  tier?: string;
+};
+
 /** 参数解析：调用参数 ?? 模型配置默认值 ?? 协议默认值（规则在共享模块里）。
  *
  * 注意：非法取值在这里一律按"未传"处理（对落库配置是正确语义）。**调用参数**的
@@ -75,12 +88,64 @@ export function resolveImageGenerationTarget(
  * （见 `lib/tools/imageTools.ts` 的张数校验）。 */
 export function resolveTargetImageParams(
   target: ImageGenerationTarget,
-  callOverrides?: { size?: unknown; quality?: unknown; count?: unknown },
-): ResolvedImageGenerationParams {
-  return resolveImageGenerationParams(
+  callOverrides?: {
+    size?: unknown;
+    quality?: unknown;
+    ratio?: unknown;
+    tier?: unknown;
+    count?: unknown;
+  },
+): ResolvedTargetImageParams {
+  const base = resolveImageGenerationParams(
     target.provider.type as Parameters<typeof resolveImageGenerationParams>[0],
     target.modelConfig,
     callOverrides,
     target.provider.baseUrl,
   );
+  const ratioArg = normalizeImageRatio(callOverrides?.ratio);
+  const tierArg = normalizeImageTier(callOverrides?.tier);
+
+  if (isAgnesImageEndpoint(target.provider.baseUrl)) {
+    // Agnes 的 `size`/`ratio` 是两个轴：把写在 size/quality 里的 Agnes 词汇提到显式
+    // 字段，适配器就不会把 `size:"2K"` 当成"认不出的精确尺寸"而掉回 1:1。
+    return {
+      ...base,
+      ratio:
+        ratioArg ??
+        normalizeImageRatio(callOverrides?.size) ??
+        normalizeImageRatio(callOverrides?.quality) ??
+        normalizeImageRatio(base.size) ??
+        normalizeImageRatio(base.quality),
+      tier:
+        tierArg ??
+        normalizeImageTier(callOverrides?.size) ??
+        normalizeImageTier(callOverrides?.quality) ??
+        normalizeImageTier(base.size) ??
+        normalizeImageTier(base.quality),
+    };
+  }
+
+  // 非 Agnes 协议：`size`/`quality` 是它们自己的字段，把「比例 + 档位」折叠成
+  // 该协议真正支持的取值。归一化器对比例是放宽的（Agnes 词汇也放行），所以这里
+  // 必须显式折叠，否则 16:9 会被原样发给只认 WxH 的 OpenAI Images。
+  let size = base.size;
+  let quality = base.quality;
+  const sizeAsRatio = normalizeImageRatio(size);
+  if (sizeAsRatio) size = foldRatioForProtocol(target.provider.type, sizeAsRatio) ?? size;
+  const qualityAsTier = normalizeImageTier(quality);
+  if (qualityAsTier) quality = foldTierForProtocol(target.provider.type, qualityAsTier) ?? quality;
+  if (ratioArg) size = foldRatioForProtocol(target.provider.type, ratioArg) ?? size;
+  if (tierArg) quality = foldTierForProtocol(target.provider.type, tierArg) ?? quality;
+  return { ...base, size, quality };
+}
+
+function foldRatioForProtocol(providerId: string, ratio: string): string | undefined {
+  if (providerId === "codex") return imageRatioToCodexSize(ratio);
+  // gemini 的 aspectRatio 就是比例本身；不在表内的值交给归一化器兜底。
+  return (GEMINI_IMAGE_ASPECT_RATIOS as readonly string[]).includes(ratio) ? ratio : undefined;
+}
+
+function foldTierForProtocol(providerId: string, tier: string): string | undefined {
+  if (providerId === "codex") return imageTierToCodexQuality(tier);
+  return imageTierToGeminiSize(tier);
 }

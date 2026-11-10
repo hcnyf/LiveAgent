@@ -1,5 +1,13 @@
 import type { ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
-import { IMAGE_COUNT_MAX, IMAGE_COUNT_MIN } from "@liveagent/app/lib/settings";
+import {
+  AGNES_IMAGE_RATIOS,
+  AGNES_IMAGE_TIERS,
+  IMAGE_COUNT_MAX,
+  IMAGE_COUNT_MIN,
+  isAgnesImageEndpoint,
+  normalizeImageRatio,
+  normalizeImageTier,
+} from "@liveagent/app/lib/settings";
 import { invoke } from "@tauri-apps/api/core";
 import { Type } from "typebox";
 import { generateImages } from "../images/generateImage";
@@ -67,22 +75,51 @@ export function createImageTools(params: {
   /** 实时读取权威供应商配置（不是 turn 级快照），与 getToolPolicies 同策略。 */
   getImageProviders: () => readonly CustomProvider[] | undefined;
 }): BuiltinToolBundle {
+  // 是否配了 Agnes 端点（apihub.agnes-ai.com）：它的 `size` 是"档位"而不是像素，
+  // 比例必须单独给 `ratio`。工具描述按实际配置动态补一段，模型才不会按 OpenAI
+  // 的 WxH 习惯去猜（猜成 2560x1440 会被上游标准化成别的比例）。
+  const hasAgnesTarget = listImageGenerationTargets(params.getImageProviders()).some((target) =>
+    isAgnesImageEndpoint(target.provider.baseUrl),
+  );
+  const ratioVocabulary = AGNES_IMAGE_RATIOS.join(", ");
+  const description = [
+    "Generate one or more images from a text prompt using the user's configured image-generation provider.",
+    "Returns the generated image file paths; the images are shown in the chat automatically.",
+    "The result contains only file paths — call Image (or Read) on a returned path if you need to look at the bytes yourself.",
+    "Pass reference_images (local image paths) to edit an existing image instead of generating from scratch.",
+    `Resolution intent: prefer tier (${AGNES_IMAGE_TIERS.join(" / ")}) + ratio (${ratioVocabulary}) over pixel sizes — pixel sizes are only a fallback and non-native ones get standardized upstream.`,
+    `size is the protocol-specific fallback: exact pixels for OpenAI Images (1024x1024, 1536x1024, 1024x1536), an aspect ratio for Gemini, and for Agnes it is its native tier field (1K/2K/3K/4K). ratio + tier are understood by every provider; they are folded into the closest supported values for non-Agnes endpoints.`,
+    hasAgnesTarget
+      ? `One configured image provider is Agnes (apihub.agnes-ai.com): it requires size as a tier (${AGNES_IMAGE_TIERS.join(" / ")}) plus ratio (${ratioVocabulary}); exact pixel sizes such as 2560x1440 are normalized by the service to a different aspect ratio, so pass ratio instead.`
+      : "",
+    "Generating images costs the user real money, so only call this when the user actually asked for an image.",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const tools = [
     {
       name: TOOL_NAME,
-      description: [
-        "Generate one or more images from a text prompt using the user's configured image-generation provider.",
-        "Returns the generated image file paths; the images are shown in the chat automatically.",
-        "The result contains only file paths — call Image (or Read) on a returned path if you need to look at the bytes yourself.",
-        "Pass reference_images (local image paths) to edit an existing image instead of generating from scratch.",
-        "Generating images costs the user real money, so only call this when the user actually asked for an image.",
-      ].join(" "),
+      description,
       parameters: Type.Object({
         prompt: Type.String(),
         provider: Type.Optional(Type.String()),
         model: Type.Optional(Type.String()),
-        size: Type.Optional(Type.String()),
-        quality: Type.Optional(Type.String()),
+        ratio: Type.Optional(Type.String({ description: `Aspect ratio: ${ratioVocabulary}.` })),
+        tier: Type.Optional(
+          Type.String({ description: `Resolution tier: ${AGNES_IMAGE_TIERS.join(" / ")}.` }),
+        ),
+        size: Type.Optional(
+          Type.String({
+            description:
+              "Protocol-specific fallback size: pixels (1024x1024 / 1536x1024 / 1024x1536) for OpenAI Images, an aspect ratio for Gemini, 1K/2K/3K/4K for Agnes.",
+          }),
+        ),
+        quality: Type.Optional(
+          Type.String({
+            description:
+              "Protocol-specific quality: low / medium / high / auto for OpenAI Images; 1K / 2K for Gemini; 1K/2K/3K/4K for Agnes (same as tier).",
+          }),
+        ),
         count: Type.Optional(Type.Number()),
         reference_images: Type.Optional(Type.Array(Type.String())),
       }),
@@ -129,9 +166,28 @@ export function createImageTools(params: {
       );
     }
 
+    // 「比例 + 档位」是协议无关的写法，两端的词汇表都是封闭集合：非法值必须明确
+    // 报错，而不是静默掉回默认的 1:1 / 2K（那会看起来"生成了但比例不对"）。
+    const ratioArg = typeof args.ratio === "string" ? args.ratio.trim() : "";
+    if (ratioArg && !normalizeImageRatio(ratioArg)) {
+      return errorResult(
+        toolCall,
+        `ratio 取值无效（收到 ${ratioArg}）；可用值：${AGNES_IMAGE_RATIOS.join(", ")}。`,
+      );
+    }
+    const tierArg = typeof args.tier === "string" ? args.tier.trim() : "";
+    if (tierArg && !normalizeImageTier(tierArg)) {
+      return errorResult(
+        toolCall,
+        `tier 取值无效（收到 ${tierArg}）；可用值：${AGNES_IMAGE_TIERS.join(", ")}。`,
+      );
+    }
+
     const resolved = resolveTargetImageParams(target, {
       size: args.size,
       quality: args.quality,
+      ratio: ratioArg || undefined,
+      tier: tierArg || undefined,
       count: args.count,
     });
     // 越界必须明确报错而不是静默截断（spec 验收 6）。注意判定必须落在**原始入参**
@@ -178,6 +234,8 @@ export function createImageTools(params: {
         prompt,
         size: resolved.size,
         quality: resolved.quality,
+        ...(resolved.ratio ? { ratio: resolved.ratio } : {}),
+        ...(resolved.tier ? { tier: resolved.tier } : {}),
         count: resolved.count,
         referenceImages,
         ...(signal ? { signal } : {}),

@@ -180,12 +180,17 @@ export {
   IMAGE_COUNT_MIN,
   IMAGE_GENERATION_PROVIDER_IDS,
   imageQualityOptions,
+  imageRatioToCodexSize,
   imageSizeOptions,
+  imageTierToCodexQuality,
+  imageTierToGeminiSize,
   isAgnesImageEndpoint,
   isImageGenerationProviderId,
   normalizeImageCount,
   normalizeImageQuality,
+  normalizeImageRatio,
   normalizeImageSize,
+  normalizeImageTier,
   resolveImageGenerationParams,
 } from "./imageGeneration";
 export {

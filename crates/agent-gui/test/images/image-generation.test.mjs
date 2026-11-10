@@ -349,6 +349,100 @@ test("agnes passes its own vocabulary straight through (official 2K + 16:9 shape
   }
 });
 
+test("agnes reads a tier passed in size as its tier instead of dropping to 1:1", async () => {
+  const stub = withFetchStub(async () => jsonResponse({ data: [{ b64_json: "QUJD" }] }));
+  try {
+    await generateImage.generateImages({
+      provider: AGNES_IMAGE_PROVIDER,
+      model: "agnes-image-2.5-flash",
+      prompt: "a wide wallpaper",
+      size: "2K",
+      quality: "auto",
+      count: 1,
+    });
+    const body = JSON.parse(stub.calls[0].init.body);
+    // 官方写法就是把档位放在 size 里；它必须被当成档位，而不是"认不出的精确尺寸"。
+    assert.equal(body.size, "2K");
+    assert.equal(body.ratio, "1:1");
+  } finally {
+    stub.restore();
+  }
+});
+
+test("agnes honours the explicit ratio + tier vocabulary (official 4K + 21:9)", async () => {
+  const [target] = imageParams.listImageGenerationTargets([AGNES_IMAGE_PROVIDER]);
+  const resolved = imageParams.resolveTargetImageParams(target, { ratio: "21:9", tier: "4k" });
+  assert.equal(resolved.ratio, "21:9");
+  assert.equal(resolved.tier, "4K");
+
+  const stub = withFetchStub(async () => jsonResponse({ data: [{ b64_json: "QUJD" }] }));
+  try {
+    await generateImage.generateImages({
+      provider: AGNES_IMAGE_PROVIDER,
+      model: "agnes-image-2.5-flash",
+      prompt: "ultrawide city",
+      size: resolved.size,
+      quality: resolved.quality,
+      ratio: resolved.ratio,
+      tier: resolved.tier,
+      count: 1,
+    });
+    const body = JSON.parse(stub.calls[0].init.body);
+    assert.equal(body.size, "4K");
+    assert.equal(body.ratio, "21:9");
+  } finally {
+    stub.restore();
+  }
+});
+
+test("non-Agnes protocols fold ratio + tier into their own size/quality", async () => {
+  const [codex] = imageParams.listImageGenerationTargets([CODEX_IMAGE_PROVIDER]);
+  const folded = imageParams.resolveTargetImageParams(codex, { ratio: "16:9", tier: "1K" });
+  assert.equal(folded.size, "1536x1024");
+  assert.equal(folded.quality, "low");
+  // 折叠后不再保留 Agnes 字段：它们只对 Agnes 端点有协议意义。
+  assert.equal(folded.ratio, undefined);
+  assert.equal(folded.tier, undefined);
+
+  const stub = withFetchStub(async () => jsonResponse({ data: [{ b64_json: "QUJD" }] }));
+  try {
+    await generateImage.generateImages({
+      provider: CODEX_IMAGE_PROVIDER,
+      model: "gpt-image-1",
+      prompt: "wide",
+      size: folded.size,
+      quality: folded.quality,
+      count: 1,
+    });
+    const body = JSON.parse(stub.calls[0].init.body);
+    // 比例被折成只认 WxH 的 codex 尺寸，绝不能把 "16:9" 原样发给 OpenAI Images。
+    assert.equal(body.size, "1536x1024");
+    assert.equal(body.quality, "low");
+  } finally {
+    stub.restore();
+  }
+});
+
+test("GenerateImage exposes ratio/tier and rejects values outside their vocabulary", async () => {
+  const bundle = imageTools.createImageTools({
+    workdir: "C:/work",
+    getImageProviders: () => [AGNES_IMAGE_PROVIDER],
+  });
+  const spec = bundle.tools[0];
+  assert.ok(spec.parameters.properties.ratio);
+  assert.ok(spec.parameters.properties.tier);
+  // 配了 Agnes 端点时描述里必须点名它，否则模型仍会按 WxH 去猜。
+  assert.match(spec.description, /apihub\.agnes-ai\.com/);
+
+  const badRatio = await bundle.executeToolCall(createToolCall({ prompt: "a cat", ratio: "5:4" }));
+  assert.equal(badRatio.isError, true);
+  assert.match(badRatio.content[0].text, /ratio 取值无效/);
+
+  const badTier = await bundle.executeToolCall(createToolCall({ prompt: "a cat", tier: "8K" }));
+  assert.equal(badTier.isError, true);
+  assert.match(badTier.content[0].text, /tier 取值无效/);
+});
+
 test("agnes image-to-image reuses /images/generations instead of the edits multipart", async () => {
   const stub = withFetchStub(async () => jsonResponse({ data: [{ b64_json: "QUJD" }] }));
   try {

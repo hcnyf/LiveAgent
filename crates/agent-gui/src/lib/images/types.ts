@@ -14,6 +14,10 @@ export type GenerateImagesRequest = {
   size: string;
   quality: string;
   count: number;
+  /** 宽高比（Agnes 的 `ratio` 原生字段；其它协议在解析阶段折叠进 size/quality）。 */
+  ratio?: string;
+  /** 分辨率档位 1K/2K/3K/4K（Agnes 的 `size` 原生取值）。 */
+  tier?: string;
   /** 参考图（图生图/编辑）。空数组 = 纯文生图。 */
   referenceImages?: readonly GeneratedImage[];
   signal?: AbortSignal;

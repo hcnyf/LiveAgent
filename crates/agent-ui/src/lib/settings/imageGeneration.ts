@@ -196,6 +196,63 @@ export type ResolvedImageGenerationParams = {
 };
 
 /**
+ * 协议无关的「比例」词汇（8 个合法值，Agnes 与 gemini 通用）。
+ *
+ * Agnes 的宽高比是独立字段 `ratio`，不能靠 `size` 表达 21:9 这类非整数比例；
+ * 但 codex 只有三种精确尺寸，所以调用方给出比例时按「最接近的合法尺寸」折叠。
+ */
+export function normalizeImageRatio(input: unknown): string | undefined {
+  if (typeof input !== "string") return undefined;
+  const value = input.trim();
+  return (AGNES_IMAGE_RATIOS as readonly string[]).includes(value) ? value : undefined;
+}
+
+/** 分辨率档位（Agnes 的 `size`、gemini 的 `imageSize` 同一套写法）。 */
+export function normalizeImageTier(input: unknown): string | undefined {
+  if (typeof input !== "string") return undefined;
+  const value = input.trim().toUpperCase();
+  return (AGNES_IMAGE_TIERS as readonly string[]).includes(value) ? value : undefined;
+}
+
+/** 比例 → codex 的精确尺寸（codex 只有 1:1 / 3:2 / 2:3 三种）。 */
+const RATIO_TO_CODEX_SIZE: Record<string, string> = {
+  "1:1": "1024x1024",
+  "3:2": "1536x1024",
+  "4:3": "1536x1024",
+  "16:9": "1536x1024",
+  "21:9": "1536x1024",
+  "2:3": "1024x1536",
+  "3:4": "1024x1536",
+  "9:16": "1024x1536",
+};
+
+export function imageRatioToCodexSize(ratio: string): string | undefined {
+  return RATIO_TO_CODEX_SIZE[ratio];
+}
+
+/** 档位 → codex 的质量档（它没有分辨率档，只能按体量近似）。 */
+export function imageTierToCodexQuality(tier: string): string | undefined {
+  switch (tier) {
+    case "1K":
+      return "low";
+    case "2K":
+      return "medium";
+    case "3K":
+    case "4K":
+      return "high";
+    default:
+      return undefined;
+  }
+}
+
+/** 档位 → gemini 的 `imageSize`（它只有 1K/2K；3K/4K 钳到 2K）。 */
+export function imageTierToGeminiSize(tier: string): string | undefined {
+  if (tier === "1K") return "1K";
+  if (tier === "2K" || tier === "3K" || tier === "4K") return "2K";
+  return undefined;
+}
+
+/**
  * 解析一次生图调用最终使用的参数：**调用参数 ?? 模型配置默认值 ?? 协议默认值**。
  * 调用参数由调用方先过一遍 normalize*（非法值当作未传），这里只负责回落顺序。
  */
