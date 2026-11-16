@@ -37,6 +37,7 @@ pub fn app_frontend_ready(
     window: tauri::WebviewWindow,
     ready_state: State<'_, Arc<FrontendReadyState>>,
 ) -> Result<(), String> {
+    crate::startup_timing::mark("frontend:ready");
     ready_state.0.store(true, Ordering::SeqCst);
     if window.is_visible().unwrap_or(false) {
         return Ok(());
@@ -44,6 +45,7 @@ pub fn app_frontend_ready(
     window
         .show()
         .map_err(|error| format!("failed to show frontend-ready window: {error}"))?;
+    crate::startup_timing::mark("window:shown");
     window
         .set_focus()
         .map_err(|error| format!("failed to focus frontend-ready window: {error}"))

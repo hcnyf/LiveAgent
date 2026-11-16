@@ -2,6 +2,7 @@ mod app_identity;
 mod commands;
 mod runtime;
 mod services;
+mod startup_timing;
 mod window_geometry;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -425,6 +426,7 @@ fn show_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         window.show()?;
         window.unminimize()?;
         window.set_focus()?;
+        startup_timing::mark("window:shown");
     }
 
     Ok(())
@@ -955,6 +957,10 @@ fn apply_windows_rounded_corners(window: &tauri::WebviewWindow) {
     };
 }#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 启动耗时探针：日志写到 ~/.liveagent/startup-timing.log（每次启动清空）。
+    // 启动慢的排查全靠它把时间拆到具体阶段，见 src/startup_timing.rs。
+    startup_timing::begin();
+
     // 最早期钩子:若本进程是 Windows 沙箱的自我再执行启动器(__sandbox_exec),
     // 就在此建立受限令牌并运行真实命令,以其退出码退出——绝不继续初始化 Tauri。
     // 非 Windows 平台为空操作。
@@ -966,6 +972,7 @@ pub fn run() {
     // 看不到白屏或窗口跳动。非 Windows 平台为空操作。
     // 详见 runtime/redirection_guard.rs 的模块注释。
     runtime::redirection_guard::ensure_clean_relaunch();
+    startup_timing::mark("guard:checked");
 
     // 日程快照的 timeZone 取全局默认时区(设置 → 通用),须在打开日程库之前安装。
     services::planning::time::set_default_zone_resolver(Arc::new(
@@ -974,10 +981,12 @@ pub fn run() {
     let planning_store = Arc::new(
         services::planning::PlanningStore::open().expect("failed to initialize planning store"),
     );
+    startup_timing::mark("store:planning");
     let automation_store = Arc::new(
         services::automation::AutomationStore::open()
             .expect("failed to initialize LiveAgent automation store"),
     );
+    startup_timing::mark("store:automation");
     let automation_scheduler = Arc::new(services::automation::AutomationScheduler::new(
         Arc::clone(&automation_store),
     ));
@@ -988,6 +997,7 @@ pub fn run() {
     // Tauri/WebView2 初始化之前，同步做就等于把这 5.5s 加到「点图标到看到窗口」上，
     // 所以放后台线程；索引持久化在 sqlite 里，重建完成前读旧索引依然正确。
     services::memory::spawn_startup_reconcile(Arc::clone(&memory_store));
+    startup_timing::mark("store:memory");
     let provider_usage_service =
         Arc::new(services::provider_usage::ProviderUsageService::default());
     let power_activity = Arc::new(services::power_activity::PowerActivityManager::default());
@@ -1010,7 +1020,9 @@ pub fn run() {
     // 扩展桥接：接受 LiveAgent 浏览器扩展的反向连接，Browser 工具优先驱动
     // 用户日常浏览器（复用登录态）；未连接时回退独立 profile 启动。
     browser_manager.start_extension_bridge();
+    startup_timing::mark("service:browser-bridge");
 
+    startup_timing::mark("tauri:build-start");
     let builder = tauri::Builder::default();
     // dev 构建与已安装正式版共享 identifier；若 dev 也注册单实例，
     // `tauri dev` 会把启动转发给正在运行的正式版然后自我退出。
@@ -1071,6 +1083,7 @@ pub fn run() {
                 return;
             }
             let app = webview.app_handle();
+            startup_timing::mark("webview:page-load-started");
             if let Some(ready_state) = app.try_state::<Arc<commands::app::FrontendReadyState>>() {
                 ready_state.0.store(false, Ordering::SeqCst);
             }
@@ -1089,14 +1102,18 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             let hide_after_fullscreen_exit = Arc::clone(&hide_after_fullscreen_exit);
             move |app| {
+                startup_timing::mark("setup:start");
                 commands::history_db::initialize_history_db()?;
+                startup_timing::mark("setup:history-db");
                 // 窗口几何须在托盘/装饰配置之前定好：这两步都不改坐标，
                 // 但"先还原再钳制"越早越不容易闪出屏外位置。
                 clamp_restored_window_geometry(app)?;
+                startup_timing::mark("setup:window-geometry");
                 apply_main_window_title(app);
                 // 窗口几何定好后再挂显示兜底，避免看门狗与还原逻辑互相插队。
                 spawn_frontend_ready_watchdog(app.handle());
                 configure_system_tray(app)?;
+                startup_timing::mark("setup:tray");
                 #[cfg(target_os = "windows")]
                 configure_windows_window_chrome(app)?;
                 #[cfg(target_os = "macos")]
@@ -1108,6 +1125,7 @@ pub fn run() {
                 commands::system::start_directory_import_staging_gc();
                 services::image_artifacts::prune_expired_artifacts_on_startup();
                 app.manage(services::proxy::start_proxy_server()?);
+                startup_timing::mark("setup:proxy");
                 // skills 种子与扩展同步挪到后台线程：两者都是同步目录 IO，
                 // 留在主线程会推迟首帧（见 spawn_startup_disk_maintenance）。
                 spawn_startup_disk_maintenance(app.handle().clone());
@@ -1153,6 +1171,8 @@ pub fn run() {
                         }
                     }
                 });
+                // setup 返回后事件循环才真正开始跑，这一行是"主线程阻塞结束"的边界。
+                startup_timing::mark("setup:done");
                 Ok(())
             }
         })
@@ -1178,7 +1198,9 @@ pub fn run() {
         .invoke_handler(app_invoke_handler!())
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
+    startup_timing::mark("tauri:built");
 
+    startup_timing::mark("event-loop:start");
     app.run(move |_app, event| match event {
         tauri::RunEvent::Resumed => {
             if let Some(gateway_controller) =
