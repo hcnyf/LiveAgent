@@ -289,32 +289,13 @@ test("startup paints theme and shell before progressively hydrating pane content
   assert.match(transcriptListSource, /performance\.now\(\) - startedAt > 240/);
 });
 
-test("startup keeps disk maintenance and webview cache pruning off the critical path", () => {
+test("startup keeps disk maintenance off the critical path", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const tauriLibSource = read("../../src-tauri/src/lib.rs");
-  const webviewCacheSource = read("../../src-tauri/src/services/webview_cache.rs");
   const skillsBuiltinSource = read("../../src-tauri/src/services/skills/builtin.rs");
   const skillsManagerSource = read("../../src-tauri/src/services/skills/manager.rs");
-  const servicesModSource = read("../../src-tauri/src/services/mod.rs");
-  const appIdentitySource = read("../../src-tauri/src/app_identity.rs");
-  const buildSource = read("../../src-tauri/build.rs");
 
-  // B：code cache 只有在 webview 起来之前才删得掉（之后被 mmap 占用），
-  // 所以清理调用必须早于 Builder；且是按体积阈值触发，不是每次启动都清。
-  const pruneCall = tauriLibSource.indexOf("prune_code_cache_if_oversized()");
-  const builder = tauriLibSource.indexOf("tauri::Builder::default()");
-  assert.ok(pruneCall >= 0, "lib.rs 必须调用 code cache 清理");
-  assert.ok(pruneCall < builder, "code cache 清理必须早于 Tauri Builder");
-  assert.match(servicesModSource, /pub mod webview_cache;/);
-  assert.match(webviewCacheSource, /CODE_CACHE_SIZE_LIMIT_BYTES: u64 = 128 \* 1024 \* 1024/);
-  assert.match(webviewCacheSource, /remove_dir_all/);
-  assert.match(webviewCacheSource, /LIVEAGENT_DISABLE_WEBVIEW_CACHE_PRUNE/);
-  // 目录由注入的 identifier 拼出，不能在任何 Rust 文件里硬编码包名。
-  assert.match(appIdentitySource, /APP_IDENTIFIER: &str = env!\("LIVEAGENT_APP_IDENTIFIER"\)/);
-  assert.match(buildSource, /LIVEAGENT_APP_IDENTIFIER/);
-  assert.match(webviewCacheSource, /crate::app_identity::APP_IDENTIFIER/);
-
-  // C：skills 种子 + 扩展同步都是同步目录 IO，必须跑在后台线程；
+  // skills 种子 + 扩展同步都是同步目录 IO，必须跑在后台线程；
   // setup 里只留一个 spawn 调用，否则又会把首帧顶后。
   assert.match(tauriLibSource, /spawn_startup_disk_maintenance\(app\.handle\(\)\.clone\(\)\)/);
   const spawnFnStart = tauriLibSource.indexOf("fn spawn_startup_disk_maintenance");
@@ -335,9 +316,13 @@ test("startup keeps disk maintenance and webview cache pruning off the critical 
     skillsManagerSource,
     /wait_for_builtin_seed\(std::time::Duration::from_secs\(5\)\)/,
   );
+
+  // WebView2 的 code cache 不再自动清理：那是浏览器自己的缓存，删了只会让下一次
+  // 启动重新编译；启动期的优化一律走"不阻塞主线程"，不是"删用户的缓存"。
+  assert.doesNotMatch(tauriLibSource, /prune_code_cache_if_oversized/);
 });
 
-test("memory index rebuild stays off the startup path", () => {
+test("memory index rebuild stays off the startup path and stays incremental", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const storeSource = read("../../src-tauri/src/services/memory/store.rs");
   const maintenanceSource = read("../../src-tauri/src/services/memory/maintenance.rs");
@@ -354,6 +339,18 @@ test("memory index rebuild stays off the startup path", () => {
   assert.match(tauriLibSource, /spawn_startup_reconcile\(Arc::clone\(&memory_store\)\)/);
   assert.match(maintenanceSource, /pub\(crate\) fn spawn_startup_reconcile/);
   assert.match(maintenanceSource, /std::thread::spawn/);
+
+  // 增量：不再整表清空，而是按 (file_mtime, file_size, archived) 指纹跳过未变文件；
+  // 磁盘上消失的文件才删行。
+  const reconcileBody = maintenanceSource.slice(
+    maintenanceSource.indexOf("fn reconcile"),
+    maintenanceSource.indexOf("fn archive_old_dailies"),
+  );
+  assert.doesNotMatch(reconcileBody, /DELETE FROM memory_meta;/, "reconcile 不得整表清空");
+  assert.match(reconcileBody, /load_index_file_stamps/);
+  assert.match(reconcileBody, /file_mtime/);
+  assert.match(reconcileBody, /delete_index_rows/);
+  assert.match(schemaSource, /fn load_index_file_stamps/);
 
   // 重建期间读者必须看到旧快照：外层 BEGIN IMMEDIATE + 内层 SAVEPOINT
   // （内层若写回 transaction()，SQLite 会拒绝嵌套事务，重建整个失败）。

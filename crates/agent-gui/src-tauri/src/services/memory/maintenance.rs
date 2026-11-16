@@ -212,25 +212,48 @@ impl MemoryStore {
 }
 
 impl MemoryStore {
-    /// 全量重建记忆索引（清空三张表 → 重新解析所有记忆文件 → 重渲染 MEMORY.md）。
+    /// 增量重建记忆索引。
     ///
-    /// 两步保护：
+    /// 历史实现是「清空三张表 + 全量重解析」，158 个文件实测 5.5s（trigram FTS 是
+    /// 大头），而它每次启动都跑。现在改为按文件指纹比对：`memory_meta` 里本来就有
+    /// `file_mtime` / `file_size`，未变化的文件直接跳过，只有新增/改动/归档状态
+    /// 变化的文件才重写索引；磁盘上已删除的文件再清掉对应行。
+    ///
+    /// 三步保护：
     /// - `mutation_lock`：重建末尾会重写各 scope 的 `MEMORY.md`，没有它就会盖掉
     ///   并发写入的新条目；
     /// - `BEGIN IMMEDIATE`：WAL 下读者看到的是事务前快照，不会读到"表已清空、
-    ///   还没插完"的中间态。
+    ///   还没插完"的中间态；
+    /// - 内层一律用 `SAVEPOINT`（`index_parsed_file` / `delete_index_rows`）：
+    ///   嵌套 `BEGIN` 会被 SQLite 拒绝。
     fn reconcile(&self) -> Result<(), String> {
         let _mutation_guard = self.lock_mutation()?;
         self.archive_old_dailies(DEFAULT_DAILY_RETENTION_DAYS)?;
         let mut conn = self.lock_conn()?;
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|e| format!("开启记忆索引重建事务失败：{e}"))?;
-        let rebuilt = (|| -> Result<(), String> {
-            conn.execute_batch(
-                "DELETE FROM memory_meta; DELETE FROM memory_fts; DELETE FROM memory_fts_tri;",
-            )
-            .map_err(|e| format!("清空记忆索引失败：{e}"))?;
+        // Ok(true) = 索引确实变了（需要重渲染 MEMORY.md）。
+        let reconciled = (|| -> Result<bool, String> {
+            let stamps = load_index_file_stamps(&conn)?;
+            let mut seen: HashSet<(String, String, String)> = HashSet::new();
+            let mut changed = false;
             for parsed in self.collect_memory_files()? {
+                let identity = index_identity(&parsed, &parsed.path, parsed.archived)?;
+                let key = (
+                    identity.scope.clone(),
+                    identity.workdir_hash.clone(),
+                    identity.slug.clone(),
+                );
+                seen.insert(key.clone());
+                let unchanged = stamps.get(&key).is_some_and(|(mtime, size, archived)| {
+                    *mtime == identity.file_mtime
+                        && *size == identity.file_size
+                        && *archived == identity.archived
+                });
+                if unchanged {
+                    continue;
+                }
+                changed = true;
                 if let Err(error) =
                     index_parsed_file(&mut conn, &parsed, &parsed.path, parsed.archived)
                 {
@@ -240,19 +263,35 @@ impl MemoryStore {
                     );
                 }
             }
-            Ok(())
+            let stale = stamps
+                .keys()
+                .filter(|key| !seen.contains(*key))
+                .cloned()
+                .collect::<Vec<_>>();
+            for (scope, workdir_hash, slug) in stale {
+                delete_index_rows(&mut conn, &scope, &workdir_hash, &slug)?;
+                changed = true;
+            }
+            Ok(changed)
         })();
-        match rebuilt {
-            Ok(()) => conn
-                .execute_batch("COMMIT;")
-                .map_err(|e| format!("提交记忆索引重建失败：{e}"))?,
+        let changed = match reconciled {
+            Ok(changed) => {
+                conn.execute_batch("COMMIT;")
+                    .map_err(|e| format!("提交记忆索引重建失败：{e}"))?;
+                changed
+            }
             Err(error) => {
                 let _ = conn.execute_batch("ROLLBACK;");
                 return Err(error);
             }
-        }
+        };
         drop(conn);
-        self.refresh_memory_indexes()
+        // 没有任何变化就不重写 MEMORY.md：省掉每次启动三个文件的写入，也避免
+        // 无意义地刷新它们的 mtime。
+        if changed {
+            self.refresh_memory_indexes()?;
+        }
+        Ok(())
     }
 
     fn archive_old_dailies(&self, retention_days: i64) -> Result<(), String> {

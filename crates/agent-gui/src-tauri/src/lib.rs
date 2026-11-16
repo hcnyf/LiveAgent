@@ -967,11 +967,6 @@ pub fn run() {
     // 详见 runtime/redirection_guard.rs 的模块注释。
     runtime::redirection_guard::ensure_clean_relaunch();
 
-    // WebView2 的 code cache 只增不减（每个 bundle hash 一套，旧条目不会淘汰），
-    // 冷启动要从这份缓存里校验——必须在 webview 起来之前清理，运行期文件被 mmap
-    // 占用就删不掉了。超阈值才清，见 services/webview_cache.rs。
-    services::webview_cache::prune_code_cache_if_oversized();
-
     // 日程快照的 timeZone 取全局默认时区(设置 → 通用),须在打开日程库之前安装。
     services::planning::time::set_default_zone_resolver(Arc::new(
         commands::settings::load_runtime_default_time_zone,

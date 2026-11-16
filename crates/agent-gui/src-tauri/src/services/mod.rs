@@ -19,5 +19,4 @@ pub mod tray;
 pub mod tunnel;
 pub mod webdav;
 pub mod webdav_auto_sync;
-pub mod webview_cache;
 pub mod workspace_watch;

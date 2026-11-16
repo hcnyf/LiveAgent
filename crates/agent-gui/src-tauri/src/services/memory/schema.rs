@@ -180,15 +180,27 @@ fn quarantine_db_files(db_path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn index_parsed_file(
-    conn: &mut Connection,
+/// 一个记忆文件在索引里的身份与"是否变过"的判据。
+///
+/// 增量重建只比较 `file_mtime` + `file_size` 就能判断要不要重解析——`memory_meta`
+/// 早就存了这两列，所以不需要额外 schema。trigram FTS 的行数没变、内容没变时
+/// 完全跳过写入，这才是重建从 5.5s 降到毫秒级的原因。
+pub(crate) struct IndexIdentity {
+    scope: String,
+    workdir_hash: String,
+    slug: String,
+    file_mtime: i64,
+    file_size: i64,
+    archived: bool,
+}
+
+fn index_identity(
     parsed: &ParsedMemoryFile,
     path: &Path,
     archived: bool,
-) -> Result<(), String> {
+) -> Result<IndexIdentity, String> {
     let slug = normalize_index_slug(&parsed.meta, path)?;
     let scope = normalize_index_scope(&parsed.meta)?;
-    let memory_type = normalize_index_type(&parsed.meta)?;
     let workdir_hash = if scope == "project" {
         path.parent()
             .and_then(|parent| parent.file_name())
@@ -205,6 +217,65 @@ fn index_parsed_file(
         .and_then(system_time_to_ms)
         .unwrap_or_else(now_ms);
     let file_size = metadata.len() as i64;
+    Ok(IndexIdentity {
+        scope,
+        workdir_hash,
+        slug,
+        file_mtime,
+        file_size,
+        archived,
+    })
+}
+
+/// 已索引文件的"指纹"：`(scope, workdir_hash, slug) → (mtime, size, archived)`。
+///
+/// 增量重建就是拿它与磁盘现状比对：完全相等就不碰三张表（trigram FTS 是重建
+/// 的绝对大头），只有新增/改动/归档状态变化的文件才重写。
+fn load_index_file_stamps(
+    conn: &Connection,
+) -> Result<HashMap<(String, String, String), (i64, i64, bool)>, String> {
+    let mut stmt = conn
+        .prepare("SELECT scope, workdir_hash, slug, file_mtime, file_size, archived FROM memory_meta")
+        .map_err(|e| format!("准备记忆索引查询失败：{e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                (
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ),
+                (
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)? != 0,
+                ),
+            ))
+        })
+        .map_err(|e| format!("查询记忆索引失败：{e}"))?;
+    let mut stamps = HashMap::new();
+    for row in rows {
+        let (key, stamp) = row.map_err(|e| format!("读取记忆索引行失败：{e}"))?;
+        stamps.insert(key, stamp);
+    }
+    Ok(stamps)
+}
+
+fn index_parsed_file(
+    conn: &mut Connection,
+    parsed: &ParsedMemoryFile,
+    path: &Path,
+    archived: bool,
+) -> Result<(), String> {
+    let IndexIdentity {
+        scope,
+        workdir_hash,
+        slug,
+        file_mtime,
+        file_size,
+        archived,
+    } = index_identity(parsed, path, archived)?;
+    let memory_type = normalize_index_type(&parsed.meta)?;
     let created_at = parsed
         .meta
         .created_at
@@ -378,8 +449,10 @@ fn delete_index_rows(
     workdir_hash: &str,
     slug: &str,
 ) -> Result<(), String> {
+    // SAVEPOINT 而不是 transaction()：增量重建时这个删除跑在外层 IMMEDIATE
+    // 事务里，嵌套 BEGIN 会被 SQLite 拒绝。
     let tx = conn
-        .transaction()
+        .savepoint()
         .map_err(|e| format!("开启记忆删除事务失败：{e}"))?;
     tx.execute(
         "DELETE FROM memory_meta WHERE scope = ?1 AND workdir_hash = ?2 AND slug = ?3",

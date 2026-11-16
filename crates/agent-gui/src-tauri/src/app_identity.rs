@@ -10,8 +10,3 @@
 
 /// 用户可见的应用显示名：托盘悬停提示、窗口标题、系统通知、错误提示等。
 pub const APP_DISPLAY_NAME: &str = env!("LIVEAGENT_DISPLAY_NAME");
-
-/// 应用标识符（`tauri.conf.json` 的 `identifier`）：安装链、单实例锁之外，
-/// 它还决定 Windows 上 WebView2 的用户数据目录
-/// （`%LOCALAPPDATA%\<identifier>\EBWebView`）——启动期清理 code cache 要用。
-pub const APP_IDENTIFIER: &str = env!("LIVEAGENT_APP_IDENTIFIER");

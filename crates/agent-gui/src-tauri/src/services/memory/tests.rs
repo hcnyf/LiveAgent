@@ -1021,6 +1021,83 @@ mod tests {
         assert_eq!(list.entries[0].memory_type, "daily");
     }
 
+    /// 增量重建的正确性锁：未变化的文件不重写、改过的文件要更新、删掉的文件要清行。
+    #[test]
+    fn reconcile_is_incremental_and_drops_removed_files() {
+        let store = test_store();
+        let slug = "incremental-probe".to_string();
+        store
+            .write(MemoryWriteArgs {
+                slug: slug.clone(),
+                scope: "global".to_string(),
+                workdir: None,
+                memory_type: "user".to_string(),
+                description: "probe".to_string(),
+                body: "- first body".to_string(),
+                actor: None,
+                conversation_id: None,
+                model: None,
+                evidence: None,
+            })
+            .expect("write probe");
+
+        store.reconcile().expect("first reconcile");
+
+        let path = walkdir::WalkDir::new(&store.root)
+            .into_iter()
+            .filter_map(Result::ok)
+            .map(|entry| entry.into_path())
+            .find(|path| {
+                path.file_name().and_then(|name| name.to_str()) == Some("incremental-probe.md")
+            })
+            .expect("memory file on disk");
+
+        let hash_before: String = {
+            let conn = store.lock_conn().expect("conn");
+            conn.query_row(
+                "SELECT body_hash FROM memory_meta WHERE scope='global' AND slug=?1",
+                params![slug],
+                |row| row.get(0),
+            )
+            .expect("body_hash before")
+        };
+
+        // 外部编辑文件：只有正文变化，走"已变化"分支。
+        let edited = fs::read_to_string(&path)
+            .expect("read memory file")
+            .replace("- first body", "- second body");
+        fs::write(&path, edited).expect("write memory file");
+
+        store.reconcile().expect("incremental reconcile");
+
+        let hash_after: String = {
+            let conn = store.lock_conn().expect("conn");
+            conn.query_row(
+                "SELECT body_hash FROM memory_meta WHERE scope='global' AND slug=?1",
+                params![slug],
+                |row| row.get(0),
+            )
+            .expect("body_hash after")
+        };
+        assert_ne!(hash_before, hash_after, "改过的文件必须被重新索引");
+
+        // 磁盘上删掉文件 → 三张表都要清干净（增量路径里的 stale 分支）。
+        fs::remove_file(&path).expect("remove memory file");
+        store.reconcile().expect("reconcile after delete");
+
+        let conn = store.lock_conn().expect("conn");
+        for table in ["memory_meta", "memory_fts", "memory_fts_tri"] {
+            let remaining: i64 = conn
+                .query_row(
+                    &format!("SELECT count(*) FROM {table} WHERE scope='global' AND slug=?1"),
+                    params![slug],
+                    |row| row.get(0),
+                )
+                .expect("count rows");
+            assert_eq!(remaining, 0, "{table} 里不应残留已删除文件的索引行");
+        }
+    }
+
     #[test]
     fn reconcile_archives_old_daily_files() {
         let store = test_store();
