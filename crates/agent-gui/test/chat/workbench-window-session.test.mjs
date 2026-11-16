@@ -337,3 +337,29 @@ test("startup keeps disk maintenance and webview cache pruning off the critical 
   );
 });
 
+test("memory index rebuild stays off the startup path", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const storeSource = read("../../src-tauri/src/services/memory/store.rs");
+  const maintenanceSource = read("../../src-tauri/src/services/memory/maintenance.rs");
+  const schemaSource = read("../../src-tauri/src/services/memory/schema.rs");
+  const tauriLibSource = read("../../src-tauri/src/lib.rs");
+
+  // 全量重建是秒级 IO（实测 158 个文件 5.5s）。open() 跑在 Tauri/WebView2 初始化
+  // 之前，一旦在这里同步重建，这 5.5s 会原封不动加到「点图标到看到窗口」上。
+  const openBody = storeSource.slice(
+    storeSource.indexOf("pub fn open()"),
+    storeSource.indexOf("pub fn list("),
+  );
+  assert.doesNotMatch(openBody, /reconcile\(\)/, "MemoryStore::open 不得同步重建索引");
+  assert.match(tauriLibSource, /spawn_startup_reconcile\(Arc::clone\(&memory_store\)\)/);
+  assert.match(maintenanceSource, /pub\(crate\) fn spawn_startup_reconcile/);
+  assert.match(maintenanceSource, /std::thread::spawn/);
+
+  // 重建期间读者必须看到旧快照：外层 BEGIN IMMEDIATE + 内层 SAVEPOINT
+  // （内层若写回 transaction()，SQLite 会拒绝嵌套事务，重建整个失败）。
+  assert.match(maintenanceSource, /BEGIN IMMEDIATE/);
+  assert.match(maintenanceSource, /ROLLBACK/);
+  assert.match(schemaSource, /conn\s*\.savepoint\(\)/);
+});
+
+

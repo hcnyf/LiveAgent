@@ -989,6 +989,10 @@ pub fn run() {
     let memory_store = Arc::new(
         services::memory::MemoryStore::open().expect("failed to initialize LiveAgent memory store"),
     );
+    // 全量重建记忆索引要重解析所有记忆文件（本机 158 个文件实测 5.5s）。它跑在
+    // Tauri/WebView2 初始化之前，同步做就等于把这 5.5s 加到「点图标到看到窗口」上，
+    // 所以放后台线程；索引持久化在 sqlite 里，重建完成前读旧索引依然正确。
+    services::memory::spawn_startup_reconcile(Arc::clone(&memory_store));
     let provider_usage_service =
         Arc::new(services::provider_usage::ProviderUsageService::default());
     let power_activity = Arc::new(services::power_activity::PowerActivityManager::default());

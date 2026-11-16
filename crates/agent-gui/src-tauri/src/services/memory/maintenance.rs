@@ -212,21 +212,43 @@ impl MemoryStore {
 }
 
 impl MemoryStore {
+    /// 全量重建记忆索引（清空三张表 → 重新解析所有记忆文件 → 重渲染 MEMORY.md）。
+    ///
+    /// 两步保护：
+    /// - `mutation_lock`：重建末尾会重写各 scope 的 `MEMORY.md`，没有它就会盖掉
+    ///   并发写入的新条目；
+    /// - `BEGIN IMMEDIATE`：WAL 下读者看到的是事务前快照，不会读到"表已清空、
+    ///   还没插完"的中间态。
     fn reconcile(&self) -> Result<(), String> {
+        let _mutation_guard = self.lock_mutation()?;
         self.archive_old_dailies(DEFAULT_DAILY_RETENTION_DAYS)?;
         let mut conn = self.lock_conn()?;
-        conn.execute_batch(
-            "DELETE FROM memory_meta; DELETE FROM memory_fts; DELETE FROM memory_fts_tri;",
-        )
-        .map_err(|e| format!("清空记忆索引失败：{e}"))?;
-        let files = self.collect_memory_files()?;
-        for parsed in files {
-            if let Err(error) = index_parsed_file(&mut conn, &parsed, &parsed.path, parsed.archived)
-            {
-                eprintln!(
-                    "failed to index memory file {}: {error}",
-                    parsed.path.display()
-                );
+        conn.execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|e| format!("开启记忆索引重建事务失败：{e}"))?;
+        let rebuilt = (|| -> Result<(), String> {
+            conn.execute_batch(
+                "DELETE FROM memory_meta; DELETE FROM memory_fts; DELETE FROM memory_fts_tri;",
+            )
+            .map_err(|e| format!("清空记忆索引失败：{e}"))?;
+            for parsed in self.collect_memory_files()? {
+                if let Err(error) =
+                    index_parsed_file(&mut conn, &parsed, &parsed.path, parsed.archived)
+                {
+                    eprintln!(
+                        "failed to index memory file {}: {error}",
+                        parsed.path.display()
+                    );
+                }
+            }
+            Ok(())
+        })();
+        match rebuilt {
+            Ok(()) => conn
+                .execute_batch("COMMIT;")
+                .map_err(|e| format!("提交记忆索引重建失败：{e}"))?,
+            Err(error) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                return Err(error);
             }
         }
         drop(conn);
@@ -296,6 +318,20 @@ impl MemoryStore {
     }
 
 
+}
+
+/// 启动期的索引重建：必须跑在后台线程。
+///
+/// 全量重建要遍历并重新解析所有记忆文件（本机 158 个文件实测 5.5s），原先在
+/// `MemoryStore::open()` 里同步做，直接把这 5.5s 挡在 Tauri/WebView2 初始化之前
+/// ——表现为「点图标要等两秒以上才看到窗口」。索引持久化在 sqlite 里，重建期间
+/// 读路径用上一次的索引依然正确，所以不需要任何"等索引就绪"的闸。
+pub(crate) fn spawn_startup_reconcile(store: Arc<MemoryStore>) {
+    std::thread::spawn(move || {
+        if let Err(error) = store.reconcile() {
+            eprintln!("failed to rebuild memory index on startup: {error}");
+        }
+    });
 }
 
 impl MemoryStore {

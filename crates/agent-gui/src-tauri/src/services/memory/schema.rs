@@ -257,11 +257,14 @@ fn index_parsed_file(
     let links_json = serde_json::to_string(&parsed.meta.links_json)
         .map_err(|e| format!("序列化记忆链接失败：{e}"))?;
     let body_hash = sha256_hex(parsed.body.as_bytes());
-    let tx = conn
-        .transaction()
+    // SAVEPOINT 而不是 BEGIN：全量重建在 reconcile 里已开了一个 IMMEDIATE 事务，
+    // 这里再开事务会被 SQLite 拒绝（cannot start a transaction within a transaction）。
+    // SAVEPOINT 可以嵌套，语义仍是"单文件失败就整文件回滚"。
+    let sp = conn
+        .savepoint()
         .map_err(|e| format!("开启记忆索引事务失败：{e}"))?;
     upsert_index_rows(
-        &tx,
+        &sp,
         &scope,
         &workdir_hash,
         &slug,
@@ -281,13 +284,13 @@ fn index_parsed_file(
         &links_json,
         &parsed.body,
     )?;
-    tx.commit()
+    sp.commit()
         .map_err(|e| format!("提交记忆索引事务失败：{e}"))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn upsert_index_rows(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     scope: &str,
     workdir_hash: &str,
     slug: &str,

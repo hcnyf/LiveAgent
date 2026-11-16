@@ -10,7 +10,10 @@ impl MemoryStore {
             conn: Mutex::new(conn),
             mutation_lock: Mutex::new(()),
         };
-        store.reconcile()?;
+        // 索引重建**不在这里做**：全量重建要重解析所有记忆文件（实测 5.5s），
+        // 而 open() 跑在 Tauri/WebView2 初始化之前，会把这 5.5s 直接加到
+        // 「点图标到看到窗口」上。改由 `spawn_startup_reconcile` 在后台线程做；
+        // 索引持久化在 sqlite 里，重建完成前读旧索引依然正确。
         store.gc_old_wipe_backups()?;
         store.gc_old_organize_snapshots()?;
         Ok(store)
