@@ -359,6 +359,25 @@ test("memory index rebuild stays off the startup path and stays incremental", ()
   assert.match(schemaSource, /conn\s*\.savepoint\(\)/);
 });
 
+test("planning store resolves the time zone before opening its write transaction", () => {
+  const storeSource = readFileSync(
+    new URL("../../src-tauri/src/services/planning/store.rs", import.meta.url),
+    "utf8",
+  );
+  const start = storeSource.indexOf("pub fn with_connection");
+  assert.ok(start >= 0, "找不到 with_connection");
+  // `fn snapshot` 在文件里出现多次（前面还有一个），所以按固定窗口取，不按标记切。
+  const body = storeSource.slice(start, start + 6000);
+  const tz = body.indexOf("super::time::default_zone()");
+  const tx = body.indexOf("conn.transaction()");
+  assert.ok(tz >= 0, "with_connection 里找不到时区解析");
+  assert.ok(tx >= 0, "with_connection 里找不到写事务");
+  // default_zone() 会经 load_runtime_default_time_zone → open_db() 打开同一个
+  // config.sqlite 并跑 initialize_schema（写）。放进写事务里就是自己锁自己，
+  // 要等满 busy_timeout 的 5 秒（实测启动时 PlanningStore::open 因此 5.55s）。
+  assert.ok(tz < tx, "default_zone() 必须在写事务之前解析");
+});
+
 test("startup timing probe stays wired", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const probeSource = read("../../src-tauri/src/startup_timing.rs");

@@ -222,6 +222,14 @@ impl PlanningStore {
         if version.as_deref().is_some_and(|v| v != "1") {
             return Err("E:data_version_newer".into());
         }
+        // 时区必须在**进入写事务之前**解析。
+        //
+        // `default_zone()` 会经 `load_runtime_default_time_zone` → `open_db()` 打开
+        // 同一个 `config.sqlite` 并跑 `initialize_schema`（写）。如果放进下面的事务
+        // 里，那次写会被本事务的写锁挡住，一直等到 `busy_timeout` 的 5 秒才放行——
+        // 实测启动时 PlanningStore::open 因此耗时 5.55s，占了「点图标到看到窗口」
+        // 的绝大部分。放到事务外，解析本身只要几百毫秒。
+        let tz = super::time::default_zone();
         let tx = conn.transaction().map_err(sql_error)?;
         for table in TABLES {
             tx.execute_batch(&format!("CREATE TABLE IF NOT EXISTS planning_{table}(id TEXT PRIMARY KEY,payload TEXT NOT NULL CHECK(json_valid(payload))); ")).map_err(sql_error)?;
@@ -232,7 +240,6 @@ impl PlanningStore {
             CREATE INDEX IF NOT EXISTS planning_reminder_due ON planning_reminders(json_extract(payload,'$.triggerAt'));
             INSERT OR IGNORE INTO planning_meta VALUES('schema','1'); INSERT OR IGNORE INTO planning_meta VALUES('seq','0');").map_err(sql_error)?;
         super::subscription::create_table(&tx)?;
-        let tz = super::time::default_zone();
         tx.execute(
             "INSERT OR IGNORE INTO planning_meta VALUES('timeZone',?1)",
             [tz],
