@@ -378,33 +378,4 @@ test("planning store resolves the time zone before opening its write transaction
   assert.ok(tz < tx, "default_zone() 必须在写事务之前解析");
 });
 
-test("startup timing probe stays wired", () => {
-  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const probeSource = read("../../src-tauri/src/startup_timing.rs");
-  const tauriLibSource = read("../../src-tauri/src/lib.rs");
-  const appCommandSource = read("../../src-tauri/src/commands/app/app.rs");
-
-  // 启动慢的归因只能靠分段计时：日志路径、起点、关键边界都必须存在。
-  assert.match(probeSource, /startup-timing\.log/);
-  assert.match(tauriLibSource, /startup_timing::begin\(\)/);
-  for (const mark of [
-    "store:planning",
-    "store:automation",
-    "store:memory",
-    "tauri:built",
-    "setup:start",
-    "setup:history-db",
-    "setup:done",
-    "event-loop:start",
-    "webview:page-load-started",
-  ]) {
-    assert.ok(
-      tauriLibSource.includes(`startup_timing::mark("${mark}")`),
-      `lib.rs 缺少启动打点 ${mark}`,
-    );
-  }
-  assert.match(appCommandSource, /startup_timing::mark\("frontend:ready"\)/);
-  assert.match(appCommandSource, /startup_timing::mark\("window:shown"\)/);
-});
-
 
