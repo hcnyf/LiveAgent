@@ -288,3 +288,52 @@ test("startup paints theme and shell before progressively hydrating pane content
   assert.match(transcriptListSource, /stableFrames >= 1/);
   assert.match(transcriptListSource, /performance\.now\(\) - startedAt > 240/);
 });
+
+test("startup keeps disk maintenance and webview cache pruning off the critical path", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const tauriLibSource = read("../../src-tauri/src/lib.rs");
+  const webviewCacheSource = read("../../src-tauri/src/services/webview_cache.rs");
+  const skillsBuiltinSource = read("../../src-tauri/src/services/skills/builtin.rs");
+  const skillsManagerSource = read("../../src-tauri/src/services/skills/manager.rs");
+  const servicesModSource = read("../../src-tauri/src/services/mod.rs");
+  const appIdentitySource = read("../../src-tauri/src/app_identity.rs");
+  const buildSource = read("../../src-tauri/build.rs");
+
+  // B：code cache 只有在 webview 起来之前才删得掉（之后被 mmap 占用），
+  // 所以清理调用必须早于 Builder；且是按体积阈值触发，不是每次启动都清。
+  const pruneCall = tauriLibSource.indexOf("prune_code_cache_if_oversized()");
+  const builder = tauriLibSource.indexOf("tauri::Builder::default()");
+  assert.ok(pruneCall >= 0, "lib.rs 必须调用 code cache 清理");
+  assert.ok(pruneCall < builder, "code cache 清理必须早于 Tauri Builder");
+  assert.match(servicesModSource, /pub mod webview_cache;/);
+  assert.match(webviewCacheSource, /CODE_CACHE_SIZE_LIMIT_BYTES: u64 = 128 \* 1024 \* 1024/);
+  assert.match(webviewCacheSource, /remove_dir_all/);
+  assert.match(webviewCacheSource, /LIVEAGENT_DISABLE_WEBVIEW_CACHE_PRUNE/);
+  // 目录由注入的 identifier 拼出，不能在任何 Rust 文件里硬编码包名。
+  assert.match(appIdentitySource, /APP_IDENTIFIER: &str = env!\("LIVEAGENT_APP_IDENTIFIER"\)/);
+  assert.match(buildSource, /LIVEAGENT_APP_IDENTIFIER/);
+  assert.match(webviewCacheSource, /crate::app_identity::APP_IDENTIFIER/);
+
+  // C：skills 种子 + 扩展同步都是同步目录 IO，必须跑在后台线程；
+  // setup 里只留一个 spawn 调用，否则又会把首帧顶后。
+  assert.match(tauriLibSource, /spawn_startup_disk_maintenance\(app\.handle\(\)\.clone\(\)\)/);
+  const spawnFnStart = tauriLibSource.indexOf("fn spawn_startup_disk_maintenance");
+  assert.ok(spawnFnStart >= 0, "缺少 spawn_startup_disk_maintenance");
+  const spawnFnBody = tauriLibSource.slice(
+    spawnFnStart,
+    tauriLibSource.indexOf("\n}\n", spawnFnStart),
+  );
+  assert.match(spawnFnBody, /std::thread::spawn/);
+  assert.match(spawnFnBody, /ensure_builtin_agent_skills_sync/);
+  assert.match(spawnFnBody, /sync_bundled_browser_extension/);
+  assert.match(spawnFnBody, /mark_builtin_seed_finished/);
+
+  // 种子与「前端一启动就 list skills」之间的竞态：命令入口有界等待，超时放行。
+  assert.match(skillsBuiltinSource, /fn wait_for_builtin_seed/);
+  assert.match(skillsBuiltinSource, /wait_timeout/);
+  assert.match(
+    skillsManagerSource,
+    /wait_for_builtin_seed\(std::time::Duration::from_secs\(5\)\)/,
+  );
+});
+

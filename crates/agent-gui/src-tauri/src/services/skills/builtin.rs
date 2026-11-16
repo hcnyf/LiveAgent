@@ -3,6 +3,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::{Condvar, Mutex, OnceLock};
 use walkdir::WalkDir;
 
 use super::*;
@@ -141,6 +142,47 @@ pub(crate) fn ensure_not_builtin_skill_management_target(
 pub fn ensure_builtin_agent_skills_sync() -> Result<Vec<SystemBuiltinSkillSeedResponse>, String> {
     let root = skills_root_dir()?;
     ensure_builtin_agent_skills_in_root(&root)
+}
+
+// ---------------------------------------------------------------------------
+// 启动种子的完成闸
+//
+// 种子写入被挪到启动期的后台线程（见 `lib.rs::spawn_startup_disk_maintenance`），
+// 但 `SkillsManager(action=list)` 可能在它完成前就到：首次安装/用户删过内置 skill
+// 时，会列出缺了内置项的列表。这里给命令入口一个**有界**等待：正常几十毫秒就返回，
+// 真有异常也不会把命令卡死（宁可少列一个，也不挂住 UI）。
+// ---------------------------------------------------------------------------
+
+fn seed_gate() -> &'static (Mutex<bool>, Condvar) {
+    static GATE: OnceLock<(Mutex<bool>, Condvar)> = OnceLock::new();
+    GATE.get_or_init(|| (Mutex::new(false), Condvar::new()))
+}
+
+/// 标记内置 skills 种子已完成（无论成功失败都要调，否则命令入口会白等）。
+pub(crate) fn mark_builtin_seed_finished() {
+    let (lock, cvar) = seed_gate();
+    match lock.lock() {
+        Ok(mut done) => {
+            *done = true;
+            cvar.notify_all();
+        }
+        Err(poisoned) => {
+            *poisoned.into_inner() = true;
+            cvar.notify_all();
+        }
+    }
+}
+
+/// 等待种子完成，最多 `timeout`；超时直接放行。
+pub(crate) fn wait_for_builtin_seed(timeout: std::time::Duration) {
+    let (lock, cvar) = seed_gate();
+    let Ok(done) = lock.lock() else {
+        return;
+    };
+    if *done {
+        return;
+    }
+    let _ = cvar.wait_timeout(done, timeout);
 }
 
 pub(crate) fn builtin_skill_files_match(

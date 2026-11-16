@@ -31,6 +31,9 @@ fn require_payload_string<'a>(
 }
 
 pub fn system_manage_skill_sync(payload: Value) -> Result<SystemManageSkillResponse, String> {
+    // 内置 skills 的种子写入在启动期后台线程里跑；首次安装（或用户删过内置项）
+    // 时，这个 list/read 可能赶在它前面。有界等待即可，超时照常继续。
+    super::builtin::wait_for_builtin_seed(std::time::Duration::from_secs(5));
     let root = skills_root_dir()?;
     let root_dir = skill_root_display(&root);
     let payload = payload

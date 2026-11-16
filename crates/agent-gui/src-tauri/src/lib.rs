@@ -443,6 +443,29 @@ fn apply_main_window_title(app: &tauri::App) {
     }
 }
 
+/// 启动期的磁盘任务：都不在关键路径上，全部挪出 setup 主线程。
+///
+/// 内置 skills 种子要遍历并逐文件比对内置资源，浏览器扩展同步是**整目录先删后拷**
+/// （Chrome 加载解压扩展记录的是绝对路径，所以目标必须是 `~/.liveagent/extension`
+/// 这种不随应用更新变化的目录）；两者都是同步 IO，放在 setup 里会直接推迟窗口首帧
+/// （窗口要等前端骨架 ready 才显形）。真正需要它们的时机是用户点开 Skills 菜单 /
+/// 浏览器工具，所以晚几十毫秒没有影响。
+///
+/// 唯一的竞态点是 skills：前端可能在种子完成前就发 `SkillsManager(action=list)`，
+/// 因此种完置位 gate，命令入口有界等待（见 `services/skills/builtin.rs`）。
+fn spawn_startup_disk_maintenance(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        if let Err(error) = services::skills::ensure_builtin_agent_skills_sync() {
+            eprintln!("failed to seed builtin skills: {error}");
+        }
+        // 成功失败都要置位：否则命令入口会白等满超时。
+        services::skills::mark_builtin_seed_finished();
+        if let Err(error) = commands::browser::sync_bundled_browser_extension(&app) {
+            eprintln!("failed to sync browser extension: {error}");
+        }
+    });
+}
+
 /// 启动看门狗：`app_frontend_ready` 是窗口显形的唯一正常通道，一旦前端异常
 /// （打包缺资源、JS 抛错）始终不上报，窗口就会永久隐藏，用户会以为应用没启动。
 /// 超时后无条件显示主窗口作为兜底；正常路径下前端约在 3 秒内 ready，线程随即退出。
@@ -944,6 +967,11 @@ pub fn run() {
     // 详见 runtime/redirection_guard.rs 的模块注释。
     runtime::redirection_guard::ensure_clean_relaunch();
 
+    // WebView2 的 code cache 只增不减（每个 bundle hash 一套，旧条目不会淘汰），
+    // 冷启动要从这份缓存里校验——必须在 webview 起来之前清理，运行期文件被 mmap
+    // 占用就删不掉了。超阈值才清，见 services/webview_cache.rs。
+    services::webview_cache::prune_code_cache_if_oversized();
+
     // 日程快照的 timeZone 取全局默认时区(设置 → 通用),须在打开日程库之前安装。
     services::planning::time::set_default_zone_resolver(Arc::new(
         commands::settings::load_runtime_default_time_zone,
@@ -1081,15 +1109,9 @@ pub fn run() {
                 commands::system::start_directory_import_staging_gc();
                 services::image_artifacts::prune_expired_artifacts_on_startup();
                 app.manage(services::proxy::start_proxy_server()?);
-                if let Err(error) = services::skills::ensure_builtin_agent_skills_sync() {
-                    eprintln!("failed to seed builtin skills: {error}");
-                }
-                // 浏览器扩展同步到 ~/.liveagent/extension：Chrome 加载解压
-                // 扩展记录绝对路径，必须给一个不随应用更新变化的目录。
-                if let Err(error) = commands::browser::sync_bundled_browser_extension(app.handle())
-                {
-                    eprintln!("failed to sync browser extension: {error}");
-                }
+                // skills 种子与扩展同步挪到后台线程：两者都是同步目录 IO，
+                // 留在主线程会推迟首帧（见 spawn_startup_disk_maintenance）。
+                spawn_startup_disk_maintenance(app.handle().clone());
                 terminal_registry.attach_app_handle(app.handle().clone());
                 sftp_registry.attach_app_handle(app.handle().clone());
                 // 配置自动同步的后台任务：只消费脏信号并做防抖上传，

@@ -61,6 +61,30 @@ fn main() {
         if display_name_from_config { "1" } else { "0" }
     );
 
+    // 应用标识符（identifier）决定 Windows 上 WebView2 的用户数据目录
+    // （`%LOCALAPPDATA%\<identifier>\EBWebView`）。启动期清理 code cache 需要它，
+    // 而 `tauri::generate_context!()` 一个 crate 里只能展开一次，所以与显示名同源
+    // 在这里注入，不在 Rust 里再硬编码一份。
+    println!("cargo:rerun-if-env-changed=LIVEAGENT_APP_IDENTIFIER");
+    let identifier = std::env::var("LIVEAGENT_APP_IDENTIFIER")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| {
+            let tauri_conf_text =
+                std::fs::read_to_string(&tauri_conf).expect("read tauri.conf.json for identifier");
+            let tauri_conf_value: serde_json::Value =
+                serde_json::from_str(&tauri_conf_text).expect("parse tauri.conf.json");
+            tauri_conf_value
+                .get("identifier")
+                .and_then(serde_json::Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .expect("tauri.conf.json identifier must be a non-empty string")
+                .trim()
+                .to_owned()
+        });
+    println!("cargo:rustc-env=LIVEAGENT_APP_IDENTIFIER={identifier}");
+
     // v2 业务消息与 WebSocket 帧壳共用 agent-gateway 目录为 include 根。
     let gateway_root = std::path::Path::new(&manifest_dir)
         .join("..")
