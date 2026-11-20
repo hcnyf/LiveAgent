@@ -472,6 +472,32 @@ pub async fn chat_history_set_model(
     Ok(summary)
 }
 
+pub(crate) async fn chat_history_set_memory_enabled_inner(
+    id: String,
+    memory_enabled: Option<bool>,
+) -> Result<ChatHistorySummary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = open_db()?;
+        set_chat_history_memory_enabled_sync(&conn, &id, memory_enabled)
+    })
+    .await
+    .map_err(|e| format!("chat_history_set_memory_enabled join 失败：{e}"))?
+}
+
+/// 每会话记忆开关：`memoryEnabled=null` 表示"跟随工作空间默认值"。
+#[tauri::command]
+pub async fn chat_history_set_memory_enabled(
+    id: String,
+    memory_enabled: Option<bool>,
+    gateway_controller: tauri::State<'_, Arc<GatewayController>>,
+) -> Result<ChatHistorySummary, String> {
+    let summary = chat_history_set_memory_enabled_inner(id, memory_enabled).await?;
+    gateway_controller
+        .publish_history_sync(build_history_sync_upsert(&summary))
+        .await;
+    Ok(summary)
+}
+
 pub(crate) async fn chat_history_share_get_inner(
     id: String,
 ) -> Result<ChatHistoryShareStatus, String> {

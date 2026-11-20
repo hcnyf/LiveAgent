@@ -130,6 +130,7 @@ import {
   type RenderTimelineItem,
 } from "../lib/chat/conversation/conversationState";
 import type { ChatHistorySummary } from "../lib/chat/history/chatHistory";
+import { setChatHistoryMemoryEnabled } from "../lib/chat/history/chatHistory";
 import { memoryExtraction } from "../lib/chat/memory/extractionController";
 import { memoryTurnInjection } from "../lib/chat/memory/injectionController";
 import {
@@ -683,6 +684,11 @@ function ChatPageContent(props: ChatPageProps) {
         memoryEnabled: next,
       }));
       setMemoryToggleRevision((revision) => revision + 1);
+      // 持久化到会话记录（chatHistory.memory_enabled）：重启后仍然生效。
+      // 写失败只提示、不回滚本地状态——下次切换会再写一次，回滚反而像"点了没反应"。
+      void setChatHistoryMemoryEnabled(conversationId, next).catch((error) => {
+        setErrorMessage(asErrorMessage(error, "保存会话记忆开关失败。"));
+      });
     },
     [resolveConversationMemoryEnabled, updateConversationRuntimeEntry],
   );

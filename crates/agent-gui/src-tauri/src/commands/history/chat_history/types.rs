@@ -8,6 +8,8 @@ pub struct ChatHistorySummary {
     pub session_id: Option<String>,
     pub cwd: Option<String>,
     pub selected_model_json: Option<String>,
+    /// 每会话记忆覆盖：`None` = 跟随工作空间默认值，`Some(false)` = 本会话强制关闭。
+    pub memory_enabled: Option<bool>,
     pub message_count: i64,
     pub created_at: i64,
     pub updated_at: i64,

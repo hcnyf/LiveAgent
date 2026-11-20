@@ -27,6 +27,11 @@ export type ChatHistorySummary = {
   sessionId?: string;
   cwd?: string;
   selectedModelJson?: string;
+  /**
+   * 每会话记忆覆盖（持久化在 chatHistory.memory_enabled）：
+   * `null`/`undefined` = 跟随工作空间默认值，`false` = 本会话强制关闭。
+   */
+  memoryEnabled?: boolean | null;
   messageCount?: number;
   createdAt: number;
   updatedAt: number;
@@ -515,6 +520,18 @@ export async function setChatHistoryModel(id: string, selectedModelJson: string)
 export async function setChatHistoryCwd(id: string, cwd: string) {
   return withConversationWriteLock(id, () =>
     invoke<ChatHistorySummary>("chat_history_set_cwd", { id, cwd }),
+  );
+}
+
+/**
+ * 持久化每会话记忆覆盖：`null` 清空（跟随工作空间默认），`false` 强制关闭。
+ *
+ * 与模型选择共用同一条会话写锁：两者都改 chatHistory 主表，避免并发写串行化时
+ * 互相覆盖 summary。
+ */
+export async function setChatHistoryMemoryEnabled(id: string, memoryEnabled: boolean | null) {
+  return withConversationWriteLock(id, () =>
+    invoke<ChatHistorySummary>("chat_history_set_memory_enabled", { id, memoryEnabled }),
   );
 }
 

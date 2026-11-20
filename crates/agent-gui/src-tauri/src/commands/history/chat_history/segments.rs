@@ -534,6 +534,35 @@ fn set_chat_history_model_sync(
     get_summary_by_id(conn, chat_id)
 }
 
+/// 每会话记忆覆盖：`None` 清空（跟随工作空间默认），`Some(bool)` 显式指定。
+fn set_chat_history_memory_enabled_sync(
+    conn: &Connection,
+    id: &str,
+    memory_enabled: Option<bool>,
+) -> Result<ChatHistorySummary, String> {
+    let chat_id = id.trim();
+    if chat_id.is_empty() {
+        return Err("历史对话 id 不能为空".to_string());
+    }
+
+    let affected = conn
+        .execute(
+            "
+            UPDATE chatHistory
+            SET memory_enabled = ?1
+            WHERE id = ?2
+            ",
+            params![memory_enabled.map(i64::from), chat_id],
+        )
+        .map_err(|e| format!("更新会话记忆开关失败：{e}"))?;
+
+    if affected == 0 {
+        return Err("未找到对应的历史对话".to_string());
+    }
+
+    get_summary_by_id(conn, chat_id)
+}
+
 fn set_chat_history_pinned_sync(
     conn: &Connection,
     id: &str,

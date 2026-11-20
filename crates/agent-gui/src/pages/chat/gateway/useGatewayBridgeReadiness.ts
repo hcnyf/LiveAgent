@@ -72,8 +72,8 @@ export function useGatewayBridgeReadiness(params: UseGatewayBridgeReadinessParam
         parseSelectedModelJson(summary.selectedModelJson),
         settings.customProviders,
       ),
-      // 会话级记忆开关只存在于缓存条目里，历史重建时要原样带回。
-      memoryEnabled: cached?.memoryEnabled,
+      // 会话级记忆开关：缓存优先，其次持久化值。
+      memoryEnabled: cached?.memoryEnabled ?? summary.memoryEnabled ?? undefined,
     });
     setConversationRuntimeCacheEntry(conversationRuntimeCacheRef.current, conversationId, entry);
     conversationPersistenceCursorRef.current.set(conversationId, {

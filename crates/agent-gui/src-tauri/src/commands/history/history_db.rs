@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension};
 use std::{collections::HashSet, fs, path::PathBuf, sync::Mutex, time::Duration};
 
 const DB_FILENAME: &str = "chat-history.sqlite3";
-const HISTORY_DB_SCHEMA_VERSION: i64 = 4;
+const HISTORY_DB_SCHEMA_VERSION: i64 = 5;
 
 static HISTORY_DB_MIGRATION_LOCK: Mutex<()> = Mutex::new(());
 
@@ -98,6 +98,11 @@ fn migrate_history_db_inner(conn: &Connection) -> Result<(), String> {
         set_user_version(conn, 4)?;
     }
 
+    if current_version < 5 {
+        migrate_to_v5(conn)?;
+        set_user_version(conn, 5)?;
+    }
+
     // The subagent schema is versioned independently via subagentMeta and is
     // safe to (re)ensure on every startup.
     ensure_subagent_schema(conn)?;
@@ -135,6 +140,13 @@ fn migrate_to_v4(conn: &Connection) -> Result<(), String> {
         conn.execute_batch("ALTER TABLE chatHistory DROP COLUMN context_json;")
             .map_err(|e| format!("移除遗留 chatHistory.context_json 列失败：{e}"))?;
     }
+    Ok(())
+}
+
+// v5: chatHistory 新增 memory_enabled（每会话记忆覆盖；NULL = 跟随工作空间默认）。
+// 与 v2/v3 同构：schema ensure 幂等，重跑即补齐缺失列。
+fn migrate_to_v5(conn: &Connection) -> Result<(), String> {
+    ensure_chat_history_schema(conn)?;
     Ok(())
 }
 
@@ -207,7 +219,8 @@ fn ensure_chat_history_schema(conn: &Connection) -> Result<(), String> {
             updated_at INTEGER NOT NULL,
             is_pinned INTEGER NOT NULL DEFAULT 0,
             pinned_at INTEGER,
-            selected_model_json TEXT
+            selected_model_json TEXT,
+            memory_enabled INTEGER
         );
 
         CREATE TABLE IF NOT EXISTS chatHistorySegment (
@@ -336,6 +349,10 @@ fn ensure_chat_history_columns(conn: &Connection) -> Result<(), String> {
             (
                 "selected_model_json",
                 "ALTER TABLE chatHistory ADD COLUMN selected_model_json TEXT;",
+            ),
+            (
+                "memory_enabled",
+                "ALTER TABLE chatHistory ADD COLUMN memory_enabled INTEGER;",
             ),
         ],
     )?;
@@ -999,6 +1016,7 @@ mod tests {
             ("chatHistory", "context_meta_json"),
             ("chatHistory", "is_pinned"),
             ("chatHistory", "selected_model_json"),
+            ("chatHistory", "memory_enabled"),
             ("subagentRun", "prompt"),
             ("subagentRun", "context_schema_version"),
         ] {

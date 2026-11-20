@@ -44,6 +44,26 @@ test("runtime entry factory keeps the session memory override", () => {
   assert.equal(rebuilt.memoryEnabled, false);
 });
 
+test("session memory override is persisted on the conversation record", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const historyClient = read("../../src/lib/chat/history/chatHistory.ts");
+  const historyActions = read("../../src/pages/chat/history/useConversationHistoryActions.ts");
+  const gateway = read("../../src/pages/chat/gateway/useGatewayBridgeReadiness.ts");
+  const chatPage = read("../../src/pages/ChatPage.tsx");
+
+  // 前端类型与命令：`null` 表示"跟随工作空间"，所以不能收窄成 boolean。
+  assert.match(historyClient, /memoryEnabled\?: boolean \| null;/);
+  assert.match(historyClient, /export async function setChatHistoryMemoryEnabled\(/);
+  assert.match(historyClient, /"chat_history_set_memory_enabled"/);
+
+  // 水合：缓存实时值优先，其次回落持久化值（重启后只剩后者）。
+  assert.match(historyActions, /record\.conversation\.memoryEnabled/);
+  assert.match(gateway, /summary\.memoryEnabled/);
+
+  // 切换时既要更新运行期 entry，也要落库。
+  assert.match(chatPage, /setChatHistoryMemoryEnabled\(conversationId, next\)/);
+});
+
 test("every visible-state rebuild carries the session memory override", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const storeSource = read("../../src/pages/chat/hooks/useChatPageRuntimeStore.ts");
@@ -54,10 +74,11 @@ test("every visible-state rebuild carries the session memory override", () => {
   const carried = storeSource.match(/memoryEnabled: cached\?\.memoryEnabled/g) ?? [];
   assert.ok(carried.length >= 2, "两处重建都要带上 memoryEnabled");
 
-  // 历史水合重建（打开/切回会话时）：不从历史里来，只能从缓存条目继承。
+  // 历史水合重建（打开/切回会话时）：缓存实时值优先，其次持久化值。
   const historyCarried =
-    historySource.match(/memoryEnabled: conversationRuntimeCacheRef\.current\.get\(id\)\?\.memoryEnabled/g) ??
-    [];
+    historySource.match(
+      /memoryEnabled:\s*conversationRuntimeCacheRef\.current\.get\(id\)\?\.memoryEnabled/g,
+    ) ?? [];
   assert.ok(historyCarried.length >= 2, "历史水合的两条路径都要继承 memoryEnabled");
 
   // 网关侧安装历史运行时同理。

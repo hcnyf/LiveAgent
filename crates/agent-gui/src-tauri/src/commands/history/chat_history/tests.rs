@@ -600,6 +600,32 @@ mod tests {
     }
 
     #[test]
+    fn set_memory_enabled_persists_and_clears_without_bumping_updated_at() {
+        let conn = open_test_db().expect("open test db");
+        let conversation = sample_conversation();
+        upsert_chat_history_header(&conn, &conversation).expect("upsert header");
+        let before = get_summary_by_id(&conn, "conv-1").expect("load summary");
+        // 新会话默认 NULL = 跟随工作空间默认值。
+        assert_eq!(before.memory_enabled, None);
+
+        let off = set_chat_history_memory_enabled_sync(&conn, "conv-1", Some(false))
+            .expect("disable session memory");
+        assert_eq!(off.memory_enabled, Some(false));
+        assert_eq!(off.updated_at, before.updated_at, "开关不应把会话顶到列表最前");
+
+        // 显式开启与"跟随工作空间"（None）必须可区分：前者写 1，后者清空。
+        let on = set_chat_history_memory_enabled_sync(&conn, "conv-1", Some(true))
+            .expect("enable session memory");
+        assert_eq!(on.memory_enabled, Some(true));
+
+        let follow = set_chat_history_memory_enabled_sync(&conn, "conv-1", None)
+            .expect("clear session memory override");
+        assert_eq!(follow.memory_enabled, None);
+
+        assert!(set_chat_history_memory_enabled_sync(&conn, "missing", Some(false)).is_err());
+    }
+
+    #[test]
     fn set_model_persists_without_bumping_updated_at() {
         let conn = open_test_db().expect("open test db");
         let conversation = sample_conversation();
