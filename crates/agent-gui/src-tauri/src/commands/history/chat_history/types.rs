@@ -69,6 +69,8 @@ pub struct ChatHistoryRecord {
     pub session_id: Option<String>,
     pub cwd: Option<String>,
     pub selected_model_json: Option<String>,
+    /// 每会话记忆覆盖（NULL = 跟随工作空间默认）。分支/替换会话时据此继承。
+    pub memory_enabled: Option<bool>,
     pub context_meta_json: String,
     pub active_segment_index: i64,
     pub total_segment_count: i64,
@@ -177,6 +179,10 @@ pub struct ChatHistoryConversationInput {
     pub session_id: Option<String>,
     pub cwd: Option<String>,
     pub selected_model_json: Option<String>,
+    /// 每会话记忆覆盖（NULL = 跟随工作空间默认）。分支/复制会话时由源会话带入；
+    /// 普通持久化不传（`#[serde(default)]`），由 upsert 的 COALESCE 保住已有值。
+    #[serde(default)]
+    pub memory_enabled: Option<bool>,
     pub context_meta_json: String,
     pub active_segment_index: i64,
     pub total_segment_count: i64,

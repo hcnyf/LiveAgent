@@ -113,6 +113,7 @@ pub(crate) fn chat_history_replace_from_message_sync(
         session_id: record.session_id.clone(),
         cwd: record.cwd.clone(),
         selected_model_json: record.selected_model_json.clone(),
+        memory_enabled: record.memory_enabled,
         context_meta_json,
         active_segment_index,
         total_segment_count,

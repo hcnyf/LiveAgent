@@ -190,6 +190,7 @@ pub(crate) fn chat_history_branch_sync(
         session_id: None,
         cwd: source.cwd.clone(),
         selected_model_json: source.selected_model_json.clone(),
+        memory_enabled: source.memory_enabled,
         context_meta_json,
         active_segment_index,
         total_segment_count,

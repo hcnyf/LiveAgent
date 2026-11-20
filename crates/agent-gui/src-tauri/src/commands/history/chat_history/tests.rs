@@ -21,6 +21,7 @@ mod tests {
             session_id: Some("session-1".to_string()),
             cwd: Some("/tmp".to_string()),
             selected_model_json: None,
+            memory_enabled: None,
             context_meta_json: "{}".to_string(),
             active_segment_index: 0,
             total_segment_count: 1,
@@ -2662,12 +2663,16 @@ mod tests {
         );
 
         let anchor = branch_anchor(0, 0, "seg-0", &u1);
+        // 源会话显式关掉记忆：分支必须继承，否则新分支会静默回到工作空间默认值。
+        set_chat_history_memory_enabled_sync(&conn, "conv-source", Some(false))
+            .expect("disable source memory");
         let summary =
             chat_history_branch_sync(&mut conn, "conv-source", &anchor).expect("branch prefix");
 
         assert_ne!(summary.id, "conv-source");
         assert_eq!(summary.title, BRANCH_DEFAULT_TITLE);
         assert_eq!(summary.message_count, 2);
+        assert_eq!(summary.memory_enabled, Some(false));
 
         let record = get_record_by_id(&conn, &summary.id).expect("load branch record");
         assert_eq!(record.total_segment_count, 1);

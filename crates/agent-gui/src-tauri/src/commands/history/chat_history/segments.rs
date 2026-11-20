@@ -37,6 +37,7 @@ fn validate_upsert_input(input: &ChatHistoryUpsertInput) -> Result<(), String> {
         session_id: input.session_id.clone(),
         cwd: input.cwd.clone(),
         selected_model_json: input.selected_model_json.clone(),
+        memory_enabled: None,
         context_meta_json: input.context_meta_json.clone(),
         active_segment_index: input.active_segment_index,
         total_segment_count: input.total_segment_count,
@@ -452,13 +453,14 @@ fn upsert_chat_history_header(
             session_id,
             cwd,
             selected_model_json,
+            memory_enabled,
             context_meta_json,
             active_segment_index,
             total_segment_count,
             total_message_count,
             created_at,
             updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             provider_id = excluded.provider_id,
@@ -466,6 +468,9 @@ fn upsert_chat_history_header(
             session_id = excluded.session_id,
             cwd = excluded.cwd,
             selected_model_json = COALESCE(excluded.selected_model_json, chatHistory.selected_model_json),
+            -- 普通持久化不带这个字段（None）：保住用户已设的会话开关，
+            -- 只有分支/复制这类显式带入的场景才会覆盖。
+            memory_enabled = COALESCE(excluded.memory_enabled, chatHistory.memory_enabled),
             context_meta_json = excluded.context_meta_json,
             active_segment_index = excluded.active_segment_index,
             total_segment_count = excluded.total_segment_count,
@@ -480,6 +485,7 @@ fn upsert_chat_history_header(
             session_id,
             cwd,
             selected_model_json,
+            input.memory_enabled.map(i64::from),
             input.context_meta_json.trim(),
             input.active_segment_index,
             input.total_segment_count,

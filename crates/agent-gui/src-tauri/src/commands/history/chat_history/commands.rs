@@ -246,6 +246,8 @@ pub(crate) async fn chat_history_upsert_inner(
             session_id: input.session_id.clone(),
             cwd: input.cwd.clone(),
             selected_model_json: input.selected_model_json.clone(),
+            // 普通持久化不带会话记忆开关：upsert 用 COALESCE 保住已有值。
+            memory_enabled: None,
             context_meta_json: input.context_meta_json.clone(),
             active_segment_index: input.active_segment_index,
             total_segment_count: input.total_segment_count,

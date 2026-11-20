@@ -64,6 +64,22 @@ test("session memory override is persisted on the conversation record", () => {
   assert.match(chatPage, /setChatHistoryMemoryEnabled\(conversationId, next\)/);
 });
 
+test("branch and upsert keep the persisted memory override", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const branch = read("../../src-tauri/src/commands/history/chat_history/branch.rs");
+  const segments = read("../../src-tauri/src/commands/history/chat_history/segments.rs");
+
+  // 分支继承：新会话必须带上源会话的开关，否则会静默回到工作空间默认值。
+  assert.match(branch, /memory_enabled: source\.memory_enabled/);
+
+  // 普通消息持久化也会 upsert 主表：必须 COALESCE 保住已有值，
+  // 否则每发一条消息就把会话开关重置成 NULL。
+  assert.match(
+    segments,
+    /memory_enabled = COALESCE\(excluded\.memory_enabled, chatHistory\.memory_enabled\)/,
+  );
+});
+
 test("every visible-state rebuild carries the session memory override", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const storeSource = read("../../src/pages/chat/hooks/useChatPageRuntimeStore.ts");

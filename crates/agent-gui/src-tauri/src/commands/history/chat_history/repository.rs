@@ -26,6 +26,7 @@ fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatHistoryRecord>
         session_id: row.get("session_id")?,
         cwd: row.get("cwd")?,
         selected_model_json: row.get("selected_model_json")?,
+        memory_enabled: row.get("memory_enabled")?,
         context_meta_json: row.get("context_meta_json")?,
         active_segment_index: row.get("active_segment_index")?,
         total_segment_count: row.get("total_segment_count")?,
