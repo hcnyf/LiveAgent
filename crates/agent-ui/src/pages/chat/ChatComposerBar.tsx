@@ -30,6 +30,7 @@ import {
 import { GitBranchSelector } from "@liveagent/ui/components/git/GitBranchSelector";
 import {
   ArrowUp,
+  Brain,
   ChevronUp,
   Clock3,
   FolderOpen,
@@ -303,6 +304,14 @@ export type ChatComposerBarProps = {
   modelOptions: SharedModelOption<ProviderId>[];
   selectedValue?: string;
   chatRuntimeControls: ChatRuntimeControls;
+  /**
+   * 本会话记忆开关（会话级覆盖）。未设置时调用方传入工作空间默认值，
+   * 点击即在本会话内临时反转，不写回设置。
+   *
+   * 两个字段都可缺省：缺省时不出开关（WebUI 目前没有记忆面板，保持现状）。
+   */
+  memoryEnabled?: boolean;
+  onToggleMemoryEnabled?: () => void;
   /** 命令执行方式(ask/auto/sandbox/sandboxOffline);缺省不渲染选择器。 */
   commandSafetyMode?: CommandSafetyMode;
   onCommandSafetyModeChange?: (mode: CommandSafetyMode) => void;
@@ -415,6 +424,8 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     modelOptions,
     selectedValue,
     chatRuntimeControls,
+    memoryEnabled,
+    onToggleMemoryEnabled,
     commandSafetyMode,
     onCommandSafetyModeChange,
     reasoningOptions,
@@ -1788,6 +1799,35 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                   onOpenSettings={onOpenSettings}
                   onChatRuntimeControlsChange={onChatRuntimeControlsChange}
                 />
+
+                {/* 会话级记忆开关：临时关掉即可"只聊天"，不写回工作空间默认值。
+                    没有处理器（WebUI）时不渲染，避免出现点了没反应的按钮。 */}
+                {onToggleMemoryEnabled ? (
+                  <button
+                    type="button"
+                    data-memory-toggle
+                    aria-pressed={!(memoryEnabled ?? true)}
+                    aria-label={t("chat.runtime.memory")}
+                    title={
+                      (memoryEnabled ?? true)
+                        ? t("chat.runtime.memoryOnHint")
+                        : t("chat.runtime.memoryOffHint")
+                    }
+                    disabled={controlsDisabled}
+                    onClick={onToggleMemoryEnabled}
+                    className={cn(
+                      "flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "disabled:cursor-not-allowed disabled:opacity-50",
+                      (memoryEnabled ?? true)
+                        ? "text-muted-foreground hover:bg-settings-active/60 hover:text-foreground"
+                        : "bg-settings-active text-muted-foreground line-through",
+                    )}
+                  >
+                    <Brain className="size-3.5" />
+                    <span className="max-[520px]:hidden">{t("chat.runtime.memory")}</span>
+                  </button>
+                ) : null}
 
                 <GitBranchSelector
                   workdir={workdir}

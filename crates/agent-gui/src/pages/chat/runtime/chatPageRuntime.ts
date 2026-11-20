@@ -19,6 +19,12 @@ export type ConversationRuntimeEntry = {
   createdAt: number;
   workdir?: string;
   selectedModel?: SelectedModel;
+  /**
+   * 本会话对记忆的临时覆盖：`undefined` = 跟随工作空间默认。
+   *
+   * 只在运行期有效、不落库（用户要的是"这条会话随口聊聊"）；输入框工具条切换。
+   */
+  memoryEnabled?: boolean;
 };
 
 export function resolveConversationPromptWorkdir(params: {

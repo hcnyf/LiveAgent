@@ -4,6 +4,7 @@ import { ResourceSelectionCard } from "@liveagent/ui/components/resources/Resour
 import { ResourceTabsList } from "@liveagent/ui/components/resources/ResourceTabsList";
 import { Badge } from "@liveagent/ui/components/ui/badge";
 import { Input } from "@liveagent/ui/components/ui/input";
+import { Switch } from "@liveagent/ui/components/ui/switch";
 import { Tabs } from "@liveagent/ui/components/ui/tabs";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
@@ -63,6 +64,9 @@ export function WorkspaceResourceSettingsPanel(props: {
   visibleMcpSelection: ReadonlySet<string>;
   skillNames: ReadonlySet<string>;
   mcpServerIds: ReadonlySet<string>;
+  /** 该工作空间是否记录并使用记忆（与 skills/MCP 的 mode 独立）。 */
+  memoryEnabled: boolean;
+  onMemoryEnabledChange: (enabled: boolean) => void;
   onModeChange: (mode: WorkspaceResourceSettingsMode) => void;
   onTabChange: (tab: WorkspaceResourceTab) => void;
   onQueryChange: (query: string) => void;
@@ -83,6 +87,8 @@ export function WorkspaceResourceSettingsPanel(props: {
     visibleMcpSelection,
     skillNames,
     mcpServerIds,
+    memoryEnabled,
+    onMemoryEnabledChange,
     onModeChange,
     onTabChange,
     onQueryChange,
@@ -137,6 +143,26 @@ export function WorkspaceResourceSettingsPanel(props: {
             );
           })}
         </div>
+
+        {/* 记忆是独立开关：它不属于 skills/MCP 的 inherit/custom/off 三档，
+            关掉后既不自动写记忆，也不把记忆索引注入 system prompt。 */}
+        <label
+          htmlFor="workspace-memory-toggle"
+          className="mt-3 flex cursor-pointer items-start justify-between gap-3 rounded-lg bg-settings-tile px-3 py-2.5"
+        >
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">{t("chat.workspaceMemoryTitle")}</span>
+            <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+              {t("chat.workspaceMemoryHint")}
+            </span>
+          </span>
+          <Switch
+            id="workspace-memory-toggle"
+            checked={memoryEnabled}
+            aria-label={t("chat.workspaceMemoryTitle")}
+            onCheckedChange={onMemoryEnabledChange}
+          />
+        </label>
       </div>
 
       <div className="flex min-h-360px flex-1 flex-col px-6 py-4 max-[720px]:px-4">

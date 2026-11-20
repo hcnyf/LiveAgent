@@ -67,6 +67,7 @@ import {
   getSshProjectHostIds,
   isAgentDevMode,
   isAgentExecutionMode,
+  isMemoryEnabledForWorkspace,
   normalizeChatRuntimeControlsForProvider,
   removeWorkspaceResourceReferences,
   resolveEffectivePromptSettings,
@@ -1298,6 +1299,8 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     ]);
     let skillsPrompt = "";
     let memoryPrompt = "";
+    /** 本轮是否启用记忆（注入 + 抽取）。会话覆盖优先，其次工作空间默认。 */
+    let memoryInjectionEnabled = true;
     /** 本轮 `/skill-name` 显式提及块;没有提及时恒为空串,不会挂出任何内容。 */
     let explicitSkillMentionBlock = "";
     let skillsRootDirForTools = skillsRootDir;
@@ -1351,9 +1354,9 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
         // 只有发给主模型的上下文才需要增量块;记忆抽取这类复用同一份消息的旁路
         // 必须显式关掉,否则块里的索引行会被当成用户说的话再抽一遍。
         memoryTurnUpdates:
-          options?.includeMemoryTurnUpdates === false
-            ? null
-            : memoryTurnInjection.getMessageUpdates(conversationId),
+          memoryInjectionEnabled && options?.includeMemoryTurnUpdates !== false
+            ? memoryTurnInjection.getMessageUpdates(conversationId)
+            : null,
         // 显式提及块与 memory 增量同一个口径:同样是合成出来的上下文,不能被
         // 记忆抽取这类旁路当成用户说的话再抽一遍。
         skillMentionUpdates:
@@ -1497,26 +1500,37 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     // 段冻结,变化改挂到当轮 user 消息尾部 —— 复用 pi-ai 已经打在最后一条 user
     // 消息上的那个断点,不额外占用 Anthropic 的 4 个 cache_control 名额。
     let memoryOverview: string | null = null;
-    try {
-      memoryOverview = await buildMemoryOverviewSection(effectiveWorkdir);
-    } catch (error) {
-      console.warn("Failed to build memory overview prompt", error);
-      // null 表示这轮没读到,基线维持原样;空串是「一条记忆都没有」,属于正常内容。
-      memoryOverview = null;
+    // 记忆开关：会话级覆盖（输入框工具条）优先，其次是工作空间默认值。
+    // 关掉时这一轮既不注入索引，也不在回合结束后抽取。
+    const conversationMemoryOverride =
+      conversationRuntimeCacheRef.current.get(conversationId)?.memoryEnabled;
+    const memoryEnabledForTurn =
+      conversationMemoryOverride ?? isMemoryEnabledForWorkspace(settings, effectiveWorkdir);
+    memoryInjectionEnabled = memoryEnabledForTurn;
+    if (memoryEnabledForTurn) {
+      try {
+        memoryOverview = await buildMemoryOverviewSection(effectiveWorkdir);
+      } catch (error) {
+        console.warn("Failed to build memory overview prompt", error);
+        // null 表示这轮没读到,基线维持原样;空串是「一条记忆都没有」,属于正常内容。
+        memoryOverview = null;
+      }
     }
     if (await finishRequestedStopBeforeRuntime()) {
       return true;
     }
     // 放在停止检查之后:这一轮被停掉时请求根本没发出去,提前推进基线会让下一轮
     // 漏报这次变化。
-    memoryPrompt = memoryTurnInjection.planTurn({
-      conversationId,
-      messageId: pendingUserMessage.id,
-      overview: memoryOverview,
-      // project 段随 workdir 换血,增量 diff 无法保真表达;基线记录冻结时的
-      // workdir,切换时由 planTurn 触发重冻结。
-      workdir: effectiveWorkdir,
-    }).systemText;
+    if (memoryEnabledForTurn) {
+      memoryPrompt = memoryTurnInjection.planTurn({
+        conversationId,
+        messageId: pendingUserMessage.id,
+        overview: memoryOverview,
+        // project 段随 workdir 换血,增量 diff 无法保真表达;基线记录冻结时的
+        // workdir,切换时由 planTurn 触发重冻结。
+        workdir: effectiveWorkdir,
+      }).systemText;
+    }
     // 同样放在停止检查之后:这一轮被停掉时消息根本没发出去,提前记账只会给一个
     // 永远对不上的消息 id 留下垃圾块。空块不会创建任何状态。
     skillMentionInjection.record({
@@ -1682,6 +1696,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
             memoryExtractionModel,
             onMemoryExtractionModelFailure: handleMemoryExtractionModelFailure,
             memoryExtractionStatusText,
+            memoryEnabled: memoryEnabledForTurn,
             effectiveWorkdir,
             additionalRoots,
             effectiveSkillsEnabled,
@@ -1788,6 +1803,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
             memoryExtractionModel,
             onMemoryExtractionModelFailure: handleMemoryExtractionModelFailure,
             memoryExtractionStatusText,
+            memoryEnabled: memoryEnabledForTurn,
             sessionId,
             conversationId,
             conversationCwd,

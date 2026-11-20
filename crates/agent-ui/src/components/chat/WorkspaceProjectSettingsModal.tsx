@@ -58,6 +58,7 @@ type ResourceSettingsDraft = {
   mcpServerIds: string[];
   projectPrompt: string;
   projectPromptStrategy: ProjectPromptStrategy;
+  memoryEnabled: boolean;
 };
 
 export function WorkspaceProjectSettingsModal(props: {
@@ -108,6 +109,7 @@ export function WorkspaceProjectSettingsModal(props: {
   const [projectPromptStrategy, setProjectPromptStrategy] = useState<ProjectPromptStrategy>(
     saved?.projectPromptStrategy ?? "append",
   );
+  const [memoryEnabled, setMemoryEnabled] = useState(saved?.memoryEnabled ?? true);
   const [tab, setTab] = useState<WorkspaceResourceTab>("skills");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<StoreCategoryValue>("all");
@@ -264,6 +266,7 @@ export function WorkspaceProjectSettingsModal(props: {
         mcpServerIds: [...mcpServerIds],
         projectPrompt: projectPrompt.trim(),
         projectPromptStrategy,
+        memoryEnabled,
       });
       requestClose();
     } catch (error) {
@@ -420,6 +423,8 @@ export function WorkspaceProjectSettingsModal(props: {
                 visibleMcpSelection={visibleMcpSelection}
                 skillNames={skillNames}
                 mcpServerIds={mcpServerIds}
+                memoryEnabled={memoryEnabled}
+                onMemoryEnabledChange={setMemoryEnabled}
                 onModeChange={selectMode}
                 onTabChange={(nextTab) => {
                   setTab(nextTab);

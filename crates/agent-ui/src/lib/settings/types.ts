@@ -467,6 +467,14 @@ export type WorkspaceResourceSettings = {
   mcpServerIds: string[];
   projectPrompt: string;
   projectPromptStrategy: ProjectPromptStrategy;
+  /**
+   * 该工作空间是否记录并使用记忆（缺省 true，旧存档零迁移）。
+   *
+   * 关掉后：不跑记忆抽取、system prompt 也不带记忆索引；MemoryManager 工具仍然
+   * 暴露（用户显式说"记住这个"时模型还能写）。会话可以在输入框里临时覆盖，
+   * 见 `ConversationRuntimeEntry.memoryEnabled`。
+   */
+  memoryEnabled: boolean;
   stateVersion: number;
   writerId: string;
   updatedAt: number;

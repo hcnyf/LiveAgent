@@ -370,6 +370,11 @@ export type RunAgentConversationTurnParams = {
   memoryExtractionModel?: MemoryExtractionModelConfig;
   onMemoryExtractionModelFailure?: (model: MemoryExtractionModelConfig) => void;
   memoryExtractionStatusText?: MemoryExtractionStatusText;
+  /**
+   * 本轮是否允许记忆抽取（默认允许）。关掉时即使回复成功也不抽取——
+   * 由工作空间默认值 + 会话级临时开关决定，见 `isMemoryEnabledForWorkspace`。
+   */
+  memoryEnabled?: boolean;
   /** 轨迹埋点；缺省时不记录，对话行为完全不变。 */
   trajectory?: TrajectoryRecorder;
   /** 本轮在会话中的 turn 序号（1-based），供轨迹归位。 */
@@ -449,6 +454,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     memoryExtractionModel,
     onMemoryExtractionModelFailure,
     memoryExtractionStatusText,
+    memoryEnabled,
   } = params;
   // 埋点全程可选：未注入 recorder 时所有调用落到无副作用的 NOOP 实现上，
   // 对话路径一行都不变。
@@ -1549,7 +1555,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     });
   }
   const shouldRunMemoryExtraction =
-    assistantStopReason !== "error" && assistantStopReason !== "aborted";
+    memoryEnabled !== false && assistantStopReason !== "error" && assistantStopReason !== "aborted";
   const memoryRoundOffset = Math.max(
     activeAgentRound || pendingTerminalAssistantMetaRef.current?.round || 1,
     1,

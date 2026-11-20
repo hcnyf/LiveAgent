@@ -150,6 +150,7 @@ import {
   getSshProjectHostIds,
   isAgentDevMode,
   isAgentExecutionMode,
+  isMemoryEnabledForWorkspace,
   normalizeChatRuntimeControlsForProvider,
   normalizeSelectedModelForProviders,
   parseSelectedModelJson,
@@ -662,6 +663,28 @@ function ChatPageContent(props: ChatPageProps) {
   const currentConversationHydrationPhase = useConversationHydrationPhase(
     conversationRuntimeRegistry.hydration,
     currentConversationId,
+  );
+  // 记忆开关的会话级覆盖存在 runtime entry 里（不落库）；runtime cache 是 ref，
+  // 切换时用这个版本号驱动 composer 重算显示值。
+  const [memoryToggleRevision, setMemoryToggleRevision] = useState(0);
+  const resolveConversationMemoryEnabled = useCallback(
+    (conversationId: string, workdir: string) => {
+      void memoryToggleRevision;
+      const override = conversationRuntimeCacheRef.current.get(conversationId)?.memoryEnabled;
+      return override ?? isMemoryEnabledForWorkspace(settings, workdir);
+    },
+    [conversationRuntimeCacheRef, memoryToggleRevision, settings],
+  );
+  const toggleConversationMemoryEnabled = useCallback(
+    (conversationId: string, workdir: string) => {
+      const next = !resolveConversationMemoryEnabled(conversationId, workdir);
+      updateConversationRuntimeEntry(conversationId, (prev) => ({
+        ...prev,
+        memoryEnabled: next,
+      }));
+      setMemoryToggleRevision((revision) => revision + 1);
+    },
+    [resolveConversationMemoryEnabled, updateConversationRuntimeEntry],
   );
   const handleLoadEarlierHistory = useCallback(
     () => loadEarlierHistoryActionRef.current(currentConversationIdRef.current),
@@ -2392,6 +2415,12 @@ function ChatPageContent(props: ChatPageProps) {
         modelOptions,
         selectedValue,
         chatRuntimeControls: chatRuntimeControlsForCurrentProvider,
+        memoryEnabled: resolveConversationMemoryEnabled(
+          currentConversationId,
+          displayedConversationWorkdir,
+        ),
+        onToggleMemoryEnabled: () =>
+          toggleConversationMemoryEnabled(currentConversationId, displayedConversationWorkdir),
         commandSafetyMode: settings.system.commandSafetyMode,
         onCommandSafetyModeChange: (mode) =>
           setSettings((prev) =>
@@ -2510,6 +2539,8 @@ function ChatPageContent(props: ChatPageProps) {
       canDropUpload,
       branchPendingMessageId,
       activeWorkspaceProject,
+      toggleConversationMemoryEnabled,
+      resolveConversationMemoryEnabled,
     ],
   );
 
@@ -3588,6 +3619,9 @@ function ChatPageContent(props: ChatPageProps) {
         modelOptions,
         selectedValue: paneSelectedValue,
         chatRuntimeControls: paneRuntimeControls,
+        memoryEnabled: resolveConversationMemoryEnabled(conversationId, workspaceRoot ?? ""),
+        onToggleMemoryEnabled: () =>
+          toggleConversationMemoryEnabled(conversationId, workspaceRoot ?? ""),
         commandSafetyMode: settings.system.commandSafetyMode,
         onCommandSafetyModeChange: (mode) =>
           setSettings((prev) =>

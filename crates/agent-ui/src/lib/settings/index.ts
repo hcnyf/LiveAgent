@@ -2487,7 +2487,9 @@ export function updateWorkspaceResourceSettings(
   prev: AppSettings,
   workdir: string,
   patch: Pick<WorkspaceResourceSettings, "mode" | "skillNames" | "mcpServerIds"> &
-    Partial<Pick<WorkspaceResourceSettings, "projectPrompt" | "projectPromptStrategy">>,
+    Partial<Pick<WorkspaceResourceSettings, "projectPrompt" | "projectPromptStrategy">> & {
+      memoryEnabled?: boolean;
+    },
 ): AppSettings {
   const pathKey = workspaceProjectPathKey(workdir);
   if (!pathKey) return prev;
@@ -2520,6 +2522,7 @@ export function updateWorkspacePromptSettings(
     mode: current?.mode ?? "inherit",
     skillNames: current?.skillNames ?? [],
     mcpServerIds: current?.mcpServerIds ?? [],
+    memoryEnabled: current?.memoryEnabled ?? true,
     ...patch,
     stateVersion: (current?.stateVersion ?? 0) + 1,
     writerId: getRightDockWriterId(),
@@ -2538,7 +2541,20 @@ export function resetWorkspaceResourceSettings(prev: AppSettings, workdir: strin
     mcpServerIds: [],
     projectPrompt: "",
     projectPromptStrategy: "append",
+    memoryEnabled: true,
   });
+}
+
+/**
+ * 该工作空间是否记录并使用记忆（只回答工作空间默认值）。
+ *
+ * 会话级覆盖不在这里：调用方先看 `ConversationRuntimeEntry.memoryEnabled`，
+ * 未设置时才回落到这个默认值。
+ */
+export function isMemoryEnabledForWorkspace(settings: AppSettings, workdir: string): boolean {
+  const pathKey = workspaceProjectPathKey(workdir);
+  if (!pathKey) return true;
+  return settings.system.workspaceResourceSettings[pathKey]?.memoryEnabled !== false;
 }
 
 export function removeWorkspaceResourceReferences(

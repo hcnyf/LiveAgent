@@ -81,6 +81,8 @@ export function normalizeWorkspaceResourceSettingsEntry(input: unknown): Workspa
     mcpServerIds: mode === "custom" ? normalizeStringArray(obj.mcpServerIds) : [],
     projectPrompt: typeof obj.projectPrompt === "string" ? obj.projectPrompt.trim() : "",
     projectPromptStrategy: normalizeProjectPromptStrategy(obj.projectPromptStrategy),
+    // 缺省 true：旧存档没有这个字段，行为必须与"从来没配过"一致。
+    memoryEnabled: obj.memoryEnabled !== false,
     stateVersion: Number.isSafeInteger(stateVersion) && stateVersion > 0 ? stateVersion : 1,
     writerId: typeof obj.writerId === "string" ? obj.writerId.trim().slice(0, 64) : "",
     updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0,

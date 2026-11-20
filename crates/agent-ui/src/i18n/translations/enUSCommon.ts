@@ -461,6 +461,14 @@ export const EN_US_COMMON_TRANSLATIONS = {
     "Research read-only and present a plan; execution starts after approval",
   "chat.runtime.planModeSlashOff": "Turn off plan mode",
   "chat.runtime.webSearch": "Web",
+  "chat.runtime.memory": "Memory",
+  "chat.runtime.memoryOnHint":
+    "Memory is recorded and injected for this conversation; click to turn it off for this conversation only",
+  "chat.runtime.memoryOffHint":
+    "No memory is recorded or injected for this conversation (the workspace default is unchanged); click to turn it back on",
+  "chat.workspaceMemoryTitle": "Memory",
+  "chat.workspaceMemoryHint":
+    "When off, conversations in this workspace don't record memory and the system prompt carries no memory index; the model can still write memory when you ask it to.",
   "chat.runtime.thinking": "Thinking",
   "chat.runtime.tunnelToolAvailable": "Tunnel tool available",
   "chat.runtime.tunnelToolUnavailable": "Tunnel tool unavailable",

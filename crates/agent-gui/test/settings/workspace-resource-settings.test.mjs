@@ -406,3 +406,88 @@ test("workspace settings control the actual Skill prompt and MCP tool registry",
     ["workspace-mcp"],
   ]);
 });
+
+test("memory toggle defaults on, survives normalization, and resolves per workspace", () => {
+  const loader = createTsModuleLoader();
+  const settingsModule = loader.loadModule("src/lib/settings/index.ts");
+  const {
+    getDefaultSettings,
+    isMemoryEnabledForWorkspace,
+    normalizeSettings,
+    updateWorkspaceResourceSettings,
+  } = settingsModule;
+  const defaults = getDefaultSettings();
+
+  // 旧存档没有这个字段：归一化后必须是 true（与"从来没配过"行为一致）。
+  const legacy = normalizeSettings({
+    ...defaults,
+    system: {
+      ...defaults.system,
+      workspaceResourceSettings: {
+        "/repo/legacy": {
+          mode: "inherit",
+          skillNames: [],
+          mcpServerIds: [],
+          projectPrompt: "",
+          projectPromptStrategy: "append",
+          stateVersion: 3,
+          writerId: "w",
+          // 必须是近期时间戳：normalize 会把过老（>90 天）的条目当墓碑丢掉。
+          updatedAt: Date.now(),
+        },
+      },
+    },
+  });
+  assert.equal(legacy.system.workspaceResourceSettings["/repo/legacy"].memoryEnabled, true);
+  assert.equal(isMemoryEnabledForWorkspace(legacy, "/repo/legacy"), true);
+  // 没配置过的工作空间、以及空 workdir 都按"开"处理。
+  assert.equal(isMemoryEnabledForWorkspace(legacy, "/repo/unknown"), true);
+  assert.equal(isMemoryEnabledForWorkspace(legacy, ""), true);
+
+  // 关掉后必须落库成 false，并且不被资源模式（inherit/custom/off）影响。
+  const disabled = updateWorkspaceResourceSettings(legacy, "/repo/legacy", {
+    mode: "off",
+    skillNames: [],
+    mcpServerIds: [],
+    memoryEnabled: false,
+  });
+  assert.equal(disabled.system.workspaceResourceSettings["/repo/legacy"].memoryEnabled, false);
+  assert.equal(isMemoryEnabledForWorkspace(disabled, "/repo/legacy"), false);
+
+  // 只改 skills/MCP 时不能被重置回开。
+  const modeOnly = updateWorkspaceResourceSettings(disabled, "/repo/legacy", {
+    mode: "custom",
+    skillNames: ["s"],
+    mcpServerIds: [],
+  });
+  assert.equal(modeOnly.system.workspaceResourceSettings["/repo/legacy"].memoryEnabled, false);
+});
+
+test("workspace memory toggle gates injection and extraction end to end", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const sendTurn = read("../../src/pages/chat/runtime/useSendChatTurn.ts");
+  const agentTurn = read("../../src/pages/chat/turns/runAgentConversationTurn.ts");
+  const textTurn = read("../../src/pages/chat/turns/runTextConversationTurn.ts");
+  const composer = readFileSync(
+    new URL("../../../agent-ui/src/pages/chat/ChatComposerBar.tsx", import.meta.url),
+    "utf8",
+  );
+
+  // 注入：会话覆盖优先于工作空间默认值；关掉时不构建 overview、不下发 memoryPrompt，
+  // 历史轮次挂上的增量块也不再带进请求。
+  assert.match(
+    sendTurn,
+    /memoryEnabledForTurn =\s*conversationMemoryOverride \?\? isMemoryEnabledForWorkspace\(settings, effectiveWorkdir\)/,
+  );
+  assert.match(sendTurn, /if \(memoryEnabledForTurn\) \{\s*memoryPrompt = memoryTurnInjection\.planTurn/);
+  assert.match(sendTurn, /memoryInjectionEnabled && options\?\.includeMemoryTurnUpdates !== false/);
+
+  // 抽取：两个 turn runner 都必须把开关并进 shouldRunMemoryExtraction，
+  // 否则关掉后仍会写入 unreviewed 记忆，用户还得去删。
+  assert.match(agentTurn, /memoryEnabled !== false &&/);
+  assert.match(textTurn, /memoryEnabled !== false &&/);
+
+  // UI：输入框有会话级开关，设置页工作空间资源里有默认开关。
+  assert.match(composer, /data-memory-toggle/);
+  assert.match(sharedResourcePanel, /workspace-memory-toggle/);
+});

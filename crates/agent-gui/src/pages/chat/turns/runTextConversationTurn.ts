@@ -141,6 +141,11 @@ export type RunTextConversationTurnParams = {
   memoryExtractionModel?: MemoryExtractionModelConfig;
   onMemoryExtractionModelFailure?: (model: MemoryExtractionModelConfig) => void;
   memoryExtractionStatusText?: MemoryExtractionStatusText;
+  /**
+   * 本轮是否允许记忆抽取（默认允许）。关掉时即使回复成功也不抽取——
+   * 由工作空间默认值 + 会话级临时开关决定，见 `isMemoryEnabledForWorkspace`。
+   */
+  memoryEnabled?: boolean;
   /** Trajectory instrumentation; optional for isolated tests and non-chat callers. */
   trajectory?: TrajectoryRecorder;
   trajectoryTurn?: number;
@@ -192,6 +197,7 @@ export async function runTextConversationTurn(params: RunTextConversationTurnPar
     memoryExtractionModel,
     onMemoryExtractionModelFailure,
     memoryExtractionStatusText,
+    memoryEnabled,
   } = params;
 
   const trajectory = params.trajectory ?? NOOP_TRAJECTORY_RECORDER;
@@ -583,7 +589,9 @@ export async function runTextConversationTurn(params: RunTextConversationTurnPar
   }
   const finalState = appendMessagesToConversation(getNextConversationState(), [finalAssistant]);
   const shouldRunMemoryExtraction =
-    finalAssistant.stopReason !== "error" && finalAssistant.stopReason !== "aborted";
+    memoryEnabled !== false &&
+    finalAssistant.stopReason !== "error" &&
+    finalAssistant.stopReason !== "aborted";
   commitAssistantRoundMeta(finalAssistant, textRound);
   applyConversationState(finalState);
   freezeGatewayFinalProjection(finalState, true);

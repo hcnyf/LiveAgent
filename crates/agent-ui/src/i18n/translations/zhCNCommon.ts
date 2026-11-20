@@ -425,6 +425,12 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.runtime.planModeHint": "只读调研并产出计划,批准后自动开始执行",
   "chat.runtime.planModeSlashOff": "关闭计划模式",
   "chat.runtime.webSearch": "联网",
+  "chat.runtime.memory": "记忆",
+  "chat.runtime.memoryOnHint": "本会话会记录并使用记忆；点击仅对当前会话关闭",
+  "chat.runtime.memoryOffHint": "本会话不记录也不注入记忆（不影响工作空间默认值）；点击恢复",
+  "chat.workspaceMemoryTitle": "记忆",
+  "chat.workspaceMemoryHint":
+    "关掉后该工作空间的会话不记录记忆，system prompt 也不带记忆索引；仍可让模型手动记忆。",
   "chat.runtime.thinking": "思考",
   "chat.runtime.tunnelToolAvailable": "内网穿透工具已可用",
   "chat.runtime.tunnelToolUnavailable": "内网穿透工具不可用",
