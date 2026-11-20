@@ -92,6 +92,12 @@ export function createConversationRuntimeEntry(params: {
   hookWarning?: string | null;
   workdir?: string;
   selectedModel?: SelectedModel;
+  /**
+   * 会话级记忆覆盖。必须在**每次重建 entry** 时原样带回（见
+   * `buildRuntimeEntryFromVisibleState` 与 write-back effect）：这个工厂是白名单，
+   * 漏一个字段就等于把用户的会话开关静默重置成工作空间默认值。
+   */
+  memoryEnabled?: boolean;
 }): ConversationRuntimeEntry {
   const {
     state,
@@ -103,6 +109,7 @@ export function createConversationRuntimeEntry(params: {
     hookWarning = null,
     workdir,
     selectedModel,
+    memoryEnabled,
   } = params;
   return {
     state,
@@ -114,6 +121,7 @@ export function createConversationRuntimeEntry(params: {
     createdAt,
     workdir: workdir?.trim() || undefined,
     selectedModel,
+    memoryEnabled,
   };
 }
 

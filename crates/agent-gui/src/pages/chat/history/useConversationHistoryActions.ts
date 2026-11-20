@@ -307,6 +307,8 @@ export function useConversationHistoryActions(params: UseConversationHistoryActi
             createdAt: record.conversation.createdAt,
             workdir: record.conversation.cwd,
             selectedModel: resolveConversationSelectedModel(record.conversation.selectedModelJson),
+            // 会话级记忆开关不在历史里，重建时必须从缓存条目带过来。
+            memoryEnabled: conversationRuntimeCacheRef.current.get(id)?.memoryEnabled,
           });
       if (fromSearch) {
         request?.beforeCommit?.(record.conversation);
@@ -373,6 +375,8 @@ export function useConversationHistoryActions(params: UseConversationHistoryActi
           createdAt: record.conversation.createdAt,
           workdir: record.conversation.cwd,
           selectedModel: resolveConversationSelectedModel(record.conversation.selectedModelJson),
+          // 同上：切回会话触发重新水合时，别把会话级记忆开关冲掉。
+          memoryEnabled: conversationRuntimeCacheRef.current.get(id)?.memoryEnabled,
         });
         setConversationRuntimeCacheEntry(conversationRuntimeCacheRef.current, id, entry);
         conversationPersistenceCursorRef.current.set(id, {

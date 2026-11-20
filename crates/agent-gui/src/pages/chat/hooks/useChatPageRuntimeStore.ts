@@ -104,6 +104,9 @@ export function useChatPageRuntimeStore(params: UseChatPageRuntimeStoreParams) {
       createdAt: cached?.createdAt ?? Date.now(),
       workdir: cached?.workdir,
       selectedModel: cached?.selectedModel,
+      // 会话级记忆开关不在可见镜像里，只能从缓存条目带过来；漏了就等于把用户
+      // 刚关掉的开关重置回工作空间默认值。
+      memoryEnabled: cached?.memoryEnabled,
     });
   }, [compactionStatus, conversationState, errorMessage, hookWarning, isSending]);
 
@@ -321,6 +324,7 @@ export function useChatPageRuntimeStore(params: UseChatPageRuntimeStoreParams) {
         createdAt: cached?.createdAt ?? Date.now(),
         workdir: cached?.workdir,
         selectedModel: cached?.selectedModel,
+        memoryEnabled: cached?.memoryEnabled,
       }),
     );
   }, [
