@@ -3,7 +3,7 @@ name = "liveagent"
 # Release builds override this development version from the Git tag workflow.
 # 注意：MSI(WiX) 要求版本的 pre-release 段只能是数字且 ≤ 65535，`1.3.0-dev.0`
 # 这类含字母的 pre-release 会让 msi 打包直接失败（nsis 不受影响，所以容易漏）。
-version = "1.3.74"
+version = "1.3.75"
 description = "LiveAgent desktop application"
 authors = ["you"]
 edition = "2021"
@@ -97,6 +97,11 @@ block2 = "0.6"
 plist = "1.10"
 
 [target.'cfg(windows)'.dependencies]
+# 系统通知的点击回窗（commands/app/notifications/windows_toast.rs）：插件的
+# `show()` 只临时创建 WinRT 的 `ToastNotification`，点通知时处理器已随对象释放，
+# 所以这里自己建 toast 并持有对象。版本与 tauri-winrt-notification 对齐（0.61），
+# 特性也是它有启用的那几项，不会多编译一遍 windows crate。
+windows = { version = "0.61", features = ["Data_Xml_Dom", "UI_Notifications"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",

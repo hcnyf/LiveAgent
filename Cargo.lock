@@ -3408,7 +3408,7 @@ checksum = "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0"
 
 [[package]]
 name = "liveagent"
-version = "1.3.74"
+version = "1.3.75"
 dependencies = [
  "arboard",
  "async-trait",
@@ -3476,6 +3476,7 @@ dependencies = [
  "uuid",
  "wait-timeout",
  "walkdir",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
  "zip 8.6.0",
  "zstd",
