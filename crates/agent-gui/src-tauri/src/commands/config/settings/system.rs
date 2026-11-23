@@ -256,8 +256,16 @@ fn normalize_workspace_resource_settings(raw: Option<&Value>) -> Value {
             Some("replace") => "replace",
             _ => "append",
         };
+        // 工作空间记忆开关：缺省 true（旧存档零迁移）。它是一条独立配置——
+        // 只关记忆、不动 mode/prompt 的条目也必须在白名单里保住，否则重启后
+        // 会被归一化回 true（用户看到"关掉的记忆自己开了"）。
+        let memory_enabled = entry
+            .get("memoryEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         if mode == "inherit"
             && project_prompt.is_empty()
+            && memory_enabled
             && updated_at > 0
             && now.saturating_sub(updated_at) > WORKSPACE_RESOURCE_TOMBSTONE_TTL_MS
         {
@@ -279,6 +287,7 @@ fn normalize_workspace_resource_settings(raw: Option<&Value>) -> Value {
                 },
                 "projectPrompt": project_prompt,
                 "projectPromptStrategy": project_prompt_strategy,
+                "memoryEnabled": memory_enabled,
                 "stateVersion": state_version,
                 "writerId": writer_id,
                 "updatedAt": updated_at,
@@ -292,6 +301,8 @@ fn normalize_workspace_resource_settings(raw: Option<&Value>) -> Value {
                 || entry["projectPrompt"]
                     .as_str()
                     .is_some_and(|prompt| !prompt.is_empty())
+                // 只关掉记忆也是一条有效配置：条目超过 256 条时不能被挤掉。
+                || entry["memoryEnabled"].as_bool() == Some(false)
         };
         let active_a = entry_active(entry_a);
         let active_b = entry_active(entry_b);

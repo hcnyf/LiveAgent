@@ -1412,6 +1412,8 @@ mod tests {
                     "mcpServerIds": ["github"],
                     "projectPrompt": "Review this project.",
                     "projectPromptStrategy": "replace",
+                    // 缺省 true：旧存档/未设置该字段时归一化结果必须带头这个键。
+                    "memoryEnabled": true,
                     "stateVersion": 3,
                     "writerId": "client-a",
                     "updatedAt": 100
@@ -1422,6 +1424,7 @@ mod tests {
                     "mcpServerIds": [],
                     "projectPrompt": "",
                     "projectPromptStrategy": "append",
+                    "memoryEnabled": true,
                     "stateVersion": 4,
                     "writerId": "client-b",
                     "updatedAt": now
@@ -1506,6 +1509,37 @@ mod tests {
             normalized["/tmp/project-prompt"]["projectPromptStrategy"],
             "replace"
         );
+    }
+
+    #[test]
+    fn workspace_resource_memory_toggle_survives_normalization() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_millis() as u64;
+        let old = now - WORKSPACE_RESOURCE_TOMBSTONE_TTL_MS - 1;
+        let normalized = normalize_workspace_resource_settings(Some(&json!({
+            // 只把记忆关掉、其余全是默认值：这依然是一条有效配置，
+            // 既不能被当成墓碑过期掉，也不能在白名单重建时丢字段。
+            "/tmp/memory-off": {
+                "mode": "inherit",
+                "memoryEnabled": false,
+                "stateVersion": 1,
+                "updatedAt": old
+            },
+            "/tmp/default-on": {
+                "mode": "inherit",
+                "stateVersion": 1,
+                "updatedAt": now
+            }
+        })));
+        let normalized = normalized.as_object().expect("normalized workspace resources");
+        assert_eq!(
+            normalized["/tmp/memory-off"]["memoryEnabled"], false,
+            "只关记忆的条目必须保留，否则重启后记忆自己又开了"
+        );
+        assert!(normalized.contains_key("/tmp/memory-off"));
+        assert_eq!(normalized["/tmp/default-on"]["memoryEnabled"], true);
     }
 
     #[test]
