@@ -2411,6 +2411,180 @@ mod tests {
     }
 
     #[test]
+    fn tool_writes_land_in_pending_review_until_user_accepts() {
+        let store = test_store();
+        // 缺省 actor 就是助手经 MemoryManager 写入：不该自己算已审核。
+        store
+            .write(MemoryWriteArgs {
+                slug: "assistant-hypothesis".to_string(),
+                scope: "global".to_string(),
+                workdir: None,
+                memory_type: "reference".to_string(),
+                description: "助手写入的参考".to_string(),
+                body: "助手写下的结论要用户点头才算数。".to_string(),
+                actor: None,
+                conversation_id: None,
+                model: None,
+                evidence: None,
+            })
+            .expect("write with default actor");
+
+        let pending = store
+            .read(MemoryReadArgs {
+                slug: "assistant-hypothesis".to_string(),
+                scope: Some("global".to_string()),
+                workdir: None,
+                workdir_hash: None,
+                offset: None,
+                length: None,
+            })
+            .expect("read pending entry");
+        assert!(pending.meta.unreviewed);
+        assert_eq!(
+            pending.meta.source.get("trigger").and_then(Value::as_str),
+            Some("tool")
+        );
+
+        store
+            .accept(MemoryAcceptArgs {
+                slug: "assistant-hypothesis".to_string(),
+                scope: "global".to_string(),
+                workdir: None,
+                workdir_hash: None,
+            })
+            .expect("accept entry");
+
+        let reviewed = store
+            .read(MemoryReadArgs {
+                slug: "assistant-hypothesis".to_string(),
+                scope: Some("global".to_string()),
+                workdir: None,
+                workdir_hash: None,
+                offset: None,
+                length: None,
+            })
+            .expect("read reviewed entry");
+        assert!(!reviewed.meta.unreviewed);
+    }
+
+    #[test]
+    fn tool_update_returns_reviewed_entry_to_pending_review() {
+        let store = test_store();
+        store
+            .write(MemoryWriteArgs {
+                slug: "user-edited-note".to_string(),
+                scope: "global".to_string(),
+                workdir: None,
+                memory_type: "reference".to_string(),
+                description: "用户自己写的条目".to_string(),
+                body: "用户亲手写的内容。".to_string(),
+                actor: Some("user".to_string()),
+                conversation_id: None,
+                model: None,
+                evidence: None,
+            })
+            .expect("write as user");
+
+        store
+            .update(MemoryUpdateArgs {
+                slug: "user-edited-note".to_string(),
+                scope: Some("global".to_string()),
+                workdir: None,
+                workdir_hash: None,
+                memory_type: None,
+                description: None,
+                body: Some("助手改写后的内容。".to_string()),
+                mode: Some("replace".to_string()),
+                actor: None,
+                conversation_id: None,
+                model: None,
+                evidence: None,
+            })
+            .expect("tool update");
+
+        let entry = store
+            .read(MemoryReadArgs {
+                slug: "user-edited-note".to_string(),
+                scope: Some("global".to_string()),
+                workdir: None,
+                workdir_hash: None,
+                offset: None,
+                length: None,
+            })
+            .expect("read updated entry");
+        assert!(entry.meta.unreviewed);
+        assert!(entry.body.contains("助手改写后的内容。"));
+    }
+
+    #[test]
+    fn evidence_only_update_keeps_existing_review_state() {
+        let store = test_store();
+        store
+            .write(MemoryWriteArgs {
+                slug: "user-edited-evidence".to_string(),
+                scope: "global".to_string(),
+                workdir: None,
+                memory_type: "user".to_string(),
+                description: "用户确认过的条目".to_string(),
+                body: [
+                    "---",
+                    r#"confidence: medium"#,
+                    r#"source_quote: "我确实是计算机专业""#,
+                    r#"reasoning: "用户明确陈述""#,
+                    "---",
+                    "",
+                    "用户是计算机专业学生。",
+                ]
+                .join("\n"),
+                actor: Some("user".to_string()),
+                conversation_id: None,
+                model: None,
+                evidence: None,
+            })
+            .expect("write reviewed entry");
+
+        // 只补证据、正文没动：不应把已审核条目打回待审核。
+        store
+            .update(MemoryUpdateArgs {
+                slug: "user-edited-evidence".to_string(),
+                scope: Some("global".to_string()),
+                workdir: None,
+                workdir_hash: None,
+                memory_type: None,
+                description: None,
+                body: Some(
+                    [
+                        "---",
+                        r#"confidence: high"#,
+                        r#"source_quote: "我确实是计算机专业""#,
+                        r#"reasoning: "用户在后续轮次再次确认""#,
+                        "---",
+                    ]
+                    .join("\n"),
+                ),
+                mode: Some("merge".to_string()),
+                actor: Some("extractor".to_string()),
+                conversation_id: None,
+                model: None,
+                evidence: None,
+            })
+            .expect("evidence-only update");
+
+        let entry = store
+            .read(MemoryReadArgs {
+                slug: "user-edited-evidence".to_string(),
+                scope: Some("global".to_string()),
+                workdir: None,
+                workdir_hash: None,
+                offset: None,
+                length: None,
+            })
+            .expect("read evidence-updated entry");
+        assert!(!entry.meta.unreviewed);
+        assert_eq!(entry.meta.confidence, "high");
+    }
+
+    #[test]
     fn apply_batch_accept_flips_unreviewed() {
         let store = test_store();
         store

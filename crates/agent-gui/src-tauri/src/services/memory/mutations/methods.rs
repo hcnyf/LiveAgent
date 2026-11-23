@@ -1,8 +1,18 @@
+/// 只有用户本人写入的条目直接算已审核；助手经 `MemoryManager` 写入
+/// （`actor = "tool"`，也是缺省值）与后台抽取（`actor = "extractor"`）一律进待审核，
+/// 必须由用户在记忆面板点「通过」才变成已审核。
+///
+/// 用户选的是"助手写的东西也要我点头"：抽取器本来就是这个行为，这里把工具写入
+/// 也对齐过去，避免助手自作主张的结论直接生效。
+fn is_reviewed_actor(actor: &str) -> bool {
+    actor == "user"
+}
+
 impl MemoryStore {
     pub fn write(&self, args: MemoryWriteArgs) -> Result<MemoryMutationResponse, String> {
         let actor = args.actor.unwrap_or_else(|| "tool".to_string());
         let options = WriteOptions {
-            unreviewed: actor == "extractor",
+            unreviewed: !is_reviewed_actor(&actor),
             actor,
             conversation_id: args.conversation_id,
             trigger: None,
@@ -69,7 +79,7 @@ impl MemoryStore {
                 args.slug,
                 body,
                 WriteOptions {
-                    unreviewed: actor == "extractor",
+                    unreviewed: !is_reviewed_actor(&actor),
                     actor,
                     conversation_id: args.conversation_id,
                     trigger,
@@ -150,16 +160,14 @@ impl MemoryStore {
         };
         let actor = args.actor.unwrap_or_else(|| "tool".to_string());
         let options = WriteOptions {
-            unreviewed: if actor == "extractor" {
-                if evidence_only_update {
-                    resolved.meta.unreviewed
-                } else {
-                    true
-                }
-            } else if actor == "user" {
+            unreviewed: if is_reviewed_actor(&actor) {
                 false
-            } else {
+            } else if evidence_only_update {
+                // 只补证据/置信度、正文没动：这类写入不引入新事实，沿用原审核态，
+                // 否则抽取器每轮补一次证据就会把已审核条目反复打回待审核。
                 resolved.meta.unreviewed
+            } else {
+                true
             },
             actor,
             conversation_id: args.conversation_id,
