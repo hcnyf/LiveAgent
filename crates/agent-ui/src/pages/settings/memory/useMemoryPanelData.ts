@@ -212,6 +212,75 @@ export function useMemoryPanelData(input: { workdir?: string; t: (key: string) =
     }
   }
 
+  /**
+   * 批量通过：只处理"待审核且非日记"的条目（日记不可审核）。
+   *
+   * 顺序执行而不是 Promise.all：记忆写入在 Rust 侧走同一把 mutation_lock，
+   * 并发只会互相排队；顺序还能让失败计数准确。
+   */
+  async function acceptEntries(targets: MemoryMeta[]): Promise<{ ok: number; failed: number }> {
+    const pending = targets.filter((entry) => entry.unreviewed && entry.memoryType !== "daily");
+    if (pending.length === 0) return { ok: 0, failed: 0 };
+    setSaving(true);
+    setError(null);
+    let ok = 0;
+    let failed = 0;
+    try {
+      for (const entry of pending) {
+        try {
+          await memoryAccept({
+            slug: entry.slug,
+            scope: entry.scope,
+            workdir: selectedEntryWorkdir(entry, workdir),
+            workdirHash: entry.scope === "project" ? entry.workdirHash : undefined,
+          });
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      await reload();
+      return { ok, failed };
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** 批量删除：同上，顺序执行；被删掉的当前详情页会被关掉。 */
+  async function deleteEntries(targets: MemoryMeta[]): Promise<{ ok: number; failed: number }> {
+    if (targets.length === 0) return { ok: 0, failed: 0 };
+    setSaving(true);
+    setError(null);
+    let ok = 0;
+    let failed = 0;
+    const removedKeys = new Set(targets.map((entry) => entryKey(entry)));
+    const selectedKey = selectedEntry ? entryKey(selectedEntry) : null;
+    try {
+      for (const entry of targets) {
+        try {
+          await memoryDelete({
+            slug: entry.slug,
+            scope: entry.scope,
+            workdir: selectedEntryWorkdir(entry, workdir),
+            workdirHash: entry.scope === "project" ? entry.workdirHash : undefined,
+            actor: "user",
+          });
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      if (selectedKey && removedKeys.has(selectedKey)) {
+        setSelected(null);
+        setSelectedEntry(null);
+      }
+      await reload(selectedKey && removedKeys.has(selectedKey) ? null : undefined);
+      return { ok, failed };
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function wipeAll() {
     if (saving) return;
     setSaving(true);
@@ -291,6 +360,8 @@ export function useMemoryPanelData(input: { workdir?: string; t: (key: string) =
     saveSelected,
     acceptSelected,
     deleteSelected,
+    acceptEntries,
+    deleteEntries,
     wipeAll,
     watchOrganizerRun: setOrganizerWatchRunId,
   };

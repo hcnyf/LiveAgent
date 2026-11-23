@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Clock3,
   Folder,
+  ListChecks,
   Plus,
   RefreshCw,
   Search,
@@ -20,6 +21,7 @@ import {
 import { SettingsNotice } from "@liveagent/ui/components/settings/SettingsNotice";
 import { Badge } from "@liveagent/ui/components/ui/badge";
 import { Button, RefreshButton } from "@liveagent/ui/components/ui/button";
+import { Checkbox } from "@liveagent/ui/components/ui/checkbox";
 import {
   Dialog,
   DialogBody,
@@ -106,6 +108,8 @@ export function MemoryPanel(props: {
     saveSelected,
     acceptSelected,
     deleteSelected,
+    acceptEntries,
+    deleteEntries,
     wipeAll,
     watchOrganizerRun,
   } = useMemoryPanelData({ workdir, t });
@@ -240,43 +244,120 @@ export function MemoryPanel(props: {
 
   const activeEntryKey = selectedEntry ? entryKey(selectedEntry) : null;
 
+  // ── 多选（批量通过 / 批量删除）────────────────────────────────────────────
+  // 选择只按 entryKey 存，列表刷新后自动剔除已经不存在的条目（见下面的 prune 效果）。
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const visibleEntries = useMemo(() => {
+    if (tab === "global") return globalEntries;
+    if (tab === "journal") return dailyEntries;
+    return projectGroups.flatMap((group) => group.entries);
+  }, [tab, globalEntries, dailyEntries, projectGroups]);
+  const allVisibleSelected =
+    visibleEntries.length > 0 && visibleEntries.every((entry) => selectedKeys.has(entryKey(entry)));
+
+  useEffect(() => {
+    setSelectedKeys((prev) => {
+      if (prev.size === 0) return prev;
+      const alive = new Set(entries.map((entry) => entryKey(entry)));
+      const next = new Set([...prev].filter((key) => alive.has(key)));
+      // 长度相同说明没有条目消失：返回原集合，避免每次 reload 都触发一次重渲染。
+      return next.size === prev.size ? prev : next;
+    });
+  }, [entries]);
+
+  const selectedEntries = useMemo(
+    () => entries.filter((entry) => selectedKeys.has(entryKey(entry))),
+    [entries, selectedKeys],
+  );
+  const pendingSelectedCount = selectedEntries.filter(isPendingReview).length;
+
+  function toggleEntrySelection(entry: MemoryMeta) {
+    const key = entryKey(entry);
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleSelectAllVisible() {
+    setSelectedKeys(() =>
+      allVisibleSelected ? new Set() : new Set(visibleEntries.map((entry) => entryKey(entry))),
+    );
+  }
+
+  async function handleBatchAccept() {
+    if (saving || pendingSelectedCount === 0) return;
+    const result = await acceptEntries(selectedEntries);
+    if (result.ok > 0) {
+      toast.success(t("settings.memoryBatchAccepted").replace("{count}", String(result.ok)));
+    }
+    if (result.failed > 0) {
+      toast.error(t("settings.memoryBatchFailed").replace("{count}", String(result.failed)));
+    }
+    setSelectedKeys(new Set());
+  }
+
+  async function handleBatchDelete() {
+    if (saving || selectedEntries.length === 0) return;
+    const result = await deleteEntries(selectedEntries);
+    if (result.ok > 0) {
+      toast.success(t("settings.memoryBatchDeleted").replace("{count}", String(result.ok)));
+    }
+    if (result.failed > 0) {
+      toast.error(t("settings.memoryBatchFailed").replace("{count}", String(result.failed)));
+    }
+    setSelectedKeys(new Set());
+  }
+
   function renderEntryButton(entry: MemoryMeta) {
     const active = activeEntryKey === entryKey(entry);
+    const checked = selectedKeys.has(entryKey(entry));
     return (
-      <Button
-        key={entryKey(entry)}
-        variant="ghost"
-        aria-pressed={active}
-        onClick={() => openEntry(entry)}
-        className={cn(
-          "h-auto w-full flex-col items-stretch justify-start whitespace-normal rounded-lg",
-          "px-3 py-2.5 text-left font-normal",
+      <div key={entryKey(entry)} className="flex items-start gap-1.5">
+        {/* 行本身是 Button，勾选框只能做它的兄弟节点：塞进去就是按钮套按钮。 */}
+        <Checkbox
+          className="mt-3"
+          checked={checked}
+          onCheckedChange={() => toggleEntrySelection(entry)}
+          aria-label={t("settings.memoryRowSelect")}
+          title={t("settings.memoryRowSelect")}
+        />
+        <Button
+          variant="ghost"
+          aria-pressed={active}
+          onClick={() => openEntry(entry)}
+          className={cn(
+            "h-auto min-w-0 flex-1 flex-col items-stretch justify-start whitespace-normal rounded-lg",
+            "px-3 py-2.5 text-left font-normal",
 
-          active
-            ? "bg-settings-active text-foreground"
-            : entry.unreviewed
-              ? "bg-settings-tile-hover hover:bg-settings-active"
-              : "bg-transparent hover:bg-settings-tile-hover",
-        )}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 truncate text-xs font-semibold">{entryTitle(entry)}</div>
-          {isPendingReview(entry) ? (
-            <Badge
-              size="compact"
-              className={cn("ml-auto", PENDING_REVIEW_FILL, PENDING_REVIEW_TEXT)}
-            >
-              {t("settings.memoryUnreviewed")}
-            </Badge>
-          ) : null}
-          <div className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-tiny text-muted-foreground">
-            {memoryTypeLabel(entry.memoryType, t)}
+            active
+              ? "bg-settings-active text-foreground"
+              : entry.unreviewed
+                ? "bg-settings-tile-hover hover:bg-settings-active"
+                : "bg-transparent hover:bg-settings-tile-hover",
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 truncate text-xs font-semibold">{entryTitle(entry)}</div>
+            {isPendingReview(entry) ? (
+              <Badge
+                size="compact"
+                className={cn("ml-auto", PENDING_REVIEW_FILL, PENDING_REVIEW_TEXT)}
+              >
+                {t("settings.memoryUnreviewed")}
+              </Badge>
+            ) : null}
+            <div className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-tiny text-muted-foreground">
+              {memoryTypeLabel(entry.memoryType, t)}
+            </div>
           </div>
-        </div>
-        <div className="mt-1 truncate font-mono text-xs text-muted-foreground/70">
-          id: {entry.slug}
-        </div>
-      </Button>
+          <div className="mt-1 truncate font-mono text-xs text-muted-foreground/70">
+            id: {entry.slug}
+          </div>
+        </Button>
+      </div>
     );
   }
 
@@ -512,7 +593,80 @@ export function MemoryPanel(props: {
                   <Clock3 className="size-3.5" />
                   {unreviewedCount}
                 </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-pressed={allVisibleSelected}
+                  title={t("settings.memorySelectAll")}
+                  aria-label={t("settings.memorySelectAll")}
+                  disabled={visibleEntries.length === 0 || saving}
+                  onClick={toggleSelectAllVisible}
+                  className={cn(
+                    "shrink-0",
+                    allVisibleSelected
+                      ? "bg-settings-active text-foreground"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  <ListChecks className="size-3.5" />
+                </Button>
               </div>
+
+              {selectedKeys.size > 0 ? (
+                // 批量操作条：只在有选择时出现，避免常驻占位。
+                <div
+                  className={cn(
+                    "flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5",
+                    "bg-settings-active text-xs text-foreground",
+                  )}
+                >
+                  <span className="mr-auto tabular-nums">
+                    {t("settings.memoryBatchSelected").replace(
+                      "{count}",
+                      String(selectedKeys.size),
+                    )}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={saving || pendingSelectedCount === 0}
+                    onClick={() => void handleBatchAccept()}
+                  >
+                    <Check className="size-3.5" />
+                    {t("settings.memoryBatchAccept")}
+                  </Button>
+                  <ConfirmDeletePopover
+                    name={t("settings.memoryBatchSelected").replace(
+                      "{count}",
+                      String(selectedKeys.size),
+                    )}
+                    onConfirm={() => {
+                      if (!saving) void handleBatchDelete();
+                    }}
+                  >
+                    {(open) => (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={saving}
+                        onClick={open}
+                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                        {t("settings.memoryBatchDelete")}
+                      </Button>
+                    )}
+                  </ConfirmDeletePopover>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={() => setSelectedKeys(new Set())}
+                  >
+                    {t("settings.memoryBatchClear")}
+                  </Button>
+                </div>
+              ) : null}
             </div>
 
             <div
