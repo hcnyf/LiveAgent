@@ -66,11 +66,7 @@ export function SubagentTranscriptPanel(props: { tab: SubagentDetailTabView }) {
           ) : null}
           {elapsed ? <span className="tabular-nums">{elapsed}</span> : null}
         </div>
-        {prompt ? (
-          <div className="line-clamp-2 rounded-md bg-foreground/[0.03] px-2 py-1 text-tiny leading-1p5 text-foreground/70">
-            {prompt}
-          </div>
-        ) : null}
+        {prompt ? <TaskPromptBlock text={prompt} /> : null}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
@@ -102,6 +98,53 @@ export function SubagentTranscriptPanel(props: { tab: SubagentDetailTabView }) {
           {t("chat.tool.subagentToolCalls").replace("{count}", String(toolCalls))}
         </span>
       </footer>
+    </div>
+  );
+}
+
+/**
+ * 派发给子代理的任务原文。
+ *
+ * 默认两行预览：任务常常是一整段甚至多段 prompt（还带 Markdown），全展开会把转录区
+ * 挤得只剩一屏；但截断必须可逆，所以提供显式的「展开全文 / 收起」。
+ */
+function TaskPromptBlock(props: { text: string }) {
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  // 短任务不给展开入口，避免出现点了没变化的按钮。
+  const collapsible = props.text.length > 120 || props.text.includes("\n");
+  return (
+    <div className="rounded-md bg-foreground/[0.03] px-2 py-1">
+      <div className="flex items-center gap-1.5">
+        <span className="text-tiny font-medium text-foreground/65">
+          {t("chat.tool.subagentTask")}
+        </span>
+        {collapsible ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((current) => !current)}
+            className={cn(
+              "ml-auto flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5",
+              "text-tiny text-muted-foreground/60 transition-colors",
+              "hover:bg-foreground/[0.06] hover:text-foreground/80",
+            )}
+          >
+            <ChevronRight
+              className={cn("size-2.5 transition-transform duration-200", open && "rotate-90")}
+            />
+            {open ? t("chat.tool.subagentTaskCollapse") : t("chat.tool.subagentTaskExpand")}
+          </button>
+        ) : null}
+      </div>
+      <div
+        className={cn(
+          "mt-0.5 whitespace-pre-wrap break-words text-tiny leading-1p5 text-foreground/70",
+          open ? "max-h-64 overflow-y-auto" : "line-clamp-2",
+        )}
+      >
+        {props.text}
+      </div>
     </div>
   );
 }

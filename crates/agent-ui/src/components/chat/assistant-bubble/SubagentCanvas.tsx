@@ -330,11 +330,13 @@ function SubagentNode(props: {
     );
   }
 
+  // 节点只展示两行任务：悬停给出完整任务，免得为了看全文案去开详情。
   return (
     <button
       type="button"
       className={className}
       style={rectStyle(rect)}
+      title={node.task}
       onClick={() =>
         onOpen({
           agentId: node.agentId,
