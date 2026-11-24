@@ -1,4 +1,3 @@
-import { useSubagentDetailOpener } from "@liveagent/adapters/assistantBubble";
 import { CompactingText } from "@liveagent/ui/components/chat/AssistantStatus";
 import { AssistantWorkTrace } from "@liveagent/ui/components/chat/AssistantWorkTrace";
 import { HostedSearchGroupView } from "@liveagent/ui/components/chat/HostedSearchGroupView";
@@ -9,13 +8,9 @@ import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ToolTraceItem, UiRound } from "@liveagent/ui/lib/chat/assistantBubbleAdapter";
 import { normalizeLiveToolStatus } from "@liveagent/ui/lib/chat/assistantStatus";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
-import {
-  collectSubagentCanvasGroups,
-  type SubagentCanvasLookupEntry,
-  subagentCanvasStructureKey,
-} from "@liveagent/ui/lib/chat/subagentCanvas";
+import type { SubagentCanvasLookupEntry } from "@liveagent/ui/lib/chat/subagentCanvas";
 import { cn } from "@liveagent/ui/lib/shared/utils";
-import { Fragment, memo, type ReactNode, useMemo, useRef } from "react";
+import { Fragment, memo, type ReactNode, useMemo } from "react";
 import { PreviewArtifactsRow } from "../PreviewArtifactsRow";
 import { WorkProcessOlderEntries } from "../WorkProcessOlderEntries";
 import { WorkProcessRow } from "../WorkProcessRow";
@@ -41,6 +36,7 @@ import {
   SubagentCanvas,
   SubagentCanvasLookupProvider,
   useSubagentCanvasLookup,
+  useSubagentCanvasLookupFromRounds,
 } from "./SubagentCanvas";
 import { ThinkingDisclosure } from "./ThinkingDisclosure";
 import { MemoToolCallItem } from "./ToolCallItem";
@@ -343,19 +339,8 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
     [collapsedTailEntry, layout.work],
   );
   // 子代理画布只在宿主能给「打开详情」动作时才接管渲染；WebUI 保持旧的会话内父子树。
-  const openSubagentDetail = useSubagentDetailOpener();
-  // 流式时 `rounds` 每帧都换新数组：分组只按「子代理卡片的结构签名」重建，
-  // 否则上下文每帧变引用，会把整轮被 memo 的工具行全部拖着重渲染。
-  const subagentStructureKey = useMemo(() => subagentCanvasStructureKey(rounds), [rounds]);
-  const roundsRef = useRef(rounds);
-  roundsRef.current = rounds;
-  const subagentCanvasLookup = useMemo(
-    () =>
-      openSubagentDetail && subagentStructureKey
-        ? collectSubagentCanvasGroups(roundsRef.current)
-        : null,
-    [openSubagentDetail, subagentStructureKey],
-  );
+  // 分组按结构签名 memo：流式时 rounds 每帧换新数组，但上下文引用保持稳定。
+  const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(rounds);
 
   if (!showWorkTrace && layout.interaction.length === 0 && layout.answer.length === 0) return null;
 

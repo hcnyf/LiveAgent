@@ -4,15 +4,19 @@ import { Bot, Loader2, Maximize2, Minus, Plus } from "@liveagent/ui/components/I
 import { useLocale } from "@liveagent/ui/i18n/index";
 import {
   clampSubagentCanvasScale,
+  collectSubagentCanvasGroupsFromBlocks,
   layoutSubagentCanvas,
   SUBAGENT_CANVAS_METRICS,
   SUBAGENT_CANVAS_SCALE_STEP,
+  type SubagentCanvasBlockList,
   type SubagentCanvasGroup,
   type SubagentCanvasLookupEntry,
   type SubagentCanvasNode,
   type SubagentCanvasRect,
   type SubagentCanvasStatus,
+  subagentCanvasStructureKeyFromBlocks,
 } from "@liveagent/ui/lib/chat/subagentCanvas";
+import type { UiRound } from "@liveagent/ui/lib/chat/uiMessages";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import {
   type CSSProperties,
@@ -45,6 +49,39 @@ export const SubagentCanvasLookupProvider = SubagentCanvasLookupContext.Provider
 /** 组内卡片查自己在画布上的位置；查不到（WebUI / 非子代理）就退回旧渲染。 */
 export function useSubagentCanvasLookup() {
   return useContext(SubagentCanvasLookupContext);
+}
+
+/**
+ * 由「若干段块」算出画布查表。
+ *
+ * 两端口径：agent-ui 的 `AssistantTurnContent` 拿 `UiRound[]`，桌面端转录
+ * （`agent-gui` 的 `AssistantBubbleUnit`）拿已经分组的 `GroupedRoundBlock[]`——后者不经过
+ * `UiRound`，必须单独提供入口，否则只有 WebUI/共享视图会出画布、桌面端仍是旧父子树。
+ */
+export function useSubagentCanvasLookupFromBlocks(
+  blockLists: readonly SubagentCanvasBlockList[],
+): SubagentCanvasLookup | null {
+  const openDetail = useSubagentDetailOpener();
+  const structureKey = useMemo(
+    () => subagentCanvasStructureKeyFromBlocks(blockLists),
+    [blockLists],
+  );
+  const blockListsRef = useRef(blockLists);
+  blockListsRef.current = blockLists;
+  return useMemo(
+    () =>
+      openDetail && structureKey
+        ? collectSubagentCanvasGroupsFromBlocks(blockListsRef.current)
+        : null,
+    [openDetail, structureKey],
+  );
+}
+
+export function useSubagentCanvasLookupFromRounds(
+  rounds: readonly UiRound[],
+): SubagentCanvasLookup | null {
+  const blockLists = useMemo(() => rounds.map((round) => round.blocks), [rounds]);
+  return useSubagentCanvasLookupFromBlocks(blockLists);
 }
 
 export function SubagentCanvas(props: {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
 const loader = createTsModuleLoader();
@@ -7,6 +8,7 @@ const {
   buildSubagentCanvasNodes,
   clampSubagentCanvasScale,
   collectSubagentCanvasGroups,
+  collectSubagentCanvasGroupsFromBlocks,
   layoutSubagentCanvas,
   subagentCanvasStructureKey,
   SUBAGENT_CANVAS_METRICS,
@@ -182,4 +184,29 @@ test("structure key is empty without subagent cards", () => {
     subagentCanvasStructureKey([{ round: 1, blocks: [{ kind: "text", text: "hi" }] }]),
     "",
   );
+});
+
+test("grouping also accepts already-grouped work-trace blocks", () => {
+  // 桌面端转录（AssistantBubbleUnit）拿到的是 GroupedRoundBlock，不经过 UiRound，
+  // 这条入口必须与 rounds 版本给出同样的分组。
+  const lookup = collectSubagentCanvasGroupsFromBlocks([
+    [
+      { kind: "tool", key: "tool-a", item: card({ id: "a", parentToolCallId: "call-1", index: 1 }) },
+      { kind: "tool", key: "tool-b", item: card({ id: "b", parentToolCallId: "call-1", index: 2 }) },
+    ],
+  ]);
+  assert.equal(lookup.get("a").first, true);
+  assert.equal(lookup.get("b").first, false);
+  assert.equal(lookup.get("a").group.nodes.length, 2);
+});
+
+test("desktop transcript bubble provides the canvas lookup", () => {
+  // 回归点：桌面端不走 agent-ui 的 AssistantTurnContent，如果这里忘了包 provider，
+  // 子代理区会静默退回旧的父子树（1.3.77 首版就是这个症状）。
+  const source = readFileSync(
+    new URL("../../src/pages/chat/components/AssistantBubble.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /SubagentCanvasLookupProvider/);
+  assert.match(source, /useSubagentCanvasLookupFromBlocks/);
 });

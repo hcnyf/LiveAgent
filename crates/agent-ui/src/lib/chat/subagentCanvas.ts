@@ -69,6 +69,23 @@ export type SubagentCanvasLayout = {
   edges: string[];
 };
 
+/**
+ * 画布只关心「工具块」这一种形态，但两端的块类型不同：
+ * - 会话轮：`UiRoundContentBlock`
+ * - 桌面转录：`GroupedRoundBlock`
+ * 两种块的 `item` 类型不一样（hostedSearch 也带 item），所以这里只收 `kind`，
+ * 取工具项统一走 [`toolItemOf`]。
+ */
+export type SubagentCanvasBlock = { kind: string };
+export type SubagentCanvasBlockList = readonly SubagentCanvasBlock[];
+
+/** 从任意块里取工具项；不是工具块就返回 undefined。 */
+function toolItemOf(block: SubagentCanvasBlock): ToolTraceItem | undefined {
+  if (block.kind !== "tool") return undefined;
+  const item = (block as { item?: ToolTraceItem }).item;
+  return item && typeof item === "object" ? item : undefined;
+}
+
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -182,28 +199,31 @@ export function clampSubagentCanvasScale(scale: number): number {
  * 子代理卡片的「结构签名」：只要卡片集合、序号、名字、任务长度与是否已有结果没变，
  * 签名就不变。
  *
- * 用途：流式输出时每一帧都会产出新的 `rounds` 数组，如果直接拿 `rounds` 当 memo 依赖，
- * 分组 Map 每帧都换引用 → 上下文一变，整轮被 memo 住的工具行全部重渲染。用这个签名当
- * 依赖，画布回调只会在子代理卡片真的变化时才重建。
+ * 用途：流式输出时每一帧都会产出新的数组，如果直接拿它当 memo 依赖，分组 Map 每帧都
+ * 换引用 → 上下文一变，整轮被 memo 住的工具行全部重渲染。用这个签名当依赖，画布回调
+ * 只会在子代理卡片真的变化时才重建。
  */
-export function subagentCanvasStructureKey(rounds: readonly UiRound[]): string {
+export function subagentCanvasStructureKeyFromBlocks(
+  blockLists: readonly SubagentCanvasBlockList[],
+): string {
   const parts: string[] = [];
-  for (const round of rounds) {
-    for (const block of round.blocks) {
-      if (block.kind !== "tool") continue;
-      const args = block.item.toolCall.arguments;
+  for (const blockList of blockLists) {
+    for (const block of blockList) {
+      const item = toolItemOf(block);
+      if (!item) continue;
+      const args = item.toolCall.arguments;
       if (!args || args.subagent_card !== true) continue;
       const prompt = typeof args.prompt === "string" ? args.prompt.length : 0;
       parts.push(
         [
-          block.item.toolCall.id,
+          item.toolCall.id,
           String(args.index ?? ""),
           String(args.total ?? ""),
           String(args.name ?? ""),
           String(args.id ?? ""),
           String(args.parent_tool_call_id ?? ""),
           String(prompt),
-          block.item.toolResult ? "1" : "0",
+          item.toolResult ? "1" : "0",
         ].join("|"),
       );
     }
@@ -211,45 +231,48 @@ export function subagentCanvasStructureKey(rounds: readonly UiRound[]): string {
   return parts.join("\n");
 }
 
+export function subagentCanvasStructureKey(rounds: readonly UiRound[]): string {
+  return subagentCanvasStructureKeyFromBlocks(rounds.map((round) => round.blocks));
+}
+
 /**
- * 把一轮（或多轮）里的子代理卡片按父调用聚合。
+ * 把子代理卡片按父调用聚合。
  *
  * 同一 `parent_tool_call_id` 的卡片必须渲染成**一块**画布：只让组内第一张卡片出画布，
  * 其余卡片渲染 null，否则并行 fan-out 会刷出 N 个父节点。
- * 缺 `parent_tool_call_id` 时按同一轮内连续出现兜底成组。
+ * 缺 `parent_tool_call_id` 时按同一段内连续出现兜底成组。
+ *
+ * 入参是「若干段块」：会话里是每轮一组，桌面端转录里是每个 work trace 一组。
  */
-export function collectSubagentCanvasGroups(
-  rounds: readonly UiRound[],
+export function collectSubagentCanvasGroupsFromBlocks(
+  blockLists: readonly SubagentCanvasBlockList[],
 ): Map<string, SubagentCanvasLookupEntry> {
   const lookup = new Map<string, SubagentCanvasLookupEntry>();
   const groups = new Map<string, ToolTraceItem[]>();
   const order: string[] = [];
-  // 无 parent id 时用「轮次 + 同轮序号段」兜底；同一轮里被别的块打断就另起一组。
+  // 无 parent id 时用「段号 + 段内序号」兜底；被别的块打断就另起一组。
   let syntheticSeq = 0;
 
-  for (const round of rounds) {
+  blockLists.forEach((blockList, listIndex) => {
     let syntheticKey: string | null = null;
-    for (const block of round.blocks) {
-      if (block.kind !== "tool") {
+    for (const block of blockList) {
+      const item = toolItemOf(block);
+      if (!item || !isSubagentCard(item)) {
         syntheticKey = null;
         continue;
       }
-      if (!isSubagentCard(block.item)) {
-        syntheticKey = null;
-        continue;
-      }
-      const explicit = text(block.item.toolCall.arguments?.parent_tool_call_id);
-      const key: string = explicit || (syntheticKey ?? `round-${round.round}-${syntheticSeq++}`);
+      const explicit = text(item.toolCall.arguments?.parent_tool_call_id);
+      const key: string = explicit || (syntheticKey ?? `canvas-${listIndex}-${syntheticSeq++}`);
       if (!explicit) syntheticKey = key;
       const existing = groups.get(key);
       if (existing) {
-        existing.push(block.item);
+        existing.push(item);
       } else {
-        groups.set(key, [block.item]);
+        groups.set(key, [item]);
         order.push(key);
       }
     }
-  }
+  });
 
   for (const key of order) {
     const items = groups.get(key);
@@ -267,6 +290,12 @@ export function collectSubagentCanvasGroups(
   }
 
   return lookup;
+}
+
+export function collectSubagentCanvasGroups(
+  rounds: readonly UiRound[],
+): Map<string, SubagentCanvasLookupEntry> {
+  return collectSubagentCanvasGroupsFromBlocks(rounds.map((round) => round.blocks));
 }
 
 function isSubagentCard(item: ToolTraceItem): boolean {

@@ -4,6 +4,7 @@ import type { AssistantTurnLayoutEntry } from "@liveagent/ui/components/chat/ass
 import {
   countWorkEntries,
   formatWorkCountsLabel,
+  type GroupedRoundBlock,
   resolveActiveThinkingEntryKey,
   resolveActiveWorkEntry,
   resolveActiveWorkTailKeys,
@@ -12,6 +13,10 @@ import {
   segmentWorkEntries,
 } from "@liveagent/ui/components/chat/assistant-bubble/assistantBubbleUtils";
 import { RoundBlockContent } from "@liveagent/ui/components/chat/assistant-bubble/RoundContent";
+import {
+  SubagentCanvasLookupProvider,
+  useSubagentCanvasLookupFromBlocks,
+} from "@liveagent/ui/components/chat/assistant-bubble/SubagentCanvas";
 import { RetryDetailsBlock } from "@liveagent/ui/components/chat/RetryDetailsBlock";
 import { WorkProcessOlderEntries } from "@liveagent/ui/components/chat/WorkProcessOlderEntries";
 import { WorkProcessRow } from "@liveagent/ui/components/chat/WorkProcessRow";
@@ -23,6 +28,9 @@ import type { AssistantUnitRow } from "../transcript/rowModel";
 
 /** 稳定空引用：非活回合没有「尾巴」，不必每次渲染都建一个空 Set。 */
 const EMPTY_WORK_TAIL_KEYS: ReadonlySet<string> = new Set();
+
+/** 稳定空引用：footer 行没有块，不必每次渲染都建一个空数组。 */
+const EMPTY_CANVAS_BLOCK_LISTS: readonly (readonly GroupedRoundBlock[])[] = [];
 
 export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
   row: AssistantUnitRow;
@@ -45,6 +53,16 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
   // hook 必须在下面 `footer` 的提前 return 之前调用。
   const { locale, t } = useLocale();
   const { unit } = row;
+  // 子代理画布的查表必须在提前 return 之前算（Hook 不能条件调用）。
+  // 桌面端转录拿的是已经分组好的块，不走 `UiRound`，所以要单独喂给画布上下文，
+  // 否则只会渲染旧的会话内父子树。
+  const canvasBlockLists: readonly (readonly GroupedRoundBlock[])[] =
+    unit.kind === "work-trace"
+      ? [unit.entries.map((entry) => entry.block)]
+      : unit.kind === "block"
+        ? [[unit.block]]
+        : EMPTY_CANVAS_BLOCK_LISTS;
+  const subagentCanvasLookup = useSubagentCanvasLookupFromBlocks(canvasBlockLists);
   if (unit.kind === "footer") return null;
 
   const workEntries = unit.kind === "work-trace" ? unit.entries : [];
@@ -91,62 +109,64 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
   );
 
   return (
-    <div className="w-full max-w-full">
-      <div className="min-w-0 space-y-2">
-        {row.mutable && retryAttempts && retryAttempts.length > 0 ? (
-          <RetryDetailsBlock attempts={retryAttempts} />
-        ) : null}
+    <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
+      <div className="w-full max-w-full">
+        <div className="min-w-0 space-y-2">
+          {row.mutable && retryAttempts && retryAttempts.length > 0 ? (
+            <RetryDetailsBlock attempts={retryAttempts} />
+          ) : null}
 
-        {unit.kind === "block" ? (
-          <RoundBlockContent
-            block={unit.block}
-            isLive={row.live}
-            renderMode={row.renderMode}
-            runningToolCallIds={unit.runningToolCallIds}
-            thinkingOpen={unit.thinkingOpen}
-            isLatestThinking={unit.isLatestThinking}
-            traceKey={row.key}
-            workdir={workdir}
-            onOpenFileLink={onOpenFileLink}
-          />
-        ) : null}
+          {unit.kind === "block" ? (
+            <RoundBlockContent
+              block={unit.block}
+              isLive={row.live}
+              renderMode={row.renderMode}
+              runningToolCallIds={unit.runningToolCallIds}
+              thinkingOpen={unit.thinkingOpen}
+              isLatestThinking={unit.isLatestThinking}
+              traceKey={row.key}
+              workdir={workdir}
+              onOpenFileLink={onOpenFileLink}
+            />
+          ) : null}
 
-        {unit.kind === "work-trace" ? (
-          <AssistantWorkTrace
-            className="mt-0"
-            awaitingDecision={awaitingDecision}
-            collapseAfterAnswer={unit.hasAnswer}
-            collapsedTail={collapsedTailEntry ? renderWorkEntry(collapsedTailEntry) : null}
-            durationMs={unit.durationMs}
-            hasDetails={workEntries.length > 0 || isCompactionRunning}
-            running={row.live}
-            startedAtMs={unit.startedAtMs}
-          >
-            {workSegments.map((segment) =>
-              segment.kind === "process" ? (
-                <WorkProcessRow
-                  key={segment.key}
-                  label={formatWorkCountsLabel(countWorkEntries(segment.entries), t, locale)}
-                  running={segment.running}
-                  hasOutputAfter={segment.hasOutputAfter}
-                >
-                  {segment.hiddenEntries.length > 0 ? (
-                    <WorkProcessOlderEntries count={segment.hiddenEntries.length}>
-                      {() => segment.hiddenEntries.map((entry) => renderWorkEntry(entry))}
-                    </WorkProcessOlderEntries>
-                  ) : null}
-                  {segment.visibleEntries.map((entry) => renderWorkEntry(entry))}
-                </WorkProcessRow>
-              ) : (
-                <Fragment key={segment.key}>{renderWorkEntry(segment.entry)}</Fragment>
-              ),
-            )}
-            {isCompactionRunning ? (
-              <LiveAssistantStatus status={toolStatus} isCompaction className="w-full py-1.5" />
-            ) : null}
-          </AssistantWorkTrace>
-        ) : null}
+          {unit.kind === "work-trace" ? (
+            <AssistantWorkTrace
+              className="mt-0"
+              awaitingDecision={awaitingDecision}
+              collapseAfterAnswer={unit.hasAnswer}
+              collapsedTail={collapsedTailEntry ? renderWorkEntry(collapsedTailEntry) : null}
+              durationMs={unit.durationMs}
+              hasDetails={workEntries.length > 0 || isCompactionRunning}
+              running={row.live}
+              startedAtMs={unit.startedAtMs}
+            >
+              {workSegments.map((segment) =>
+                segment.kind === "process" ? (
+                  <WorkProcessRow
+                    key={segment.key}
+                    label={formatWorkCountsLabel(countWorkEntries(segment.entries), t, locale)}
+                    running={segment.running}
+                    hasOutputAfter={segment.hasOutputAfter}
+                  >
+                    {segment.hiddenEntries.length > 0 ? (
+                      <WorkProcessOlderEntries count={segment.hiddenEntries.length}>
+                        {() => segment.hiddenEntries.map((entry) => renderWorkEntry(entry))}
+                      </WorkProcessOlderEntries>
+                    ) : null}
+                    {segment.visibleEntries.map((entry) => renderWorkEntry(entry))}
+                  </WorkProcessRow>
+                ) : (
+                  <Fragment key={segment.key}>{renderWorkEntry(segment.entry)}</Fragment>
+                ),
+              )}
+              {isCompactionRunning ? (
+                <LiveAssistantStatus status={toolStatus} isCompaction className="w-full py-1.5" />
+              ) : null}
+            </AssistantWorkTrace>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </SubagentCanvasLookupProvider>
   );
 });
