@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
+
+const loader = createTsModuleLoader();
+const { resolveRoleRef, resolveSubagentRole, routeRoleByStrengths } = loader.loadModule("src/lib/subagents/roleRouting.ts");
+
+function role(overrides) {
+  return {
+    id: overrides.id,
+    name: overrides.name,
+    description: overrides.description ?? "",
+    strengths: overrides.strengths ?? [],
+    prompt: "",
+    followSessionModel: true,
+    providerId: "",
+    model: "",
+    mode: "readonly",
+    enabled: overrides.enabled ?? true,
+  };
+}
+
+const frontend = role({ id: "frontend", name: "大肥鱼", strengths: ["前端", "React", "CSS"] });
+const backend = role({ id: "backend", name: "老陈", strengths: ["后端", "数据库", "API"] });
+
+test("role reference resolves by id or display name, case-insensitively", () => {
+  assert.equal(resolveRoleRef([frontend], "frontend"), frontend);
+  assert.equal(resolveRoleRef([frontend], "大肥鱼"), frontend);
+  assert.equal(resolveRoleRef([frontend], "FRONTEND"), frontend);
+  assert.equal(resolveRoleRef([frontend], " 大肥鱼 "), frontend);
+  assert.equal(resolveRoleRef([frontend], "unknown"), undefined);
+  assert.equal(resolveRoleRef(undefined, "大肥鱼"), undefined);
+});
+
+test("disabled roles can never be resolved or routed", () => {
+  const disabled = role({ id: "off", name: "下线", strengths: ["前端"], enabled: false });
+  assert.equal(resolveRoleRef([disabled], "下线"), undefined);
+  assert.equal(routeRoleByStrengths([disabled], "做一个前端页面"), undefined);
+});
+
+test("strength matching picks the single best role", () => {
+  const match = routeRoleByStrengths([frontend, backend], "帮我改一下 React 页面的样式");
+  assert.equal(match?.role, frontend);
+  assert.deepEqual(match?.matchedStrengths, ["React"]);
+
+  const backendMatch = routeRoleByStrengths([frontend, backend], "写个数据库迁移脚本");
+  assert.equal(backendMatch?.role, backend);
+});
+
+test("a tied score stays undecided instead of guessing", () => {
+  const a = role({ id: "a", name: "A", strengths: ["前端"] });
+  const b = role({ id: "b", name: "B", strengths: ["后端"] });
+  assert.equal(routeRoleByStrengths([a, b], "前端和后端都要改"), undefined);
+});
+
+test("naming a role in the task text wins over strength scores", () => {
+  const match = routeRoleByStrengths([frontend, backend], "让大肥鱼看一下这个后端接口");
+  assert.equal(match?.role, frontend);
+});
+
+test("explicit role wins; free-text role is respected; missing role falls back to routing", () => {
+  assert.equal(
+    resolveSubagentRole({ roles: [frontend, backend], roleRef: "老陈", prompt: "做个页面" })?.role,
+    backend,
+  );
+  // 模型写了一个不在配置里的自由文本 role：不覆盖它的标签，也不自动改派。
+  assert.equal(
+    resolveSubagentRole({ roles: [frontend], roleRef: "临时调查员", prompt: "做个前端页面" }),
+    undefined,
+  );
+  // 没给 role：按强项兜底。
+  assert.equal(
+    resolveSubagentRole({ roles: [frontend, backend], prompt: "改一下 CSS" })?.role,
+    frontend,
+  );
+  assert.equal(resolveSubagentRole({ roles: [], prompt: "改一下 CSS" }), undefined);
+});

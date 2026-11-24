@@ -1,4 +1,6 @@
+import type { SubagentRole } from "@liveagent/ui/lib/settings";
 import type {
+  SubagentRoleEntry,
   SubagentRosterEntry,
   SubagentTemplateEntry,
 } from "@liveagent/ui/lib/subagents/protocol";
@@ -27,19 +29,27 @@ export function createSubagentIdentity(params: {
   toolCallId: string;
   spec: SubagentSpec;
   template?: SubagentTemplate;
+  role?: SubagentRole;
   now: number;
 }): SubagentIdentity {
   const name =
     params.spec.name?.trim() ||
+    params.role?.name.trim() ||
     params.template?.name.trim() ||
     titleizeStableId(params.spec.id) ||
     params.spec.id;
-  const role = params.spec.role?.trim() || params.template?.description.trim() || name;
+  const role =
+    params.spec.role?.trim() ||
+    params.role?.description.trim() ||
+    params.role?.name.trim() ||
+    params.template?.description.trim() ||
+    name;
   return {
     parentConversationId: params.parentConversationId,
     agentId: params.spec.id,
     name,
     role,
+    roleId: params.role?.id ?? params.spec.roleId,
     identityPrompt: params.spec.identity?.trim() ?? "",
     templateId: params.template?.id ?? params.spec.templateId,
     lastMode: params.spec.mode,
@@ -87,6 +97,33 @@ export function formatRoster(entries: SubagentRosterEntry[]) {
       const status = entry.lastStatus ? ` status=${entry.lastStatus}` : "";
       const summary = entry.lastSummary ? ` summary=${entry.lastSummary}` : "";
       return `id=${entry.id} name=${entry.name} role=${entry.role} mode=${entry.lastMode}${status}${summary}`;
+    })
+    .join("\n");
+}
+
+/** 角色 roster：名字 + 强项 + 模型，主模型据此点名或按强项选择。 */
+export function buildRoleEntries(
+  roles: readonly SubagentRole[],
+  modelLabelForRole: (role: SubagentRole) => string,
+): SubagentRoleEntry[] {
+  return roles.map((role) => ({
+    id: role.id,
+    name: role.name,
+    description: role.description.trim() || undefined,
+    strengths: role.strengths,
+    modelLabel: modelLabelForRole(role),
+  }));
+}
+
+/** Role block embedded in the Agent tool description. */
+export function formatRoles(entries: SubagentRoleEntry[]) {
+  if (entries.length === 0) return "No configured subagent roles are available.";
+  return entries
+    .slice(0, MAX_LISTED_AGENTS)
+    .map((entry) => {
+      const strengths = entry.strengths.length > 0 ? ` strengths=${entry.strengths.join("/")}` : "";
+      const description = entry.description ? ` - ${entry.description}` : "";
+      return `${entry.id} (${entry.name})${strengths} model=${entry.modelLabel}${description}`;
     })
     .join("\n");
 }

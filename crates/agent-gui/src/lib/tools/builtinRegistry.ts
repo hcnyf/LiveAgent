@@ -478,6 +478,8 @@ export async function buildBuiltinToolRegistry(
         resolveHomeDir,
         sessionId: subagentRuntime.sessionId,
         templates: subagentRuntime.templates,
+        roles: subagentRuntime.roles,
+        roleRuntimes: subagentRuntime.roleRuntimes,
         store: subagentRuntime.store,
         scheduler: subagentRuntime.scheduler,
         autoCompactThresholdPercent: subagentRuntime.autoCompactThresholdPercent,

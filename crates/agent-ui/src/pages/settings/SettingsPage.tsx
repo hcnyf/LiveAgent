@@ -4,6 +4,7 @@ import type { SettingsPageProps } from "@liveagent/app/pages/settings/types";
 import {
   Blend,
   BookOpen,
+  Bot,
   Brain,
   Cable,
   CalendarDays,
@@ -29,6 +30,7 @@ import { MemoryPanel } from "./memory/MemoryPanel";
 import { ProvidersSection } from "./ProvidersSection";
 import { RemoteSection } from "./RemoteSection";
 import { ResourceHubSection } from "./ResourceHubSection";
+import { RolesSection } from "./RolesSection";
 import { SettingsShell } from "./SettingsShell";
 import { SshSection } from "./SshSection";
 import { SttSection } from "./SttSection";
@@ -118,6 +120,15 @@ export function SettingsPage(props: SettingsPageProps) {
         labelKey: "settings.navAgents",
         icon: <BookOpen className={extension.iconClassName} />,
         render: () => <AgentsSection settings={settings} setSettings={setSettings} />,
+      },
+      {
+        id: "roles",
+        groupKey: "settings.groupGeneral",
+        groupOrder: 10,
+        order: 35,
+        labelKey: "settings.navRoles",
+        icon: <Bot className={extension.iconClassName} />,
+        render: () => <RolesSection settings={settings} setSettings={setSettings} />,
       },
       ...(["skills", "mcp"] as const).map((id, index) => ({
         id,

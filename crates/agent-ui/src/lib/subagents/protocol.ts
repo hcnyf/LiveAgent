@@ -77,6 +77,15 @@ export type SubagentTemplateEntry = {
   description?: string;
 };
 
+/** 角色在 Agent 工具描述里的 roster 条目：名字 + 强项 + 模型，供主模型选择。 */
+export type SubagentRoleEntry = {
+  id: string;
+  name: string;
+  description?: string;
+  strengths: string[];
+  modelLabel: string;
+};
+
 /** Aggregate result of one Agent tool call. */
 export type SubagentBatchDetails = {
   kind: "subagent_batch";

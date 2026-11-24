@@ -115,6 +115,7 @@ import type {
   SttProviderId,
   SttProviderSettings,
   SttSettings,
+  SubagentRole,
   SystemProxyConfig,
   SystemSettings,
   ToolPolicy,
@@ -1248,7 +1249,6 @@ export function normalizeProviderModelConfig(
     ...(thinkingLevels ? { thinkingLevels } : {}),
     ...(defaultThinkingLevel ? { defaultThinkingLevel } : {}),
     // 「允许被自动调用」：缺失即不允许，所以只在真值时才写出（旧存档零影响）。
-    ...(obj.allowModelInvocation === true ? { allowModelInvocation: true } : {}),
     // 生图默认参数：仅生图供应商、且协议支持生图时才保留（取值按协议白名单校验，
     // 非法值直接丢弃 = 未配置，由调用期回落到协议默认值）。
     ...(imageParams ?? {}),
@@ -1617,6 +1617,73 @@ export function normalizeCustomProvider(input: unknown): CustomProvider {
   };
 }
 
+const MAX_SUBAGENT_ROLES = 24;
+const MAX_ROLE_STRENGTHS = 12;
+const MAX_ROLE_STRENGTH_CHARS = 24;
+
+function normalizeRoleStrengths(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of input) {
+    if (typeof item !== "string") continue;
+    const tag = item.trim().slice(0, MAX_ROLE_STRENGTH_CHARS);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+    if (out.length >= MAX_ROLE_STRENGTHS) break;
+  }
+  return out;
+}
+
+/**
+ * 归一化一个子代理角色。缺字段一律走安全默认：
+ * - 没写 `followSessionModel` 视为跟随主会话（不静默指定某个供应商）；
+ * - 没写 `mode` 视为只读；
+ * - 没写 `enabled` 视为启用（新建即可用）。
+ */
+export function normalizeSubagentRole(input: unknown): SubagentRole {
+  const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const followSessionModel = obj.followSessionModel !== false;
+  const mode = obj.mode === "worktree" ? "worktree" : "readonly";
+  return {
+    id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : createUuid(),
+    name:
+      typeof obj.name === "string" && obj.name.trim() ? obj.name.trim().slice(0, 40) : "未命名角色",
+    description: normalizeOptionalText(obj.description),
+    strengths: normalizeRoleStrengths(obj.strengths),
+    prompt: normalizeOptionalText(obj.prompt),
+    followSessionModel,
+    providerId: followSessionModel ? "" : normalizeOptionalText(obj.providerId),
+    model: followSessionModel ? "" : normalizeOptionalText(obj.model),
+    mode,
+    enabled: obj.enabled !== false,
+  };
+}
+
+export function normalizeSubagentRoles(input: unknown): SubagentRole[] {
+  if (!Array.isArray(input)) return [];
+  const roles: SubagentRole[] = [];
+  const seen = new Set<string>();
+  for (const item of input) {
+    const role = normalizeSubagentRole(item);
+    if (seen.has(role.id)) continue;
+    seen.add(role.id);
+    roles.push(role);
+    if (roles.length >= MAX_SUBAGENT_ROLES) break;
+  }
+  return roles;
+}
+
+export function updateSubagentRoles(prev: AppSettings, roles: SubagentRole[]): AppSettings {
+  return normalizeSettings({
+    ...prev,
+    system: { ...prev.system, subagentRoles: roles },
+  });
+}
+
 export function normalizeAgentPromptTemplate(input: unknown): AgentPromptTemplate {
   const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
 
@@ -1950,6 +2017,7 @@ export function normalizeSystemSettings(input: unknown): SystemSettings {
       obj.archivedWorkspaceProjectPaths,
     ),
     workspaceResourceSettings: normalizeWorkspaceResourceSettings(obj.workspaceResourceSettings),
+    subagentRoles: normalizeSubagentRoles(obj.subagentRoles),
     systemProxy: normalizeSystemProxyConfig(obj.systemProxy),
     notifications: normalizeNotificationSettings(obj.notifications),
     autoCompactThresholdPercent: normalizeAutoCompactThresholdPercent(
@@ -2195,6 +2263,7 @@ export function getDefaultSettings(): AppSettings {
       workspaceProjectOrder: [],
       sidebarPinnedOrder: [],
       workspaceResourceSettings: {},
+      subagentRoles: [],
       systemProxy: getDefaultSystemProxyConfig(),
       notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
       autoCompactThresholdPercent: AUTO_COMPACT_THRESHOLD_PERCENT_DEFAULT,

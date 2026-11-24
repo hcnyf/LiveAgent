@@ -53,6 +53,9 @@ const SYSTEM_HIDDEN_WORKSPACE_PROJECT_PATHS_KEY: &str = "hiddenWorkspaceProjectP
 const SYSTEM_MISSING_WORKSPACE_PROJECT_PATHS_KEY: &str = "missingWorkspaceProjectPaths";
 const SYSTEM_ARCHIVED_WORKSPACE_PROJECT_PATHS_KEY: &str = "archivedWorkspaceProjectPaths";
 const SYSTEM_WORKSPACE_RESOURCE_SETTINGS_KEY: &str = "workspaceResourceSettings";
+// 子代理角色表（可多个启用）。机器无关偏好，纳入保存与备份白名单；
+// 漏进保存白名单就会重启即丢（历史坑：工作空间资源设置）。
+const SYSTEM_SUBAGENT_ROLES_KEY: &str = "subagentRoles";
 const SYSTEM_SYSTEM_PROXY_KEY: &str = "systemProxy";
 // 通知偏好（会话完成/出错/权限请求四个开关）。机器无关偏好，纳入备份可移植白名单。
 const SYSTEM_NOTIFICATIONS_KEY: &str = "notifications";

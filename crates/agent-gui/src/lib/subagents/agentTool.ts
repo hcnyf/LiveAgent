@@ -1,4 +1,5 @@
 import type { Tool, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { SubagentRole } from "@liveagent/ui/lib/settings";
 import type {
   SubagentBatchDetails,
   SubagentReportDetails,
@@ -26,9 +27,11 @@ import {
 import { type SubagentWorktreeIpc, tauriSubagentWorktreeIpc } from "./ipc/worktree";
 import { selectReadOnlyTools } from "./policy";
 import {
+  buildRoleEntries,
   buildRosterEntries,
   buildTemplateEntries,
   createSubagentIdentity,
+  formatRoles,
   formatRoster,
   formatTemplates,
 } from "./roster";
@@ -65,7 +68,10 @@ const AGENT_PARAMETERS = Type.Object(
             Type.String({ description: "Display name. Only valid when the id is first created." }),
           ),
           role: Type.Optional(
-            Type.String({ description: "Short role. Only valid when the id is first created." }),
+            Type.String({
+              description:
+                "Configured role id or display name (e.g. Big Fish). When it matches an enabled role, that role prompt, default mode and model apply. Creation field: only valid when the id is first created.",
+            }),
           ),
           identity: Type.Optional(
             Type.String({
@@ -180,25 +186,21 @@ async function resolveOutputPaths(params: {
  * is the conversation's single source of truth (its conversationId doubles as
  * the parent conversation id); the scheduler is the turn's single scheduler.
  */
-/** 一个「允许被自动调用」的候选：换模型必须连带换 runtime（协议/鉴权都挂在它上面）。 */
-export type SubagentModelCandidate = {
+/** 角色指定的模型：换模型必须连带换 runtime（协议/鉴权都挂在它上面）。 */
+export type SubagentRoleRuntime = {
   providerId: ProviderId;
   model: string;
   runtime: ProviderRuntimeConfig;
 };
 
-/** 一次子代理最多换几次模型（含首次）；不做无限轮换，免得把额度烧在必然失败的请求上。 */
-export const MAX_SUBAGENT_MODEL_ATTEMPTS = 3;
-
 export type SubagentRuntimeConfig = {
   providerId: ProviderId;
   model: string;
   runtime: ProviderRuntimeConfig;
-  /**
-   * 「允许模型调用」候选（来自设置里的模型勾选）。空或缺省 = 完全按当前会话模型跑，
-   * 行为与之前一致。给了候选时，某个模型**跑失败**才会换下一个（取消/中断不算失败）。
-   */
-  modelCandidates?: SubagentModelCandidate[];
+  /** 配置的子代理角色表；角色决定提示词、默认 mode 与模型。 */
+  roles?: readonly SubagentRole[];
+  /** roleId → 该角色的模型与 runtime。跟随主会话的角色不在表里。 */
+  roleRuntimes?: ReadonlyMap<string, SubagentRoleRuntime>;
   sessionId?: string;
   templates: SubagentTemplate[];
   store: SubagentConversationStore;
@@ -211,7 +213,8 @@ export function createSubagentTools(params: {
   providerId: ProviderId;
   model: string;
   runtime: ProviderRuntimeConfig;
-  modelCandidates?: SubagentModelCandidate[];
+  roles?: readonly SubagentRole[];
+  roleRuntimes?: ReadonlyMap<string, SubagentRoleRuntime>;
   runtimePlatform?: RuntimePlatform;
   workdir: string;
   resolveHomeDir?: () => Promise<string>;
@@ -259,6 +262,8 @@ export function createSubagentTools(params: {
   // time; the registry builder awaits store.ready() before calling this.
   const rosterEntries = buildRosterEntries(store.listIdentities(), store.latestRunsByAgent());
   const templateEntries = buildTemplateEntries(templates);
+  const enabledRoles = (params.roles ?? []).filter((role) => role.enabled);
+  const roleEntries = buildRoleEntries(enabledRoles, (role) => role.model || "follow main session");
 
   const toolAgent: Tool = {
     name: AGENT_TOOL_NAME,
@@ -281,6 +286,8 @@ export function createSubagentTools(params: {
       "Invalid calls start no agents and return a structured error listing the roster and enabled templates — fix every issue and retry with one corrected call.",
       "Existing agents that may be resumed by id:",
       formatRoster(rosterEntries),
+      "Configured subagent roles (call by role=<id or name>). Prefer a role when one clearly fits the job; if the user names a role explicitly, always use it:",
+      formatRoles(roleEntries),
       "Enabled AGENTS templates (reference by template=<id>):",
       formatTemplates(templateEntries),
     ].join("\n"),
@@ -311,6 +318,7 @@ export function createSubagentTools(params: {
     const rejectBatch = (issues: SubagentIssue[]) => {
       const roster = buildRosterEntries(store.listIdentities(), store.latestRunsByAgent());
       const templateList = buildTemplateEntries(templates);
+      // 拒绝文案里已经嵌了模板；角色不进协议结构（保持 payload 形状不变）。
       return toolErrorResult(
         toolCall,
         renderBatchRejectionText({ issues, roster, templates: templateList }),
@@ -324,6 +332,7 @@ export function createSubagentTools(params: {
     const parsed = parseSubagentBatch(toolCall.arguments, {
       identities,
       templates,
+      roles: enabledRoles,
       forceReadonly: params.forceReadonly,
     });
     if (!parsed.ok) {
@@ -387,48 +396,18 @@ export function createSubagentTools(params: {
     };
 
     /**
-     * 跑一个子代理；失败且还有候选模型时换下一个重试。
-     *
-     * 只有「跑失败」才换：取消/中断是用户意图，换模型只会白烧额度。候选来自设置里
-     * 「允许模型调用」的勾选；没勾任何模型时 modelCandidates 为空，这里退化成一次普通
-     * 调用（与旧行为完全一致）。换过模型时把经过写进 statusText，卡片上看得见。
+     * 角色指定了模型时，整套换 runtime（协议/端点/鉴权都挂在 runtime 上）。
+     * 跟随主会话的角色没有 override，沿用本轮会话的模型。
      */
-    const runSubagentWithModelFailover = async (
-      runEnv: SubagentRunEnvironment,
-      request: Parameters<typeof executeSubagentRun>[1],
-    ): Promise<SubagentReportDetails> => {
-      const candidates = params.modelCandidates ?? [];
-      if (candidates.length === 0) return executeSubagentRun(runEnv, request);
-      const runSignal = request.signal;
-
-      const attempts = candidates.slice(0, MAX_SUBAGENT_MODEL_ATTEMPTS);
-      const switched: string[] = [];
-      let lastReport: SubagentReportDetails | undefined;
-      for (const [attemptIndex, candidate] of attempts.entries()) {
-        const report = await executeSubagentRun(
-          attemptIndex === 0
-            ? runEnv
-            : {
-                ...runEnv,
-                providerId: candidate.providerId,
-                model: candidate.model,
-                runtime: candidate.runtime,
-              },
-          request,
-        );
-        if (report.status !== "failed" || runSignal?.aborted) {
-          return switched.length > 0
-            ? {
-                ...report,
-                statusText: `switched model: ${switched.join(" → ")} → ${candidate.model}`,
-              }
-            : report;
-        }
-        switched.push(candidate.model);
-        lastReport = report;
-      }
-      // 候选非空时循环至少跑过一次；这里只是让类型收敛，不做断言。
-      return lastReport ?? executeSubagentRun(runEnv, request);
+    const envForAgent = (role: SubagentRole | undefined): SubagentRunEnvironment => {
+      const override = role ? params.roleRuntimes?.get(role.id) : undefined;
+      if (!override) return env;
+      return {
+        ...env,
+        providerId: override.providerId,
+        model: override.model,
+        runtime: override.runtime,
+      };
     };
 
     const reports = await runWithConcurrency(
@@ -442,6 +421,7 @@ export function createSubagentTools(params: {
             toolCallId: toolCall.id,
             spec: resolved.spec,
             template: resolved.template,
+            role: resolved.role,
             now: Date.now(),
           });
         const cardToolCall = buildSubagentCardToolCall({
@@ -474,13 +454,17 @@ export function createSubagentTools(params: {
             spec: resolved.spec,
             existingIdentity: resolved.existingIdentity,
             template: resolved.template,
+            role: resolved.role,
             parentToolCallId: toolCall.id,
             index,
             total: agents.length,
             signal,
           };
           const report = await enqueueAgentRun(resolved.spec.id, () =>
-            scheduler.runSubagent(() => runSubagentWithModelFailover(env, request), signal),
+            scheduler.runSubagent(
+              () => executeSubagentRun(envForAgent(resolved.role), request),
+              signal,
+            ),
           );
           return finish(report);
         } catch (error) {

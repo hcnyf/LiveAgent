@@ -30,6 +30,8 @@ export type SubagentSpec = {
   prompt: string;
   name?: string;
   role?: string;
+  /** 解析到的配置角色 id（settings.system.subagentRoles）；未命中角色时为空。 */
+  roleId?: string;
   identity?: string;
   templateId?: string;
   mode: SubagentMode;
@@ -51,6 +53,8 @@ export type SubagentIdentity = {
   agentId: string;
   name: string;
   role: string;
+  /** 与配置角色关联时的角色 id；自由文本角色为空。 */
+  roleId?: string;
   identityPrompt: string;
   templateId?: string;
   lastMode: SubagentMode;

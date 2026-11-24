@@ -1,4 +1,5 @@
 import type { Tool, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { SubagentRole } from "@liveagent/ui/lib/settings";
 import type { SubagentReportDetails } from "@liveagent/ui/lib/subagents/protocol";
 import { CompactionController } from "../chat/compaction/controller";
 import {
@@ -79,6 +80,8 @@ export type SubagentRunRequest = {
   spec: SubagentSpec;
   existingIdentity?: SubagentIdentity;
   template?: SubagentTemplate;
+  /** 配置角色：提示词与模型来自角色表。 */
+  role?: SubagentRole;
   parentToolCallId: string;
   index: number;
   total: number;
@@ -122,7 +125,7 @@ export async function executeSubagentRun(
   env: SubagentRunEnvironment,
   request: SubagentRunRequest,
 ): Promise<SubagentReportDetails> {
-  const { spec, template, signal } = request;
+  const { spec, template, role, signal } = request;
   const startedAt = Date.now();
   const persistenceEnabled = Boolean(env.store.conversationId);
 
@@ -134,6 +137,7 @@ export async function executeSubagentRun(
       toolCallId: request.parentToolCallId,
       spec,
       template,
+      role,
       now: startedAt,
     });
   const identityNeedsPersist = !request.existingIdentity || identity.lastMode !== spec.mode;
@@ -473,6 +477,7 @@ export async function executeSubagentRun(
       spec,
       identity,
       template,
+      role,
       worktree,
       agentIndex: request.index,
       agentTotal: request.total,
@@ -538,6 +543,7 @@ export async function executeSubagentRun(
           spec,
           identity,
           template,
+          role,
           worktree,
           tools: childTools,
           agentIndex: request.index,

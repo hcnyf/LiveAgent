@@ -1,5 +1,6 @@
 import type { Context, Message, Tool } from "@earendil-works/pi-ai";
 
+import type { SubagentRole } from "@liveagent/ui/lib/settings";
 import type {
   SubagentIdentity,
   SubagentRunSummary,
@@ -12,6 +13,8 @@ export function buildSubagentSystemPrompt(params: {
   spec: SubagentSpec;
   identity: SubagentIdentity;
   template?: SubagentTemplate;
+  /** 配置角色：角色提示词作为长期身份，叠加在模板提示词之前。 */
+  role?: SubagentRole;
   worktree?: SubagentWorktreeInfo;
   agentIndex?: number;
   agentTotal?: number;
@@ -25,6 +28,7 @@ export function buildSubagentSystemPrompt(params: {
       : "standalone";
   const identityPrompt = params.identity.identityPrompt.trim();
   const templatePrompt = params.template?.prompt.trim();
+  const rolePrompt = params.role?.prompt.trim();
 
   const identityBlock = [
     `You are ${name}, a named delegated LiveAgent subagent.`,
@@ -42,8 +46,10 @@ export function buildSubagentSystemPrompt(params: {
     params.template
       ? `- Configured template: ${params.template.name} (${params.template.id})`
       : null,
+    params.role ? `- Configured role: ${params.role.name} (${params.role.id})` : null,
     "Keep this identity across resumed turns. Work as this named agent, not as the parent agent or the end user.",
     identityPrompt ? `\nIdentity instructions:\n${identityPrompt}` : null,
+    rolePrompt ? `\nRole instructions:\n${rolePrompt}` : null,
     templatePrompt ? `\nConfigured template instructions:\n${templatePrompt}` : null,
   ]
     .filter((line): line is string => line !== null)
@@ -138,6 +144,7 @@ export function buildSubagentContext(params: {
   spec: SubagentSpec;
   identity: SubagentIdentity;
   template?: SubagentTemplate;
+  role?: SubagentRole;
   worktree?: SubagentWorktreeInfo;
   tools: Tool[];
   agentIndex?: number;
@@ -150,6 +157,7 @@ export function buildSubagentContext(params: {
       spec: params.spec,
       identity: params.identity,
       template: params.template,
+      role: params.role,
       worktree: params.worktree,
       agentIndex: params.agentIndex,
       agentTotal: params.agentTotal,

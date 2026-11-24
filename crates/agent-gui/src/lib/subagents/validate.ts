@@ -1,4 +1,6 @@
+import type { SubagentRole } from "@liveagent/ui/lib/settings";
 import { issue, type SubagentIssue } from "./errors";
+import { type RoleMatch, resolveRoleRef, resolveSubagentRole } from "./roleRouting";
 import {
   DEFAULT_CONCURRENCY,
   MAX_AGENTS,
@@ -17,6 +19,10 @@ export type ResolvedSubagentSpec = {
   spec: SubagentSpec;
   existingIdentity?: SubagentIdentity;
   template?: SubagentTemplate;
+  /** 解析到的配置角色（显式点名或强项兜底）。 */
+  role?: SubagentRole;
+  /** 强项兜底命中时带上匹配详情，卡片据此解释“为什么是它”。 */
+  roleMatch?: RoleMatch;
 };
 
 export type ParsedSubagentBatch = {
@@ -137,6 +143,8 @@ export function parseSubagentBatch(
   options: {
     identities: Map<string, SubagentIdentity>;
     templates: SubagentTemplate[];
+    /** 配置的角色表（settings.system.subagentRoles）；缺省时退回旧的自由文本 role。 */
+    roles?: SubagentRole[];
     /** Plan mode:强制一切子代理 readonly(worktree 请求成为错误而非静默降级)。 */
     forceReadonly?: boolean;
   },
@@ -270,6 +278,17 @@ export function parseSubagentBatch(
       }
     }
 
+    // 角色解析：显式点名 → 配置角色；没点名的新 agent → 按强项兜底。
+    // 复用已有身份时不自动改派（续跑被静默换人比"强项没匹配上"更难查）。
+    const explicitRole = resolveRoleRef(options.roles, role);
+    const resolvedRole = existingIdentity
+      ? explicitRole
+        ? { role: explicitRole }
+        : undefined
+      : resolveSubagentRole({ roles: options.roles, roleRef: role, prompt });
+    const effectiveRole = resolvedRole?.role;
+    const roleMatch = resolvedRole && "match" in resolvedRole ? resolvedRole.match : undefined;
+
     const rawMode = optionalString(entry.mode);
     let mode: SubagentMode;
     if (rawMode) {
@@ -300,7 +319,7 @@ export function parseSubagentBatch(
       // 缺省也强制 readonly:复用的 worktree 身份在 plan mode 里同样只读。
       mode = "readonly";
     } else {
-      mode = existingIdentity?.lastMode ?? "readonly";
+      mode = existingIdentity?.lastMode ?? effectiveRole?.mode ?? "readonly";
     }
 
     const rawApplyPolicy = optionalString(entry.apply_policy);
@@ -356,7 +375,8 @@ export function parseSubagentBatch(
         id,
         prompt,
         name,
-        role,
+        role: effectiveRole?.name ?? role,
+        roleId: effectiveRole?.id,
         identity: identityText,
         templateId: template?.id ?? existingIdentity?.templateId,
         mode,
@@ -367,6 +387,8 @@ export function parseSubagentBatch(
       },
       existingIdentity,
       template,
+      role: effectiveRole,
+      roleMatch,
     });
   }
 

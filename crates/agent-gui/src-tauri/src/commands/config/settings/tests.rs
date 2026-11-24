@@ -58,6 +58,40 @@ mod tests {
     }
 
     #[test]
+    fn save_system_persists_subagent_roles_across_reopen() {
+        let temp = tempfile::tempdir().expect("temp database");
+        let path = temp.path().join("settings.sqlite");
+        let roles = json!([
+            {
+                "id": "bigfish",
+                "name": "大肥鱼",
+                "description": "前端与样式",
+                "strengths": ["前端", "React"],
+                "prompt": "你负责前端。",
+                "followSessionModel": false,
+                "providerId": "provider-1",
+                "model": "model-x",
+                "mode": "worktree",
+                "enabled": true
+            }
+        ]);
+        {
+            let mut conn = Connection::open(&path).expect("open database");
+            initialize_schema(&conn).expect("initialize database");
+            save_system_with_default_workdir(
+                &mut conn,
+                json!({ "subagentRoles": roles }),
+                "/workspace/default",
+            )
+            .expect("save subagent roles");
+        }
+        let conn = Connection::open(&path).expect("reopen database");
+        let loaded = load_system(&conn).expect("load system settings").expect("settings");
+        // 角色表必须在 system 保存白名单里，否则重启即丢（历史坑：工作空间资源设置）。
+        assert_eq!(loaded.get(SYSTEM_SUBAGENT_ROLES_KEY), Some(&roles));
+    }
+
+    #[test]
     fn initialize_schema_creates_all_tables() {
         let conn = open_memory_db();
 

@@ -404,6 +404,8 @@ export type SystemSettings = {
   // in the merged list but render disabled and can never be active.
   archivedWorkspaceProjectPaths: string[];
   workspaceResourceSettings: Record<string, WorkspaceResourceSettings>;
+  /** 子代理角色表（可多个启用）。见 [`SubagentRole`]。 */
+  subagentRoles: SubagentRole[];
   systemProxy: SystemProxyConfig;
   /** 会话类系统通知的四项偏好（默认全开）。见 lib/system/notifications.ts。 */
   notifications: NotificationSettings;
@@ -590,7 +592,6 @@ export type ProviderModelConfig = {
    * 缺失 = 不允许；只有显式勾选并且模型处于启用状态才进候选列表。
    * 一个都没勾时这类任务回落到「当前会话模型」。
    */
-  allowModelInvocation?: boolean;
   /**
    * 生图模型的默认生成参数（仅 `CustomProvider.kind === "image"` 有意义）。
    * 取值按协议白名单校验，见 `lib/settings/imageGeneration.ts`：
@@ -636,6 +637,35 @@ export type AgentPromptTemplate = {
   name: string;
   description: string;
   prompt: string;
+  enabled: boolean;
+};
+
+export type SubagentRoleMode = "readonly" | "worktree";
+
+/**
+ * 子代理「角色」：一个有名字、有强项、绑定模型的长期身份。
+ *
+ * 与 [`AgentPromptTemplate`] 的分工：模板只是一段可复用的提示词；角色是"编制内的同事"，
+ * 主会话可以按名字点名（`Agent(role: "大肥鱼")`），也可以由强项自动路由。
+ */
+export type SubagentRole = {
+  id: string;
+  /** 点名用的显示名，例如「大肥鱼」；Agent 工具的 role 参数接受 id 或这个名字。 */
+  name: string;
+  /** 一句话职责，进 Agent 工具的 roster 供主模型选择。 */
+  description: string;
+  /** 强项标签（如 前端/后端/图像），自动路由按它匹配任务。 */
+  strengths: string[];
+  /** 角色提示词：作为子代理的长期身份（与模板提示词叠加）。 */
+  prompt: string;
+  /** true = 跟随主会话模型（默认）；false = 用下面的 providerId/model。 */
+  followSessionModel: boolean;
+  /** `CustomProvider.id`；followSessionModel 时为空。 */
+  providerId: string;
+  /** 模型名；followSessionModel 时为空。 */
+  model: string;
+  /** 该角色派发子代理时的默认模式；显式 mode 参数优先。 */
+  mode: SubagentRoleMode;
   enabled: boolean;
 };
 

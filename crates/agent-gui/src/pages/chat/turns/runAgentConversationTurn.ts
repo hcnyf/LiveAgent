@@ -85,7 +85,7 @@ import {
   type SubagentConversationStore,
   type SubagentTemplate,
 } from "../../../lib/subagents";
-import { buildSubagentModelCandidates } from "../../../lib/subagents/modelCandidates";
+import { buildSubagentRoleRuntimes } from "../../../lib/subagents/roleRuntimes";
 import type { AdditionalProjectRoot } from "../../../lib/tools/additionalProjectRoots";
 import { buildBuiltinToolRegistry } from "../../../lib/tools/builtinRegistry";
 import type { BuiltinToolExecutionContext } from "../../../lib/tools/builtinTypes";
@@ -299,6 +299,8 @@ export type RunAgentConversationTurnParams = {
     baseDirs: string[];
   }) => void | Promise<void>;
   agentTemplates: AppSettings["agents"];
+  /** 配置的子代理角色（settings.system.subagentRoles）。 */
+  subagentRoles: AppSettings["system"]["subagentRoles"];
   getMcpSettings: () => AppSettings["mcp"];
   /** 工具审批策略的实时读取(权威 settingsRef,非 turn 级快照),缺省视为空表。 */
   getToolPolicies?: () => AppSettings["system"]["toolPolicies"];
@@ -407,6 +409,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     skillAccessPolicy,
     onManagedSkillsChanged,
     agentTemplates,
+    subagentRoles,
     getMcpSettings,
     getToolPolicies,
     getImageProviders,
@@ -681,10 +684,10 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
           providerId,
           model,
           runtime,
-          // 「允许模型调用」候选：子代理先用会话模型，失败再按这个列表换人。
-          // getImageProviders 返回的就是全部 customProviders（历史命名），直接复用它，
-          // 免得再加一条同值的 getter 通道。
-          modelCandidates: buildSubagentModelCandidates(getImageProviders?.()),
+          // 角色决定子代理的提示词与模型；跟随主会话的角色不产生 runtime override。
+          // getImageProviders 返回的就是全部 customProviders（历史命名），直接复用它。
+          roles: subagentRoles,
+          roleRuntimes: buildSubagentRoleRuntimes(subagentRoles, getImageProviders?.()),
           sessionId,
           templates: enabledSubagentTemplates(agentTemplates),
           store: subagentStore,
