@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
+
+const loader = createTsModuleLoader();
+const {
+  buildSubagentCanvasNodes,
+  clampSubagentCanvasScale,
+  collectSubagentCanvasGroups,
+  layoutSubagentCanvas,
+  subagentCanvasStructureKey,
+  SUBAGENT_CANVAS_METRICS,
+  SUBAGENT_CANVAS_MAX_SCALE,
+  SUBAGENT_CANVAS_MIN_SCALE,
+} = loader.loadModule("@liveagent/ui/lib/chat/subagentCanvas.ts");
+
+function card(overrides) {
+  return {
+    toolCall: {
+      id: overrides.id,
+      name: "Agent",
+      arguments: {
+        subagent_card: true,
+        parent_tool_call_id: overrides.parentToolCallId,
+        index: overrides.index,
+        total: overrides.total ?? 2,
+        id: overrides.id,
+        name: overrides.name ?? `agent-${overrides.index}`,
+        prompt: overrides.prompt ?? "做点事",
+      },
+    },
+    toolResult: overrides.result,
+  };
+}
+
+test("layout stacks children and centres the parent on their middle", () => {
+  const layout = layoutSubagentCanvas(3);
+  const m = SUBAGENT_CANVAS_METRICS;
+
+  assert.equal(layout.children.length, 3);
+  assert.equal(layout.edges.length, 3);
+  // 子节点等距、从 padding 开始。
+  assert.equal(layout.children[0].y, m.padding);
+  assert.equal(layout.children[1].y, m.padding + m.childHeight + m.gapY);
+  assert.equal(layout.children[2].x, m.padding + m.parentWidth + m.gapX);
+  // 父节点在子节点整体高度的中线上。
+  const childrenMiddle =
+    (layout.children[0].y + layout.children[2].y + layout.children[2].height) / 2;
+  assert.equal(layout.parent.y + layout.parent.height / 2, childrenMiddle);
+  // 画布尺寸包住所有节点。
+  assert.equal(
+    layout.width,
+    m.padding * 2 + m.parentWidth + m.gapX + m.childWidth,
+  );
+  assert.ok(layout.height > layout.children[2].y);
+});
+
+test("layout handles zero and one child without negative geometry", () => {
+  for (const count of [0, 1]) {
+    const layout = layoutSubagentCanvas(count);
+    assert.equal(layout.children.length, count);
+    assert.ok(layout.width > 0);
+    assert.ok(layout.height > 0);
+    assert.ok(layout.parent.y >= SUBAGENT_CANVAS_METRICS.padding);
+  }
+});
+
+test("scale clamps to the supported range", () => {
+  assert.equal(clampSubagentCanvasScale(0.1), SUBAGENT_CANVAS_MIN_SCALE);
+  assert.equal(clampSubagentCanvasScale(9), SUBAGENT_CANVAS_MAX_SCALE);
+  // 浮点步进不攒尾差。
+  assert.equal(clampSubagentCanvasScale(0.1 + 0.2 + 0.5), 0.8);
+  assert.equal(clampSubagentCanvasScale(Number.NaN), 1);
+});
+
+test("nodes prefer the final report and fall back to streaming arguments", () => {
+  const nodes = buildSubagentCanvasNodes([
+    card({
+      id: "b",
+      parentToolCallId: "call-1",
+      index: 2,
+      name: "千千",
+      prompt: "画精灵图",
+      result: {
+        details: {
+          kind: "subagent_card",
+          agent: {
+            id: "agent-2",
+            name: "千千",
+            prompt: "画精灵图",
+            status: "completed",
+            rounds: 4,
+            toolCalls: 9,
+          },
+        },
+      },
+    }),
+    card({ id: "a", parentToolCallId: "call-1", index: 1, name: "Lexora", prompt: "先探路" }),
+  ]);
+
+  // 按 1 基 index 排序。
+  assert.deepEqual(
+    nodes.map((node) => [node.index, node.name]),
+    [
+      [1, "Lexora"],
+      [2, "千千"],
+    ],
+  );
+  assert.equal(nodes[0].status, "running");
+  assert.equal(nodes[1].status, "completed");
+  assert.equal(nodes[1].rounds, 4);
+  assert.equal(nodes[1].toolCalls, 9);
+  assert.equal(nodes[1].task, "画精灵图");
+});
+
+test("grouping marks only the first card of a parent call as the canvas host", () => {
+  const lookup = collectSubagentCanvasGroups([
+    {
+      round: 1,
+      blocks: [
+        { kind: "tool", item: card({ id: "a", parentToolCallId: "call-1", index: 1 }) },
+        { kind: "tool", item: card({ id: "b", parentToolCallId: "call-1", index: 2 }) },
+        { kind: "text", text: "跑完了" },
+        { kind: "tool", item: card({ id: "c", parentToolCallId: "call-2", index: 1 }) },
+      ],
+    },
+  ]);
+
+  assert.equal(lookup.size, 3);
+  assert.equal(lookup.get("a").first, true);
+  assert.equal(lookup.get("b").first, false);
+  assert.equal(lookup.get("c").first, true);
+  // 同一父调用的两张卡共享同一个 group 引用（画布只渲染一次）。
+  assert.equal(lookup.get("a").group, lookup.get("b").group);
+  assert.equal(lookup.get("a").group.nodes.length, 2);
+});
+
+test("cards without a parent id group per round segment instead of per card", () => {
+  const lookup = collectSubagentCanvasGroups([
+    {
+      round: 7,
+      blocks: [
+        { kind: "tool", item: card({ id: "a", index: 1 }) },
+        { kind: "tool", item: card({ id: "b", index: 2 }) },
+        { kind: "text", text: "中间写了句话" },
+        { kind: "tool", item: card({ id: "c", index: 1 }) },
+      ],
+    },
+  ]);
+
+  assert.equal(lookup.get("a").first, true);
+  assert.equal(lookup.get("b").first, false);
+  // 被正文打断后另起一组，避免把两次独立调用画进同一块画布。
+  assert.equal(lookup.get("c").first, true);
+  assert.notEqual(lookup.get("a").group, lookup.get("c").group);
+});
+
+test("structure key stays stable across streamed round rebuilds", () => {
+  const round = () => ({
+    round: 1,
+    blocks: [
+      { kind: "tool", item: card({ id: "a", parentToolCallId: "call-1", index: 1 }) },
+      { kind: "tool", item: card({ id: "b", parentToolCallId: "call-1", index: 2 }) },
+    ],
+  });
+  const first = subagentCanvasStructureKey([round()]);
+  // 流式每帧都会重建数组/对象，但卡片结构没变 → 签名必须相同（否则上下文每帧换引用）。
+  assert.equal(subagentCanvasStructureKey([round()]), first);
+
+  const withResult = round();
+  withResult.blocks[0].item = card({
+    id: "a",
+    parentToolCallId: "call-1",
+    index: 1,
+    result: { details: { kind: "subagent_card", agent: { id: "agent-1", status: "completed" } } },
+  });
+  assert.notEqual(subagentCanvasStructureKey([withResult]), first);
+});
+
+test("structure key is empty without subagent cards", () => {
+  assert.equal(
+    subagentCanvasStructureKey([{ round: 1, blocks: [{ kind: "text", text: "hi" }] }]),
+    "",
+  );
+});

@@ -1,3 +1,4 @@
+import { useSubagentDetailOpener } from "@liveagent/adapters/assistantBubble";
 import { CompactingText } from "@liveagent/ui/components/chat/AssistantStatus";
 import { AssistantWorkTrace } from "@liveagent/ui/components/chat/AssistantWorkTrace";
 import { HostedSearchGroupView } from "@liveagent/ui/components/chat/HostedSearchGroupView";
@@ -8,8 +9,13 @@ import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ToolTraceItem, UiRound } from "@liveagent/ui/lib/chat/assistantBubbleAdapter";
 import { normalizeLiveToolStatus } from "@liveagent/ui/lib/chat/assistantStatus";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
+import {
+  collectSubagentCanvasGroups,
+  type SubagentCanvasLookupEntry,
+  subagentCanvasStructureKey,
+} from "@liveagent/ui/lib/chat/subagentCanvas";
 import { cn } from "@liveagent/ui/lib/shared/utils";
-import { Fragment, memo, type ReactNode, useMemo } from "react";
+import { Fragment, memo, type ReactNode, useMemo, useRef } from "react";
 import { PreviewArtifactsRow } from "../PreviewArtifactsRow";
 import { WorkProcessOlderEntries } from "../WorkProcessOlderEntries";
 import { WorkProcessRow } from "../WorkProcessRow";
@@ -31,6 +37,11 @@ import {
   segmentWorkEntries,
 } from "./assistantBubbleUtils";
 import { CompactionSeamRow } from "./CompactionSeamRow";
+import {
+  SubagentCanvas,
+  SubagentCanvasLookupProvider,
+  useSubagentCanvasLookup,
+} from "./SubagentCanvas";
 import { ThinkingDisclosure } from "./ThinkingDisclosure";
 import { MemoToolCallItem } from "./ToolCallItem";
 import { getNativeDisplayImagePayload, NativeDisplayImageBlock } from "./ToolImages";
@@ -72,6 +83,7 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
   workdir?: string;
   onOpenFileLink?: (link: ChatFileLink) => void;
 }) {
+  const subagentCanvasLookup = useSubagentCanvasLookup();
   const {
     block,
     isLive,
@@ -120,10 +132,21 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
       content = null;
     } else {
       const isSubagentCard = isSubagentCardToolCall(block.item.toolCall);
+      const canvasEntry: SubagentCanvasLookupEntry | undefined = isSubagentCard
+        ? subagentCanvasLookup?.get(block.item.toolCall.id)
+        : undefined;
       const toolIsRunning = Boolean(
         isLive && block.item.toolCall.id && runningToolCallIds.includes(block.item.toolCall.id),
       );
-      content = (
+      content = canvasEntry ? (
+        canvasEntry.first ? (
+          <SubagentCanvas
+            group={canvasEntry.group}
+            readOnly={readOnly}
+            redactToolContent={redactToolContent}
+          />
+        ) : null
+      ) : (
         <MemoToolCallItem
           item={block.item}
           isRunning={toolIsRunning}
@@ -319,6 +342,20 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
     () => segmentWorkEntries(layout.work, { activeKey: collapsedTailEntry?.key ?? null }),
     [collapsedTailEntry, layout.work],
   );
+  // 子代理画布只在宿主能给「打开详情」动作时才接管渲染；WebUI 保持旧的会话内父子树。
+  const openSubagentDetail = useSubagentDetailOpener();
+  // 流式时 `rounds` 每帧都换新数组：分组只按「子代理卡片的结构签名」重建，
+  // 否则上下文每帧变引用，会把整轮被 memo 的工具行全部拖着重渲染。
+  const subagentStructureKey = useMemo(() => subagentCanvasStructureKey(rounds), [rounds]);
+  const roundsRef = useRef(rounds);
+  roundsRef.current = rounds;
+  const subagentCanvasLookup = useMemo(
+    () =>
+      openSubagentDetail && subagentStructureKey
+        ? collectSubagentCanvasGroups(roundsRef.current)
+        : null,
+    [openSubagentDetail, subagentStructureKey],
+  );
 
   if (!showWorkTrace && layout.interaction.length === 0 && layout.answer.length === 0) return null;
 
@@ -348,52 +385,54 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
   );
 
   return (
-    <div className="space-y-2">
-      {showWorkTrace ? (
-        <AssistantWorkTrace
-          attentionRequired={attentionRequired}
-          awaitingDecision={attentionRequired}
-          collapseAfterAnswer={layout.answer.length > 0}
-          collapsedTail={collapsedTailEntry ? renderEntry(collapsedTailEntry, true) : null}
-          durationMs={durationMs}
-          hasDetails={layout.work.length > 0 || showDetailedStatus}
-          running={running}
-          startedAtMs={startedAtMs}
-        >
-          {workSegments.map((segment) =>
-            segment.kind === "process" ? (
-              <WorkProcessRow
-                key={segment.key}
-                label={formatWorkCountsLabel(countWorkEntries(segment.entries), t, locale)}
-                running={segment.running}
-                hasOutputAfter={segment.hasOutputAfter}
-              >
-                {segment.hiddenEntries.length > 0 ? (
-                  <WorkProcessOlderEntries count={segment.hiddenEntries.length}>
-                    {() => segment.hiddenEntries.map((entry) => renderEntry(entry, true))}
-                  </WorkProcessOlderEntries>
-                ) : null}
-                {segment.visibleEntries.map((entry) => renderEntry(entry, true))}
-              </WorkProcessRow>
-            ) : (
-              <Fragment key={segment.key}>{renderEntry(segment.entry, true)}</Fragment>
-            ),
-          )}
-          {showDetailedStatus ? (
-            <div className="py-1.5">
-              <CompactingText progress={normalizedToolStatus} />
-            </div>
-          ) : null}
-        </AssistantWorkTrace>
-      ) : null}
+    <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
+      <div className="space-y-2">
+        {showWorkTrace ? (
+          <AssistantWorkTrace
+            attentionRequired={attentionRequired}
+            awaitingDecision={attentionRequired}
+            collapseAfterAnswer={layout.answer.length > 0}
+            collapsedTail={collapsedTailEntry ? renderEntry(collapsedTailEntry, true) : null}
+            durationMs={durationMs}
+            hasDetails={layout.work.length > 0 || showDetailedStatus}
+            running={running}
+            startedAtMs={startedAtMs}
+          >
+            {workSegments.map((segment) =>
+              segment.kind === "process" ? (
+                <WorkProcessRow
+                  key={segment.key}
+                  label={formatWorkCountsLabel(countWorkEntries(segment.entries), t, locale)}
+                  running={segment.running}
+                  hasOutputAfter={segment.hasOutputAfter}
+                >
+                  {segment.hiddenEntries.length > 0 ? (
+                    <WorkProcessOlderEntries count={segment.hiddenEntries.length}>
+                      {() => segment.hiddenEntries.map((entry) => renderEntry(entry, true))}
+                    </WorkProcessOlderEntries>
+                  ) : null}
+                  {segment.visibleEntries.map((entry) => renderEntry(entry, true))}
+                </WorkProcessRow>
+              ) : (
+                <Fragment key={segment.key}>{renderEntry(segment.entry, true)}</Fragment>
+              ),
+            )}
+            {showDetailedStatus ? (
+              <div className="py-1.5">
+                <CompactingText progress={normalizedToolStatus} />
+              </div>
+            ) : null}
+          </AssistantWorkTrace>
+        ) : null}
 
-      {layout.interaction.map((entry) => renderEntry(entry, false, true))}
-      {layout.answer.map((entry) => renderEntry(entry, false))}
-      {previewArtifacts.length > 0 && !redactToolContent ? (
-        <PreviewArtifactsRow items={previewArtifacts} readOnly={readOnly} />
-      ) : null}
-      {running ? <LiveSparkle paused={attentionRequired} /> : null}
-    </div>
+        {layout.interaction.map((entry) => renderEntry(entry, false, true))}
+        {layout.answer.map((entry) => renderEntry(entry, false))}
+        {previewArtifacts.length > 0 && !redactToolContent ? (
+          <PreviewArtifactsRow items={previewArtifacts} readOnly={readOnly} />
+        ) : null}
+        {running ? <LiveSparkle paused={attentionRequired} /> : null}
+      </div>
+    </SubagentCanvasLookupProvider>
   );
 });
 

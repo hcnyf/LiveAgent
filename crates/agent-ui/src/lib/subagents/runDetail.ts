@@ -30,6 +30,10 @@ export type SubagentRunDetail = {
   status?: string;
   rounds?: number;
   toolCalls?: number;
+  /** 运行起点（毫秒时间戳）；拿不到就不显示用时。 */
+  startedAt?: number;
+  /** 已结束运行的耗时；运行中由展示层按 startedAt 现算。 */
+  durationMs?: number;
   steps: readonly SubagentRunStep[];
 };
 
@@ -121,6 +125,10 @@ export type SubagentRunDetailMeta = {
   status?: string;
   rounds?: number;
   toolCalls?: number;
+  /** 运行起点（毫秒时间戳）：画布节点按它现算「已用时」。 */
+  startedAt?: number;
+  /** 已结束运行的耗时；运行中由调用方按 startedAt 现算。 */
+  durationMs?: number;
 };
 
 export function buildSubagentRunDetail(
@@ -131,6 +139,8 @@ export function buildSubagentRunDetail(
     status: meta.status,
     rounds: meta.rounds,
     toolCalls: meta.toolCalls,
+    startedAt: meta.startedAt,
+    durationMs: meta.durationMs,
     steps: extractSubagentRunSteps(messages),
   };
 }

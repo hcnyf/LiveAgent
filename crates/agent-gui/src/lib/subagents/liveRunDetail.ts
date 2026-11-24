@@ -3,6 +3,7 @@ import {
   type SubagentRunDetail,
 } from "@liveagent/ui/lib/subagents/runDetail";
 import type { SubagentConversationStore } from "./store";
+import type { SubagentRunSummary } from "./types";
 
 /**
  * 子代理「运行过程」的桌面侧取数。
@@ -87,6 +88,11 @@ async function loadDetail(agentId: string, parentToolCallId: string, agentIndex:
       status: summary.status,
       rounds: summary.roundCount,
       toolCalls: summary.toolCallCount,
+      startedAt: summary.startedAt,
+      durationMs:
+        summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
+          ? summary.endedAt - summary.startedAt
+          : undefined,
     });
     const previous = states.get(agentId);
     states.set(agentId, { detail, loading: false });
@@ -136,4 +142,19 @@ export function trackSubagentRunDetail(params: {
 
 export function untrackSubagentRunDetail(agentId: string) {
   stopPolling(agentId);
+}
+
+/** 当前会话的子代理 store（随会话切换由宿主注册）；详情面板复用它读完整消息。 */
+export function getSubagentRunStore(): SubagentConversationStore | null {
+  return source?.() ?? null;
+}
+
+/** 按 `parentToolCallId + agentIndex` 找最近一次运行摘要（store 只保留最新一次）。 */
+export function findSubagentRunSummary(
+  parentToolCallId: string,
+  agentIndex: number,
+): SubagentRunSummary | undefined {
+  const store = source?.() ?? null;
+  if (!store) return undefined;
+  return resolveRunSummary(store, runKey(parentToolCallId, agentIndex));
 }

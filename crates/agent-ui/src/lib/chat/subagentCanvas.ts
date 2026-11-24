@@ -1,0 +1,274 @@
+import type { ToolTraceItem, UiRound } from "@liveagent/ui/lib/chat/uiMessages";
+import type { SubagentCardDetails } from "@liveagent/ui/lib/subagents/protocol";
+
+/**
+ * 子代理画布的纯数据 / 布局层。
+ *
+ * 图 1 的形态：父节点（主会话）在左，子代理节点在右、上下等距排开，用折线连接。
+ * 这里只算坐标（可单测），缩放/交互在组件里，不碰 DOM。
+ *
+ * 视觉常量与组件里的尺寸必须一致：节点用绝对定位摆到这里给出的 rect 上。
+ */
+export const SUBAGENT_CANVAS_METRICS = {
+  padding: 16,
+  parentWidth: 208,
+  parentHeight: 88,
+  childWidth: 368,
+  childHeight: 104,
+  gapX: 64,
+  gapY: 12,
+} as const;
+
+export const SUBAGENT_CANVAS_MIN_SCALE = 0.6;
+export const SUBAGENT_CANVAS_MAX_SCALE = 1.4;
+export const SUBAGENT_CANVAS_SCALE_STEP = 0.1;
+
+export type SubagentCanvasStatus = "running" | "completed" | "failed" | "cancelled";
+
+/** 画布上的一枚子代理节点（与 `toolCall.arguments` / 终态报告对齐后的展示态）。 */
+export type SubagentCanvasNode = {
+  /** 渲染 key：优先工具调用 id。 */
+  key: string;
+  /** 1 基序号，与 `#1` 标题一致。 */
+  index: number;
+  total: number;
+  name: string;
+  task: string;
+  agentId: string;
+  parentToolCallId: string;
+  status: SubagentCanvasStatus;
+  rounds: number;
+  toolCalls: number;
+};
+
+export type SubagentCanvasGroup = {
+  /** 同一次 Agent 调用 fan-out 出来的全部卡片。 */
+  parentToolCallId: string;
+  items: ToolTraceItem[];
+  nodes: SubagentCanvasNode[];
+};
+
+export type SubagentCanvasLookupEntry = {
+  group: SubagentCanvasGroup;
+  /** 组内第一张卡片负责渲染整块画布，其余渲染 null。 */
+  first: boolean;
+};
+
+export type SubagentCanvasRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type SubagentCanvasLayout = {
+  width: number;
+  height: number;
+  parent: SubagentCanvasRect;
+  children: SubagentCanvasRect[];
+  edges: string[];
+};
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function positiveInteger(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : fallback;
+}
+
+function normalizeStatus(value: unknown, hasResult: boolean): SubagentCanvasStatus {
+  switch (value) {
+    case "completed":
+    case "complete":
+    case "succeeded":
+      return "completed";
+    case "failed":
+    case "error":
+      return "failed";
+    case "cancelled":
+    case "canceled":
+    case "aborted":
+      return "cancelled";
+    default:
+      return hasResult ? "completed" : "running";
+  }
+}
+
+/** 工具调用 + 终态报告 → 画布节点。缺字段一律走兜底，不抛错。 */
+export function buildSubagentCanvasNodes(items: readonly ToolTraceItem[]): SubagentCanvasNode[] {
+  const nodes = items.map((item, position) => {
+    const args = item.toolCall.arguments ?? {};
+    const details = item.toolResult?.details as Partial<SubagentCardDetails> | undefined;
+    const agent = details?.kind === "subagent_card" ? details.agent : undefined;
+    const name = text(agent?.name) || text(args.name) || text(args.id);
+    const task = text(agent?.prompt) || text(args.prompt);
+    return {
+      key: item.toolCall.id || `subagent-${position}`,
+      index: positiveInteger(args.index, position + 1),
+      total: positiveInteger(args.total, items.length),
+      name,
+      task,
+      agentId: text(agent?.id) || text(args.id),
+      parentToolCallId: text(args.parent_tool_call_id),
+      status: normalizeStatus(agent?.status, Boolean(item.toolResult)),
+      rounds: positiveInteger(agent?.rounds, 0),
+      toolCalls: positiveInteger(agent?.toolCalls, 0),
+      position,
+    };
+  });
+
+  return nodes
+    .sort((a, b) => (a.index === b.index ? a.position - b.position : a.index - b.index))
+    .map(({ position: _position, ...node }) => node);
+}
+
+/**
+ * 父节点在子节点整体高度的中线；子节点从顶部等距排开。
+ *
+ * 没有任何子节点时仍给出一个可渲染的画布（父节点 + 空高度），调用方决定是否显示。
+ */
+export function layoutSubagentCanvas(count: number): SubagentCanvasLayout {
+  const m = SUBAGENT_CANVAS_METRICS;
+  const childCount = Math.max(count, 0);
+  const childrenHeight =
+    childCount === 0 ? 0 : childCount * m.childHeight + (childCount - 1) * m.gapY;
+  const contentHeight = Math.max(childrenHeight, m.parentHeight);
+  const width = m.padding * 2 + m.parentWidth + m.gapX + m.childWidth;
+  const height = m.padding * 2 + contentHeight;
+
+  const parentX = m.padding;
+  const parentY = m.padding + (contentHeight - m.parentHeight) / 2;
+  const parent: SubagentCanvasRect = {
+    x: parentX,
+    y: parentY,
+    width: m.parentWidth,
+    height: m.parentHeight,
+  };
+
+  const childX = m.padding + m.parentWidth + m.gapX;
+  const children: SubagentCanvasRect[] = Array.from({ length: childCount }, (_, index) => ({
+    x: childX,
+    y: m.padding + index * (m.childHeight + m.gapY),
+    width: m.childWidth,
+    height: m.childHeight,
+  }));
+
+  const midX = parentX + m.parentWidth + m.gapX / 2;
+  const parentCenterY = parent.y + parent.height / 2;
+  const edges = children.map((rect) => {
+    const centerY = rect.y + rect.height / 2;
+    return [
+      `M ${parentX + m.parentWidth} ${parentCenterY}`,
+      `L ${midX} ${parentCenterY}`,
+      `L ${midX} ${centerY}`,
+      `L ${rect.x} ${centerY}`,
+    ].join(" ");
+  });
+
+  return { width, height, parent, children, edges };
+}
+
+export function clampSubagentCanvasScale(scale: number): number {
+  if (!Number.isFinite(scale)) return 1;
+  const clamped = Math.min(SUBAGENT_CANVAS_MAX_SCALE, Math.max(SUBAGENT_CANVAS_MIN_SCALE, scale));
+  // 浮点步进会攒出 0.7000000000000001 这类值，统一收敛到两位小数。
+  return Math.round(clamped * 100) / 100;
+}
+
+/**
+ * 子代理卡片的「结构签名」：只要卡片集合、序号、名字、任务长度与是否已有结果没变，
+ * 签名就不变。
+ *
+ * 用途：流式输出时每一帧都会产出新的 `rounds` 数组，如果直接拿 `rounds` 当 memo 依赖，
+ * 分组 Map 每帧都换引用 → 上下文一变，整轮被 memo 住的工具行全部重渲染。用这个签名当
+ * 依赖，画布回调只会在子代理卡片真的变化时才重建。
+ */
+export function subagentCanvasStructureKey(rounds: readonly UiRound[]): string {
+  const parts: string[] = [];
+  for (const round of rounds) {
+    for (const block of round.blocks) {
+      if (block.kind !== "tool") continue;
+      const args = block.item.toolCall.arguments;
+      if (!args || args.subagent_card !== true) continue;
+      const prompt = typeof args.prompt === "string" ? args.prompt.length : 0;
+      parts.push(
+        [
+          block.item.toolCall.id,
+          String(args.index ?? ""),
+          String(args.total ?? ""),
+          String(args.name ?? ""),
+          String(args.id ?? ""),
+          String(args.parent_tool_call_id ?? ""),
+          String(prompt),
+          block.item.toolResult ? "1" : "0",
+        ].join("|"),
+      );
+    }
+  }
+  return parts.join("\n");
+}
+
+/**
+ * 把一轮（或多轮）里的子代理卡片按父调用聚合。
+ *
+ * 同一 `parent_tool_call_id` 的卡片必须渲染成**一块**画布：只让组内第一张卡片出画布，
+ * 其余卡片渲染 null，否则并行 fan-out 会刷出 N 个父节点。
+ * 缺 `parent_tool_call_id` 时按同一轮内连续出现兜底成组。
+ */
+export function collectSubagentCanvasGroups(
+  rounds: readonly UiRound[],
+): Map<string, SubagentCanvasLookupEntry> {
+  const lookup = new Map<string, SubagentCanvasLookupEntry>();
+  const groups = new Map<string, ToolTraceItem[]>();
+  const order: string[] = [];
+  // 无 parent id 时用「轮次 + 同轮序号段」兜底；同一轮里被别的块打断就另起一组。
+  let syntheticSeq = 0;
+
+  for (const round of rounds) {
+    let syntheticKey: string | null = null;
+    for (const block of round.blocks) {
+      if (block.kind !== "tool") {
+        syntheticKey = null;
+        continue;
+      }
+      if (!isSubagentCard(block.item)) {
+        syntheticKey = null;
+        continue;
+      }
+      const explicit = text(block.item.toolCall.arguments?.parent_tool_call_id);
+      const key: string = explicit || (syntheticKey ?? `round-${round.round}-${syntheticSeq++}`);
+      if (!explicit) syntheticKey = key;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.push(block.item);
+      } else {
+        groups.set(key, [block.item]);
+        order.push(key);
+      }
+    }
+  }
+
+  for (const key of order) {
+    const items = groups.get(key);
+    if (!items || items.length === 0) continue;
+    const group: SubagentCanvasGroup = {
+      parentToolCallId: key,
+      items,
+      nodes: buildSubagentCanvasNodes(items),
+    };
+    items.forEach((item, position) => {
+      const toolCallId = item.toolCall.id;
+      if (!toolCallId) return;
+      lookup.set(toolCallId, { group, first: position === 0 });
+    });
+  }
+
+  return lookup;
+}
+
+function isSubagentCard(item: ToolTraceItem): boolean {
+  return item.toolCall.name === "Agent" && item.toolCall.arguments?.subagent_card === true;
+}

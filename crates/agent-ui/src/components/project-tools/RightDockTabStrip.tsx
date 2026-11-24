@@ -1,5 +1,13 @@
 import type { RightDockTabKind } from "@liveagent/app/lib/settings";
-import { Check, Columns2, Cpu, GripVertical, Terminal, X } from "@liveagent/ui/components/IconSet";
+import {
+  Bot,
+  Check,
+  Columns2,
+  Cpu,
+  GripVertical,
+  Terminal,
+  X,
+} from "@liveagent/ui/components/IconSet";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
@@ -76,6 +84,13 @@ type RightDockTabStripProps = {
   ) => void;
   /** Tab context-menu "open in split" for project tools. */
   onOpenToolInWorkbench?: (kind: RightDockLeasableToolKind) => void;
+  /**
+   * 子代理详情 tab：会话内动态生成，不进持久化的 tab 顺序，因此单独一组
+   * 状态/回调，而不是复用 `RightDockTabKind`。
+   */
+  activeSubagentTabId?: string | null;
+  onActivateSubagentTab?: (id: string) => void;
+  onCloseSubagentTab?: (id: string) => void;
 };
 
 // One descriptor per tab regardless of kind, so every tab shares a single
@@ -96,6 +111,8 @@ type DockTabDescriptor = {
   menuItems?: ReactNode;
   /** Overrides the default reorder pointer-down on the tab body (drag-out). */
   dragProps?: RightDockTabDragProps;
+  /** false 时不画拖拽把手（会话内的子代理 tab 不参与持久化排序）。 */
+  reorderable?: boolean;
   onActivate: () => void;
   onClose: () => void;
 };
@@ -130,6 +147,9 @@ export function RightDockTabStrip(props: RightDockTabStripProps) {
     onOpenTerminalInWorkbench,
     onToolTabDragStart,
     onOpenToolInWorkbench,
+    activeSubagentTabId = null,
+    onActivateSubagentTab,
+    onCloseSubagentTab,
   } = props;
   const { t } = useLocale();
   // One open menu at a time, keyed by tab id — the strip is a single row, so a
@@ -192,36 +212,38 @@ export function RightDockTabStrip(props: RightDockTabStripProps) {
             tab.onActivate();
           }}
         />
-        <span className="absolute left-0.5 top-1/2 z-10 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-          {tab.dragProps ? (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              type="button"
-              data-project-tools-tab-action="drag"
-              aria-label={t("workbench.dragPane")}
-              title={t("workbench.dragPane")}
-              className={cn(
-                "relative z-10 flex h-6 w-5 shrink-0 items-center justify-center",
-                "rounded text-muted-foreground/45 opacity-70 transition-[background-color,color,opacity]",
-                "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                "cursor-grab touch-none",
-                "hover:bg-background/80 hover:text-foreground hover:opacity-100 focus-visible:bg-background focus-visible:text-foreground focus-visible:opacity-100 active:cursor-grabbing",
-              )}
-              onPointerDown={(event) => {
-                // The reorder handle sits above the tab body and used to
-                // stopPropagation into beginTabDrag, so grabbing the only
-                // visible grip never extracted the session onto the canvas.
-                event.stopPropagation();
-                tab.dragProps?.onPointerDown(event);
-              }}
-            >
-              <GripVertical className="size-3.5" />
-            </Button>
-          ) : (
-            renderTabDragHandle(tab.id, tab.label)
-          )}
-        </span>
+        {tab.reorderable === false ? null : (
+          <span className="absolute left-0.5 top-1/2 z-10 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+            {tab.dragProps ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                type="button"
+                data-project-tools-tab-action="drag"
+                aria-label={t("workbench.dragPane")}
+                title={t("workbench.dragPane")}
+                className={cn(
+                  "relative z-10 flex h-6 w-5 shrink-0 items-center justify-center",
+                  "rounded text-muted-foreground/45 opacity-70 transition-[background-color,color,opacity]",
+                  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                  "cursor-grab touch-none",
+                  "hover:bg-background/80 hover:text-foreground hover:opacity-100 focus-visible:bg-background focus-visible:text-foreground focus-visible:opacity-100 active:cursor-grabbing",
+                )}
+                onPointerDown={(event) => {
+                  // The reorder handle sits above the tab body and used to
+                  // stopPropagation into beginTabDrag, so grabbing the only
+                  // visible grip never extracted the session onto the canvas.
+                  event.stopPropagation();
+                  tab.dragProps?.onPointerDown(event);
+                }}
+              >
+                <GripVertical className="size-3.5" />
+              </Button>
+            ) : (
+              renderTabDragHandle(tab.id, tab.label)
+            )}
+          </span>
+        )}
         <div
           aria-hidden="true"
           className={cn(
@@ -308,6 +330,20 @@ export function RightDockTabStrip(props: RightDockTabStripProps) {
             ...toolTabWorkbenchProps("backgroundTasks"),
             onActivate: () => onActivateTab(tab.id),
             onClose: onCloseBackgroundTasks,
+          });
+        }
+        if (tab.kind === "subagent") {
+          const label = `#${tab.subagent.index} ${tab.subagent.name}`.trim();
+          return renderDockTab({
+            id: tab.id,
+            label,
+            icon: <Bot className="size-3.5 shrink-0" />,
+            isActive: activeSubagentTabId === tab.subagent.id,
+            reorderable: false,
+            closeLabel: t("projectTools.close"),
+            closeTitle: `${t("projectTools.close")} ${label}`,
+            onActivate: () => onActivateSubagentTab?.(tab.subagent.id),
+            onClose: () => onCloseSubagentTab?.(tab.subagent.id),
           });
         }
         if (tab.kind !== "terminal") {

@@ -1,0 +1,131 @@
+import {
+  buildSubagentTranscript,
+  EMPTY_SUBAGENT_TRANSCRIPT_VIEW,
+  type SubagentTranscriptView,
+} from "@liveagent/ui/lib/subagents/transcript";
+import { findSubagentRunSummary, getSubagentRunStore } from "./liveRunDetail";
+
+/**
+ * 右侧 dock 的「子代理完整会话」取数。
+ *
+ * 与 `liveRunDetail`（会话内卡片的摘要过程）分开：
+ * - 这里要完整消息（含工具返回），只在详情 tab 打开时取，关掉即释放；
+ * - 键是 tab id（父调用 + agent 序号），`agentId` 被同一子代理复用也不会串台。
+ *
+ * 运行中的子代理每个回合边界才落盘一次，所以按 1s 轮询刷新即可，与卡片摘要同源。
+ */
+
+const REFRESH_INTERVAL_MS = 1_000;
+
+export type SubagentTranscriptState = SubagentTranscriptView;
+
+const EMPTY_STATE: SubagentTranscriptState = EMPTY_SUBAGENT_TRANSCRIPT_VIEW;
+
+const states = new Map<string, SubagentTranscriptState>();
+const listeners = new Set<() => void>();
+const timers = new Map<string, number>();
+const inflight = new Set<string>();
+
+function notify() {
+  for (const listener of listeners) listener();
+}
+
+export function subscribeSubagentTranscript(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getSubagentTranscriptState(key: string): SubagentTranscriptState {
+  return states.get(key) ?? EMPTY_STATE;
+}
+
+async function loadTranscript(params: {
+  key: string;
+  parentToolCallId: string;
+  agentIndex: number;
+}) {
+  const { key, parentToolCallId, agentIndex } = params;
+  if (inflight.has(key)) return;
+  inflight.add(key);
+  try {
+    const summary = findSubagentRunSummary(parentToolCallId, agentIndex);
+    if (!summary) {
+      // store 还没准备好（会话刚切过来）或该运行已被裁剪：保持空态，不报错。
+      if (!states.has(key)) {
+        states.set(key, { ...EMPTY_STATE, loading: true });
+        notify();
+      }
+      return;
+    }
+    const store = getSubagentRunStore();
+    if (!store) return;
+    const state = await store.loadRunState({ runSummary: summary, systemPrompt: "", tools: [] });
+    const messages = state?.segments.flatMap((segment) => segment.messages) ?? [];
+    const next: SubagentTranscriptState = {
+      transcript: buildSubagentTranscript(messages),
+      status: summary.status,
+      prompt: summary.prompt,
+      model: summary.model,
+      mode: summary.mode,
+      rounds: summary.roundCount,
+      toolCalls: summary.toolCallCount,
+      startedAt: summary.startedAt,
+      durationMs:
+        summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
+          ? summary.endedAt - summary.startedAt
+          : undefined,
+      loading: false,
+    };
+    // 运行结束后不再轮询；再开面板时 `track` 会重新取一次。
+    if (!isActiveStatus(summary.status)) stopPolling(key);
+    const previous = states.get(key);
+    states.set(key, next);
+    if (previous?.transcript !== next.transcript || previous?.status !== next.status) notify();
+  } catch (error) {
+    console.warn("[subagent-transcript] failed to load run", error);
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+function isActiveStatus(status: string) {
+  return status !== "completed" && status !== "failed" && status !== "cancelled";
+}
+
+function stopPolling(key: string) {
+  const timer = timers.get(key);
+  if (timer === undefined) return;
+  window.clearInterval(timer);
+  timers.delete(key);
+}
+
+/** tab 挂载时调用：立刻取一次，运行中每秒刷新；关闭 tab 时 `untrack` 释放。 */
+export function trackSubagentTranscript(params: {
+  key: string;
+  parentToolCallId: string;
+  agentIndex: number;
+  active: boolean;
+}) {
+  const { key, parentToolCallId, agentIndex, active } = params;
+  if (!states.has(key)) {
+    states.set(key, { ...EMPTY_STATE, loading: true });
+    notify();
+  }
+  void loadTranscript({ key, parentToolCallId, agentIndex });
+  stopPolling(key);
+  if (!active) return;
+  timers.set(
+    key,
+    window.setInterval(
+      () => void loadTranscript({ key, parentToolCallId, agentIndex }),
+      REFRESH_INTERVAL_MS,
+    ),
+  );
+}
+
+export function untrackSubagentTranscript(key: string) {
+  stopPolling(key);
+  if (states.delete(key)) notify();
+}

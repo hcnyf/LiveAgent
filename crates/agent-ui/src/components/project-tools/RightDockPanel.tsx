@@ -20,6 +20,7 @@ import type { GitClient } from "@liveagent/ui/lib/git/types";
 import {
   type CSSProperties,
   memo,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
   type RefObject,
@@ -33,6 +34,7 @@ import {
 import type { ProjectToolTextGenerationClient } from "../../lib/ai/projectToolTextGeneration";
 import { ensureManagedProcessInit, useManagedProcesses } from "../../lib/managed-process/store";
 import { cn } from "../../lib/shared/utils";
+import type { SubagentDetailTabView } from "../../lib/subagents/detailTarget";
 import type { TerminalClient, TerminalSession } from "../../lib/terminal/types";
 import type { WorkspaceActivityClient } from "../../lib/workspace-activity/types";
 import { Button } from "../ui/button";
@@ -54,6 +56,7 @@ import {
   type RightDockLeasableToolKind,
   type RightDockLeasedToolKind,
   type RightDockSingletonTabKind,
+  type RightDockVisibleTab,
   rightDockTabRequiresProject,
 } from "./rightDockModel";
 import { useRightDockProjectTabs } from "./useRightDockProjectTabs";
@@ -138,6 +141,14 @@ type RightDockPanelProps = {
   onOpenToolInWorkbench?: (kind: RightDockLeasableToolKind) => void;
   /** 新建菜单「在分屏中新建终端」;与拖拽 newTerminal 走同一提交语义。 */
   onOpenNewTerminalInWorkbench?: () => void;
+  /** 子代理详情 tab（会话内动态）：由宿主维护开关与选中态。 */
+  subagentTabs?: readonly SubagentDetailTabView[];
+  activeSubagentTabId?: string | null;
+  onActivateSubagentTab?: (id: string) => void;
+  onCloseSubagentTab?: (id: string) => void;
+  /** 用户切到别的 tab 时清掉子代理选中态（子代理 tab 是会话内临时态）。 */
+  onClearSubagentTab?: () => void;
+  renderSubagentTab?: (tab: SubagentDetailTabView) => ReactNode;
   /**
    * dock 视口报错时上抛 sessionId,由宿主按后端权威列表校验:会话确认
    * 消失(幽灵记录)则整表刷新,坏 tab 自动退场;仍存活的瞬时错误不动列表。
@@ -397,6 +408,9 @@ function RightDockTabsScrollbar(props: { scrollRef: RefObject<HTMLDivElement | n
   );
 }
 
+/** 稳定空数组：宿主没传子代理 tab 时不要每次渲染都换引用。 */
+const EMPTY_SUBAGENT_TABS: readonly SubagentDetailTabView[] = [];
+
 export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanelProps) {
   const {
     isOpen,
@@ -438,6 +452,12 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
     onToolDragStart,
     onOpenToolInWorkbench,
     onOpenNewTerminalInWorkbench,
+    subagentTabs = EMPTY_SUBAGENT_TABS,
+    activeSubagentTabId = null,
+    onActivateSubagentTab,
+    onCloseSubagentTab,
+    onClearSubagentTab,
+    renderSubagentTab,
     onSessionGhost,
     onInsertFileMention,
     onOpenFile,
@@ -450,6 +470,10 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
   } = props;
   const { t } = useLocale();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  // 子代理 tab 是会话内临时态：切到任何别的 tab 都要把选中态交还宿主。
+  const clearSubagentSelection = useCallback(() => {
+    if (activeSubagentTabId !== null) onClearSubagentTab?.();
+  }, [activeSubagentTabId, onClearSubagentTab]);
   const { externalRoots: visibleExternalFileTreeRoots, refreshExternalRoots } =
     useFileTreeExternalRoots({
       workspaceProject,
@@ -633,6 +657,30 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
     reorderLabel: t("projectTools.reorderTab"),
   });
 
+  const activeSubagentTab = subagentTabs.find((tab) => tab.id === activeSubagentTabId) ?? null;
+  const subagentTabActive = activeSubagentTab !== null;
+  const dockTabs = useMemo<RightDockVisibleTab[]>(
+    () => [
+      ...orderedProjectTabs,
+      ...subagentTabs.map((tab) => ({ id: tab.id, kind: "subagent" as const, subagent: tab })),
+    ],
+    [orderedProjectTabs, subagentTabs],
+  );
+  const activateDockTab = useCallback(
+    (id: string) => {
+      clearSubagentSelection();
+      activateTab(id);
+    },
+    [activateTab, clearSubagentSelection],
+  );
+  const activateTerminalTab = useCallback(
+    (session: TerminalSession) => {
+      clearSubagentSelection();
+      activateTerminalSession(session);
+    },
+    [activateTerminalSession, clearSubagentSelection],
+  );
+
   const handleTabsWheel = useCallback(
     (event: ReactWheelEvent<HTMLDivElement>) => {
       if (
@@ -665,10 +713,15 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
   );
 
   const showDisabledMessage = Boolean(
-    disabledMessage && !tunnelAvailable && !tunnelInitialized && !sshTunnelInitialized,
+    disabledMessage &&
+      !subagentTabActive &&
+      !tunnelAvailable &&
+      !tunnelInitialized &&
+      !sshTunnelInitialized,
   );
   const showRightDockChooser =
     !showDisabledMessage &&
+    !subagentTabActive &&
     (projectReady || tunnelAvailable) &&
     currentActiveTab === "terminal" &&
     !activeSession;
@@ -681,9 +734,10 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
       } else if (!tunnelClient) {
         return;
       }
+      clearSubagentSelection();
       openSingletonTab(kind);
     },
-    [leasedTools, openSingletonTab, projectReady, tunnelClient],
+    [clearSubagentSelection, leasedTools, openSingletonTab, projectReady, tunnelClient],
   );
 
   const setFileTreeInitialized = useCallback(
@@ -868,7 +922,7 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
                 )}
               >
                 <RightDockTabStrip
-                  tabs={orderedProjectTabs}
+                  tabs={dockTabs}
                   currentActiveTab={currentActiveTab}
                   backgroundTasksRunning={backgroundTasksRunning}
                   onCloseBackgroundTasks={closeBackgroundTasks}
@@ -880,8 +934,11 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
                   getTabDragProps={getTabDragProps}
                   getTabDragStyle={getTabDragStyle}
                   consumeSuppressedTabClick={consumeSuppressedTabClick}
-                  onActivateTab={activateTab}
-                  onActivateTerminalSession={activateTerminalSession}
+                  onActivateTab={activateDockTab}
+                  onActivateTerminalSession={activateTerminalTab}
+                  activeSubagentTabId={activeSubagentTabId}
+                  onActivateSubagentTab={onActivateSubagentTab}
+                  onCloseSubagentTab={onCloseSubagentTab}
                   onCloseToolTab={closeToolTab}
                   onCloseTerminalRequest={handleCloseRequest}
                   onTerminalTabDragStart={onTerminalTabDragStart}
@@ -905,7 +962,10 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
               onCreateTerminal={createTerminal}
               onOpenNewTerminalInWorkbench={onOpenNewTerminalInWorkbench}
               onStartTool={startToolTab}
-              onOpenBackgroundTasks={openBackgroundTasks}
+              onOpenBackgroundTasks={() => {
+                clearSubagentSelection();
+                openBackgroundTasks();
+              }}
             />
             {onClose ? (
               <Button
@@ -980,21 +1040,37 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
               onToolDragStart={onToolDragStart}
             />
           ) : (
-            <RightDockContent
-              isOpen={isOpen}
-              currentActiveTab={currentActiveTab}
-              initializedTools={initializedTools}
-              localSessions={localSessions}
-              activeSession={activeSession}
-              initialTerminalSnapshotsRef={initialTerminalSnapshotsRef}
-              error={activeTerminalError ?? error}
-              creating={creating}
-              loading={loading}
-              onTerminalError={handleTerminalError}
-              onInitialTerminalSnapshotConsumed={handleInitialTerminalSnapshotConsumed}
-              onCreateTerminal={handleCreate}
-              leasedTools={leasedTools}
-            />
+            <>
+              {subagentTabActive && activeSubagentTab && renderSubagentTab ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  {renderSubagentTab(activeSubagentTab)}
+                </div>
+              ) : null}
+              {/* 子代理 tab 激活时，其它工具面整体隐藏但不卸载：终端会话与文件树
+                  的滚动位置、xterm 实例都按原有生命周期保留。 */}
+              <div
+                className={cn(
+                  "flex min-h-0 flex-1 flex-col",
+                  subagentTabActive ? "hidden" : "contents",
+                )}
+              >
+                <RightDockContent
+                  isOpen={isOpen}
+                  currentActiveTab={currentActiveTab}
+                  initializedTools={initializedTools}
+                  localSessions={localSessions}
+                  activeSession={activeSession}
+                  initialTerminalSnapshotsRef={initialTerminalSnapshotsRef}
+                  error={activeTerminalError ?? error}
+                  creating={creating}
+                  loading={loading}
+                  onTerminalError={handleTerminalError}
+                  onInitialTerminalSnapshotConsumed={handleInitialTerminalSnapshotConsumed}
+                  onCreateTerminal={handleCreate}
+                  leasedTools={leasedTools}
+                />
+              </div>
+            </>
           )}
         </div>
       </aside>

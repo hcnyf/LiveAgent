@@ -3,7 +3,12 @@ import { readAskUserQuestionDeadlineAt } from "@liveagent/ui/lib/chat/askUserQue
 import type { PlanDecisionAnswer } from "@liveagent/ui/lib/chat/planMode";
 import { readPlanApprovedMarker, readPlanPendingMarker } from "@liveagent/ui/lib/chat/planMode";
 import { readToolApprovalPending } from "@liveagent/ui/lib/chat/toolApprovalArgs";
+import type { SubagentDetailTarget } from "@liveagent/ui/lib/subagents/detailTarget";
 import type { SubagentRunDetail } from "@liveagent/ui/lib/subagents/runDetail";
+import {
+  EMPTY_SUBAGENT_TRANSCRIPT_VIEW,
+  type SubagentTranscriptView,
+} from "@liveagent/ui/lib/subagents/transcript";
 import { useSyncExternalStore } from "react";
 import { submitAskUserQuestionAnswer } from "../lib/chat/askUserQuestionBridge";
 import {
@@ -73,4 +78,34 @@ export function useSubagentRunDetail(_params: {
  */
 export function useLiveToolOutput(_toolCallId: string): string | undefined {
   return undefined;
+}
+
+/**
+ * WebUI 没有右侧 dock（宿主是浏览器页面），画布据此退回会话内父子树，
+ * 也不会出现点不动的节点。
+ */
+export function useSubagentDetailOpener(): ((target: SubagentDetailTarget) => void) | undefined {
+  return undefined;
+}
+
+export function useSubagentDetailTabs() {
+  return EMPTY_SUBAGENT_DETAIL_TABS;
+}
+
+export const subagentDetailActions = {
+  activate: (_id: string) => {},
+  close: (_id: string) => {},
+  reset: () => {},
+};
+
+const EMPTY_SUBAGENT_DETAIL_TABS = { tabs: [], activeId: null } as const;
+
+/** WebUI 拿不到子代理运行态，详情页只会出现在桌面 dock 上，这里保持空态。 */
+export function useSubagentTranscript(_params: {
+  key: string;
+  parentToolCallId: string;
+  agentIndex: number;
+  active: boolean;
+}): SubagentTranscriptView {
+  return EMPTY_SUBAGENT_TRANSCRIPT_VIEW;
 }

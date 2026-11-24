@@ -1,7 +1,23 @@
 import type { AskUserQuestionAnswer } from "@liveagent/ui/lib/chat/askUserQuestion";
 import type { PlanDecisionAnswer } from "@liveagent/ui/lib/chat/planMode";
+import type { SubagentDetailTarget } from "@liveagent/ui/lib/subagents/detailTarget";
 import type { SubagentRunDetail } from "@liveagent/ui/lib/subagents/runDetail";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import {
+  activateSubagentDetailTab,
+  closeSubagentDetailTab,
+  getSubagentDetailTabsSnapshot,
+  openSubagentDetailTab,
+  resetSubagentDetailTabs,
+  subscribeSubagentDetailTabs,
+} from "../lib/subagents/detailPanel";
+import type { SubagentTranscriptState } from "../lib/subagents/detailTranscript";
+import {
+  getSubagentTranscriptState,
+  subscribeSubagentTranscript,
+  trackSubagentTranscript,
+  untrackSubagentTranscript,
+} from "../lib/subagents/detailTranscript";
 import {
   getSubagentRunDetailState,
   subscribeSubagentRunDetail,
@@ -87,5 +103,49 @@ export function useSubagentRunDetail(params: {
 export function useLiveToolOutput(toolCallId: string): string | undefined {
   const subscribe = useCallback((listener: () => void) => subscribeLiveToolOutput(listener), []);
   const getSnapshot = useCallback(() => getLiveToolOutput(toolCallId), [toolCallId]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * 点画布节点 → 在右侧 dock 开一个子代理详情 tab。
+ *
+ * 返回稳定的模块级函数（不是每次渲染新建闭包），宿主在没有 dock 的场合（WebUI）返回
+ * undefined，画布据此退回旧的会话内父子树，不出现点不动的入口。
+ */
+export function useSubagentDetailOpener(): ((target: SubagentDetailTarget) => void) | undefined {
+  return openSubagentDetailTab;
+}
+
+export function useSubagentDetailTabs() {
+  return useSyncExternalStore(
+    subscribeSubagentDetailTabs,
+    getSubagentDetailTabsSnapshot,
+    getSubagentDetailTabsSnapshot,
+  );
+}
+
+export const subagentDetailActions = {
+  activate: activateSubagentDetailTab,
+  close: closeSubagentDetailTab,
+  reset: resetSubagentDetailTabs,
+};
+
+/** dock 详情页的完整会话数据；tab 打开时挂载、关闭时释放轮询。 */
+export function useSubagentTranscript(params: {
+  key: string;
+  parentToolCallId: string;
+  agentIndex: number;
+  active: boolean;
+}): SubagentTranscriptState {
+  const { key, parentToolCallId, agentIndex, active } = params;
+  useEffect(() => {
+    trackSubagentTranscript({ key, parentToolCallId, agentIndex, active });
+    return () => untrackSubagentTranscript(key);
+  }, [key, active, agentIndex, parentToolCallId]);
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeSubagentTranscript(listener),
+    [],
+  );
+  const getSnapshot = useCallback(() => getSubagentTranscriptState(key), [key]);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

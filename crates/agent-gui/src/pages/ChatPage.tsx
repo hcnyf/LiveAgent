@@ -11,6 +11,7 @@ import { WorkspaceCloneModal } from "@liveagent/ui/components/chat/WorkspaceClon
 import { WorkspaceProjectSettingsModal } from "@liveagent/ui/components/chat/WorkspaceProjectSettingsModal";
 import { ProjectToolsPanelToggle } from "@liveagent/ui/components/project-tools/ProjectToolsPanelToggle";
 import { RightDockPanel } from "@liveagent/ui/components/project-tools/RightDockPanel";
+import { SubagentTranscriptPanel } from "@liveagent/ui/components/project-tools/SubagentTranscriptPanel";
 import {
   WorkspaceMainPanel,
   WorkspacePanelGroup,
@@ -68,6 +69,7 @@ import type { SidebarConversation } from "@liveagent/ui/lib/sidebar/types";
 import { useSidebarSelector } from "@liveagent/ui/lib/sidebar/useSidebarSelector";
 import { buildSkillsSystemPrompt, type SkillSummary } from "@liveagent/ui/lib/skills/index";
 import { useChatSkills } from "@liveagent/ui/lib/skills/useChatSkills";
+import type { SubagentDetailTabView } from "@liveagent/ui/lib/subagents/detailTarget";
 import {
   mergeTerminalSession,
   reconcileSshTerminalSessions,
@@ -171,6 +173,14 @@ import { tauriSftpClient } from "../lib/sftp/tauriSftpClient";
 import { createGuiSidebarBackend } from "../lib/sidebar/guiSidebarBackend";
 import { desktopSttTransport } from "../lib/stt/desktopSttTransport";
 import { createSubagentStoreManager } from "../lib/subagents";
+import {
+  activateSubagentDetailTab,
+  clearSubagentDetailActive,
+  closeSubagentDetailTab,
+  getSubagentDetailTabsSnapshot,
+  resetSubagentDetailTabs,
+  subscribeSubagentDetailTabs,
+} from "../lib/subagents/detailPanel";
 import { setSubagentRunDetailSource } from "../lib/subagents/liveRunDetail";
 import { setNotificationPrefs } from "../lib/system/notifications";
 import { tauriTerminalClient } from "../lib/terminal/tauriTerminalClient";
@@ -285,6 +295,11 @@ const ConversationPaneHost = lazy(async () => ({
 const RestorableConversationPaneHost = lazy(async () => ({
   default: (await import("./chat/surfaces/ConversationPaneHost")).RestorableConversationPaneHost,
 }));
+
+/** dock 里渲染子代理详情：模块级函数，保持 RightDockPanel 的 memo 不被每次渲染击穿。 */
+function renderSubagentTranscriptTab(tab: SubagentDetailTabView) {
+  return <SubagentTranscriptPanel tab={tab} />;
+}
 
 export function ChatPage(props: ChatPageProps) {
   return (
@@ -528,8 +543,19 @@ function ChatPageContent(props: ChatPageProps) {
   // 子代理「运行过程」的数据源就是当前会话的 store（卡片经 adapter 读它拿运行态）。
   useEffect(() => {
     setSubagentRunDetailSource(() => subagentStoresRef.current.get(currentConversationId));
+    // 子代理详情 tab 是会话内产物：换会话就清空，避免把上一个会话的运行带过来。
+    resetSubagentDetailTabs();
     return () => setSubagentRunDetailSource(null);
   }, [currentConversationId]);
+  const subagentDetailTabs = useSyncExternalStore(
+    subscribeSubagentDetailTabs,
+    getSubagentDetailTabsSnapshot,
+    getSubagentDetailTabsSnapshot,
+  );
+  // 点画布节点只负责「选中哪个子代理」，把 dock 打开是宿主的职责。
+  useEffect(() => {
+    if (subagentDetailTabs.activeId) setRightDockOpen(true);
+  }, [subagentDetailTabs.activeId, setRightDockOpen]);
   const previousSubagentRuntimeConversationRef = useRef(currentConversationId);
   const subagentWarmupSignatureRef = useRef("");
   const titleJobRef = useRef<{
@@ -4402,6 +4428,12 @@ function ChatPageContent(props: ChatPageProps) {
               }
               onInsertCommitMention={handleRightDockInsertCommitMention}
               onInsertGitFileMention={handleRightDockInsertGitFileMention}
+              subagentTabs={subagentDetailTabs.tabs}
+              activeSubagentTabId={subagentDetailTabs.activeId}
+              onActivateSubagentTab={activateSubagentDetailTab}
+              onCloseSubagentTab={closeSubagentDetailTab}
+              onClearSubagentTab={clearSubagentDetailActive}
+              renderSubagentTab={renderSubagentTranscriptTab}
             />
           </WorkspaceToolsPanel>
         </WorkspacePanelGroup>

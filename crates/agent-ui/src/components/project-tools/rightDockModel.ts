@@ -18,6 +18,7 @@ import {
   REORDER_AUTO_SCROLL_MAX_STEP_PX,
   reorderIdsByKeyboard,
 } from "../../lib/reorder/reorderModel";
+import type { SubagentDetailTabView } from "../../lib/subagents/detailTarget";
 import type { TerminalSession } from "../../lib/terminal/types";
 import type { ProjectToolSurfaceKind } from "../../lib/workbench/types";
 
@@ -70,6 +71,15 @@ export type RightDockVisibleTab =
   | {
       id: string;
       kind: "backgroundTasks";
+    }
+  | {
+      /**
+       * 子代理详情：每个运行一个动态 tab（与会话内画布节点一一对应）。
+       * 不属于持久化的 `RightDockTabKind`——子代理运行是会话内的一次性产物。
+       */
+      id: string;
+      kind: "subagent";
+      subagent: SubagentDetailTabView;
     }
   | {
       id: string;
@@ -201,7 +211,10 @@ export function getCurrentRightDockActiveTab(
   visibleTabs: readonly RightDockVisibleTab[],
 ): RightDockTabKind {
   if (!effectiveActiveTabId) return "terminal";
-  return visibleTabs.find((tab) => tab.id === effectiveActiveTabId)?.kind ?? "terminal";
+  const tab = visibleTabs.find((candidate) => candidate.id === effectiveActiveTabId);
+  // 子代理 tab 的选中态由宿主单独维护（`activeSubagentTabId`），这里只回答
+  // 「持久化的工具 tab 是哪一个」，遇到子代理 tab 按 terminal 兜底。
+  return tab && tab.kind !== "subagent" ? tab.kind : "terminal";
 }
 
 // --- Tab drag engine ------------------------------------------------------
