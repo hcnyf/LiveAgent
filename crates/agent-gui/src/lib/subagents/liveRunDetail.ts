@@ -75,8 +75,23 @@ async function loadDetail(agentId: string, parentToolCallId: string, agentIndex:
   if (!store || inflight.has(agentId)) return;
   inflight.add(agentId);
   try {
+    // 切换会话会 dispose 掉上一个 store：切回来时拿到的是一个新建的空 store，
+    // 摘要要等 hydrate 完成才在 latestRunsByAgent() 里出现。这里必须等 ready，
+    // 否则「派发 → 切走 → 切回」永远读不到状态，卡片会一直停在「已派发」。
+    try {
+      await store.ready();
+    } catch {
+      // hydrate 失败就退回已有缓存；详情只是附加信息，不该打断会话。
+    }
     const summary = resolveRunSummary(store, runKey(parentToolCallId, agentIndex));
-    if (!summary) return;
+    if (!summary) {
+      const previous = states.get(agentId);
+      if (previous?.loading) {
+        states.set(agentId, { detail: undefined, loading: false });
+        notify();
+      }
+      return;
+    }
     // 空 systemPrompt/tools 只影响规范化时的兜底，不影响分段里的消息本身。
     const state = await store.loadRunState({
       runSummary: summary,

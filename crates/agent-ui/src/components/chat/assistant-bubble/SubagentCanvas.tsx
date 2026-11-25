@@ -101,6 +101,8 @@ export function SubagentCanvas(props: {
   const openDetail = useSubagentDetailOpener();
   // 后台 run 不挂在轮次上：轮次的停止按钮够不到，这里单独给一个入口。
   const background = useBackgroundSubagents();
+  // 历史卡片是「已派发」快照，持久化里没有运行态；批次还在跑时靠登记表恢复。
+  const parentBackgroundRunning = background.runningParentToolCallIds.has(group.parentToolCallId);
 
   // React 的 onWheel 是 passive 的，preventDefault 会被忽略；缩放必须走原生监听。
   useEffect(() => {
@@ -188,13 +190,17 @@ export function SubagentCanvas(props: {
                 />
               ))}
             </svg>
-            <ParentNode rect={layout.parent} running={group.nodes.some(isRunningNode)} />
+            <ParentNode
+              rect={layout.parent}
+              running={parentBackgroundRunning || group.nodes.some(isRunningNode)}
+            />
             {group.nodes.map((node, index) => (
               <SubagentNode
                 key={node.key}
                 node={node}
                 rect={layout.children[index] ?? layout.children[0]}
                 clickable={canInteract}
+                backgroundRunning={parentBackgroundRunning}
                 onOpen={openDetail}
               />
             ))}
@@ -270,6 +276,8 @@ function SubagentNode(props: {
   node: SubagentCanvasNode;
   rect: SubagentCanvasRect;
   clickable: boolean;
+  /** 所属批次仍在后台运行（历史快照本身不带运行态）。 */
+  backgroundRunning?: boolean;
   onOpen?: (target: {
     agentId: string;
     parentToolCallId: string;
@@ -279,17 +287,19 @@ function SubagentNode(props: {
     prompt: string;
   }) => void;
 }) {
-  const { node, rect, clickable, onOpen } = props;
+  const { node, rect, clickable, onOpen, backgroundRunning = false } = props;
   const { t } = useLocale();
-  const running = isRunningNode(node);
+  // 批次在跑 = 节点可能还在跑；已完成的节点由 detail 的真实状态覆盖。
+  const running = isRunningNode(node) || backgroundRunning;
   const { detail } = useSubagentRunDetail({
     agentId: node.agentId,
     parentToolCallId: node.parentToolCallId,
     agentIndex: node.index - 1,
+    // 批次在跑就轮询：已完成节点的真实状态会由 detail 覆盖，批次结束后整组停表。
     active: running,
   });
   const now = useNow(running);
-  const status = normalizeStatus(detail?.status, node.status);
+  const status = normalizeStatus(detail?.status, running ? "running" : node.status);
   const rounds = detail?.rounds ?? node.rounds;
   const toolCalls = detail?.toolCalls ?? node.toolCalls;
   const elapsedMs =

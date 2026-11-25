@@ -50,6 +50,14 @@ async function loadTranscript(params: {
   if (inflight.has(key)) return;
   inflight.add(key);
   try {
+    // 与 liveRunDetail 同因：切回会话时 store 是新建的，摘要要等 hydrate 完成。
+    const store = getSubagentRunStore();
+    if (!store) return;
+    try {
+      await store.ready();
+    } catch {
+      // hydrate 失败就按空态处理，不打断面板。
+    }
     const summary = findSubagentRunSummary(parentToolCallId, agentIndex);
     if (!summary) {
       // store 还没准备好（会话刚切过来）或该运行已被裁剪：保持空态，不报错。
@@ -59,8 +67,6 @@ async function loadTranscript(params: {
       }
       return;
     }
-    const store = getSubagentRunStore();
-    if (!store) return;
     const state = await store.loadRunState({ runSummary: summary, systemPrompt: "", tools: [] });
     const messages = state?.segments.flatMap((segment) => segment.messages) ?? [];
     const next: SubagentTranscriptState = {

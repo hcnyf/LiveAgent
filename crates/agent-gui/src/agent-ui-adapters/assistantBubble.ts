@@ -2,7 +2,7 @@ import type { AskUserQuestionAnswer } from "@liveagent/ui/lib/chat/askUserQuesti
 import type { PlanDecisionAnswer } from "@liveagent/ui/lib/chat/planMode";
 import type { SubagentDetailTarget } from "@liveagent/ui/lib/subagents/detailTarget";
 import type { SubagentRunDetail } from "@liveagent/ui/lib/subagents/runDetail";
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   cancelBackgroundRuns,
   getBackgroundRunningCount,
@@ -163,13 +163,20 @@ export function useSubagentTranscript(params: {
  * 轮次的停止按钮够不到它们，必须单独提供。
  */
 export function useBackgroundSubagents() {
-  useSyncExternalStore(
+  const batches = useSyncExternalStore(
     subscribeBackgroundRuns,
     getBackgroundRunsSnapshot,
     getBackgroundRunsSnapshot,
   );
+  // 切回一个正在跑后台批次的会话时，历史卡片是「已派发」快照（持久化里没有运行态），
+  // 画布只能靠这份登记表知道父调用还在跑，进而恢复轮询与「执行中」状态。
+  const runningParentToolCallIds = useMemo(
+    () => new Set(batches.map((batch) => batch.parentToolCallId)),
+    [batches],
+  );
   return {
     running: getBackgroundRunningCount(),
+    runningParentToolCallIds,
     stopAll: () => cancelBackgroundRuns(),
   };
 }

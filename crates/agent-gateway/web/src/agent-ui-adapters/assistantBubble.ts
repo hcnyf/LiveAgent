@@ -89,8 +89,14 @@ export function useSubagentDetailOpener(): ((target: SubagentDetailTarget) => vo
 }
 
 /** WebUI 没有后台子代理运行态（派发与执行都在桌面端），恒为空。 */
+const EMPTY_RUNNING_PARENT_CALL_IDS: ReadonlySet<string> = new Set();
+
 export function useBackgroundSubagents() {
-  return { running: 0, stopAll: () => {} };
+  return {
+    running: 0,
+    runningParentToolCallIds: EMPTY_RUNNING_PARENT_CALL_IDS,
+    stopAll: () => {},
+  };
 }
 
 export function useSubagentDetailTabs() {
