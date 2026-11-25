@@ -68,6 +68,14 @@ export function SubagentCardMetaTags(props: {
   }
   if (Number.isFinite(rounds)) tags.push({ label: "rounds", value: String(rounds) });
   if (Number.isFinite(toolCalls)) tags.push({ label: "tools", value: String(toolCalls) });
+  // 失败原因（尤其「宿主重启中断」）必须能直接看到，别只给一个 failed。
+  const error = detail?.error?.trim();
+  if (status === "failed" && error) {
+    tags.push({
+      label: "error",
+      value: error.length > 80 ? `${error.slice(0, 80)}…` : error,
+    });
+  }
   if (agent.mode === "worktree") tags.push({ label: "mode", value: agent.mode });
   if (shouldShowSubagentApplyStatus(agent) && agent.applyStatus) {
     tags.push({ label: "apply", value: agent.applyStatus });

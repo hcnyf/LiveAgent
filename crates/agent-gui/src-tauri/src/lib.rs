@@ -1091,6 +1091,17 @@ pub fn run() {
             let hide_after_fullscreen_exit = Arc::clone(&hide_after_fullscreen_exit);
             move |app| {
                 commands::history_db::initialize_history_db()?;
+                // 上一次进程遗留的「running」子代理 run 已经不可能在跑：标成中断，
+                // 避免历史里留下永远转圈的执行中（轻量版重启恢复，不自动重跑）。
+                match commands::subagent_store::interrupt_orphaned_subagent_runs_on_startup() {
+                    Ok(0) => {}
+                    Ok(count) => {
+                        println!("marked {count} interrupted subagent run(s) after restart");
+                    }
+                    Err(error) => {
+                        eprintln!("failed to reconcile interrupted subagent runs: {error}");
+                    }
+                }
                 // 窗口几何须在托盘/装饰配置之前定好：这两步都不改坐标，
                 // 但"先还原再钳制"越早越不容易闪出屏外位置。
                 clamp_restored_window_geometry(app)?;

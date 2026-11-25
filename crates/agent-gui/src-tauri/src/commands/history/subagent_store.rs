@@ -21,6 +21,9 @@ const RUN_LIST_MAX_LIMIT: i64 = 256;
 const MESSAGE_LIST_DEFAULT_LIMIT: i64 = 80;
 const MESSAGE_LIST_MAX_LIMIT: i64 = 400;
 
+/// 进程中断时写进 `error` 的原因；卡片与详情会原样展示，所以写成一句可读的话。
+const ORPHANED_RUN_ERROR: &str = "Interrupted: the app exited before this subagent finished";
+
 // ---------------------------------------------------------------------------
 // Records
 // ---------------------------------------------------------------------------
@@ -761,6 +764,37 @@ pub(crate) fn save_subagent_run_sync(
     tx.commit()
         .map_err(|e| format!("failed to commit subagent run save transaction: {e}"))?;
     Ok(())
+}
+
+/// 启动时收敛上一次进程遗留的 `running` run。
+///
+/// 子代理 run 只在本进程内执行（后台批次登记表是内存态，单实例插件保证只有一个
+/// 执行者），进程退出后不可能还有人在跑。轻量版重启恢复：**不自动重跑**，只把状态
+/// 改成失败并写明原因——已经落盘的分段（部分结果）保持可读，界面据此显示「被中断」，
+/// 而不是留下一个永远转圈的「执行中」。
+pub(crate) fn interrupt_orphaned_subagent_runs_sync(conn: &Connection) -> Result<usize, String> {
+    let now = now_ms();
+    conn.execute(
+        "
+        UPDATE subagentRun
+        SET status = 'failed',
+            error = CASE
+                WHEN error IS NULL OR TRIM(error) = '' THEN ?1
+                ELSE error
+            END,
+            ended_at = COALESCE(ended_at, ?2),
+            updated_at = ?2
+        WHERE status = 'running'
+        ",
+        params![ORPHANED_RUN_ERROR, now],
+    )
+    .map_err(|e| format!("failed to interrupt orphaned subagent runs: {e}"))
+}
+
+/// 进程启动时调用一次；返回被收敛的 run 数（0 表示上次是干净退出）。
+pub fn interrupt_orphaned_subagent_runs_on_startup() -> Result<usize, String> {
+    let conn = open_db()?;
+    interrupt_orphaned_subagent_runs_sync(&conn)
 }
 
 pub(crate) fn list_subagent_runs_sync(
@@ -2315,5 +2349,64 @@ mod tests {
             vec![4, 5],
             "limit keeps the latest messages, returned ascending"
         );
+    }
+
+    #[test]
+    fn startup_interrupts_only_orphaned_running_runs() {
+        let mut conn = open_test_db();
+        save_subagent_run_sync(&mut conn, &sample_save_input("run-running", "call-1"))
+            .expect("save running run");
+        let mut completed = sample_save_input("run-done", "call-2");
+        completed.run.status = "completed".to_string();
+        completed.run.ended_at = Some(1_700_000_000_500);
+        completed.run.summary = Some("already finished".to_string());
+        save_subagent_run_sync(&mut conn, &completed).expect("save completed run");
+
+        let interrupted =
+            interrupt_orphaned_subagent_runs_sync(&conn).expect("interrupt orphaned runs");
+        assert_eq!(interrupted, 1, "only the running run is reconciled");
+
+        let running_after = conn
+            .query_row(
+                "SELECT status, error, ended_at FROM subagentRun WHERE id = 'run-running'",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                    ))
+                },
+            )
+            .expect("read reconciled run");
+        assert_eq!(running_after.0, "failed");
+        assert_eq!(running_after.1.as_deref(), Some(ORPHANED_RUN_ERROR));
+        assert!(running_after.2.is_some(), "an interrupted run gets an end time");
+
+        let completed_after = conn
+            .query_row(
+                "SELECT status, summary FROM subagentRun WHERE id = 'run-done'",
+                [],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .expect("read completed run");
+        assert_eq!(completed_after.0, "completed");
+        assert_eq!(completed_after.1.as_deref(), Some("already finished"));
+    }
+
+    #[test]
+    fn interrupted_runs_keep_their_persisted_segments() {
+        // 轻量版恢复的承诺：不重跑，但「已有部分结果」必须还能看。
+        let mut conn = open_test_db();
+        save_subagent_run_sync(&mut conn, &sample_save_input("run-partial", "call-3"))
+            .expect("save running run");
+        interrupt_orphaned_subagent_runs_sync(&conn).expect("interrupt orphaned run");
+
+        let state = load_subagent_run_sync(&conn, "run-partial")
+            .expect("load run state")
+            .expect("interrupted run still exists");
+        assert_eq!(state.run.status, "failed");
+        assert_eq!(state.segments.len(), 1, "partial segments survive");
+        assert_eq!(state.segments[0].message_count, 1);
     }
 }

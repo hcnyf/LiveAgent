@@ -119,6 +119,7 @@ async function loadDetail(
         summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
           ? summary.endedAt - summary.startedAt
           : undefined,
+      error: summary.error,
     });
     const previous = states.get(agentId);
     states.set(agentId, { detail, loading: false });

@@ -34,6 +34,8 @@ export type SubagentRunDetail = {
   startedAt?: number;
   /** 已结束运行的耗时；运行中由展示层按 startedAt 现算。 */
   durationMs?: number;
+  /** 终态失败原因（宿主重启导致的中断会写明）。 */
+  error?: string;
   steps: readonly SubagentRunStep[];
 };
 
@@ -129,6 +131,8 @@ export type SubagentRunDetailMeta = {
   startedAt?: number;
   /** 已结束运行的耗时；运行中由调用方按 startedAt 现算。 */
   durationMs?: number;
+  /** 终态失败原因（例如宿主重启导致的中断）。 */
+  error?: string;
 };
 
 export function buildSubagentRunDetail(
@@ -141,6 +145,7 @@ export function buildSubagentRunDetail(
     toolCalls: meta.toolCalls,
     startedAt: meta.startedAt,
     durationMs: meta.durationMs,
+    error: meta.error,
     steps: extractSubagentRunSteps(messages),
   };
 }

@@ -143,6 +143,39 @@ test("run detail polling survives multiple subscribers", () => {
   delete globalThis.window;
 });
 
+test("run detail carries the failure reason", () => {
+  const { buildSubagentRunDetail } = loader.loadModule("@liveagent/ui/lib/subagents/runDetail.ts");
+  const detail = buildSubagentRunDetail([], {
+    status: "failed",
+    error: "Interrupted: the app exited before this subagent finished",
+  });
+  assert.equal(detail.status, "failed");
+  assert.equal(detail.error, "Interrupted: the app exited before this subagent finished");
+  // 没有 error 时不硬塞字段，避免卡片出现空的 error 行。
+  assert.equal(buildSubagentRunDetail([], { status: "completed" }).error, undefined);
+});
+
+test("an interrupted run shows its reason in the card and the process panel", () => {
+  const card = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/SubagentCardMetaTags.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(card, /detail\?\.error/);
+  assert.match(card, /label: "error"/);
+
+  const process = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/SubagentRunProcess.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(process, /detail\?\.error/);
+});
+
 test("the delegation card overlays live status on its snapshot", () => {
   const card = readFileSync(
     new URL(

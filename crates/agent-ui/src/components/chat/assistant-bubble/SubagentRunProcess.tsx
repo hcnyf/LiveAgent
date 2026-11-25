@@ -31,20 +31,27 @@ export function SubagentRunProcess(props: {
 
   if (!agentId) return null;
   const steps = detail?.steps ?? [];
+  const errorLine = detail?.error ? (
+    <div className="break-words text-tiny text-[hsl(var(--chat-error))]/85">{detail.error}</div>
+  ) : null;
   if (steps.length === 0) {
     return loading ? (
       <div className="text-tiny text-muted-foreground/60">
         {t("chat.tool.subagentProcessLoading")}
       </div>
     ) : (
-      <div className="text-tiny text-muted-foreground/60">
-        {t("chat.tool.subagentProcessEmpty")}
+      <div className="space-y-1">
+        {errorLine}
+        <div className="text-tiny text-muted-foreground/60">
+          {t("chat.tool.subagentProcessEmpty")}
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-1" data-subagent-run-process="">
+      {errorLine}
       <button
         type="button"
         aria-expanded={open}
