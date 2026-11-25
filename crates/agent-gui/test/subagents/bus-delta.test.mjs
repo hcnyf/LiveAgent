@@ -318,3 +318,30 @@ test("anchor resolution skips unsafe tail anchors and falls back to an earlier s
     { type: "text", text: "BUS DELTA" },
   ]);
 });
+
+test("an interrupted run message reaches the parent snapshot", () => {
+  // 重启收敛会往总线写一条发给 parent 的中断记录；主会话下一次被唤醒时必须能读到它，
+  // 否则它会把「没有回执」当成「还在跑」。
+  const messages = [
+    makeMessage({
+      seq: 1,
+      senderId: "scout-1",
+      senderName: "档案管理员",
+      recipientId: "parent",
+      subject: "Subagent interrupted by restart",
+      bodyMarkdown: [
+        "The app exited while this delegated run was still in progress, so the run was **interrupted** and will not resume on its own.",
+        "",
+        "- Task: dig the news",
+        "",
+        "Do not treat this as a finished result. If the task still matters, dispatch it again.",
+      ].join("\n"),
+    }),
+  ];
+  const snapshot = bus.renderMessageBusSnapshot({ messages, currentAgentId: "parent" });
+  assert.match(snapshot.text, /interrupted by restart/i);
+  assert.match(snapshot.text, /scout-1/);
+  assert.match(snapshot.text, /will not resume on its own/);
+  assert.match(snapshot.text, /dispatch it again/);
+  assert.equal(snapshot.renderedSeq, 1);
+});

@@ -23,6 +23,8 @@ const MESSAGE_LIST_MAX_LIMIT: i64 = 400;
 
 /// 进程中断时写进 `error` 的原因；卡片与详情会原样展示，所以写成一句可读的话。
 const ORPHANED_RUN_ERROR: &str = "Interrupted: the app exited before this subagent finished";
+/// 给父会话补的那条总线消息的标题（重启收敛时写入）。
+const INTERRUPTED_RUN_SUBJECT: &str = "Subagent interrupted by restart";
 
 // ---------------------------------------------------------------------------
 // Records
@@ -772,7 +774,16 @@ pub(crate) fn save_subagent_run_sync(
 /// 执行者），进程退出后不可能还有人在跑。轻量版重启恢复：**不自动重跑**，只把状态
 /// 改成失败并写明原因——已经落盘的分段（部分结果）保持可读，界面据此显示「被中断」，
 /// 而不是留下一个永远转圈的「执行中」。
-pub(crate) fn interrupt_orphaned_subagent_runs_sync(conn: &Connection) -> Result<usize, String> {
+///
+/// 同时给父会话补一条消息总线记录：主会话下一次被唤醒时会读到「这次委派失败了」，
+/// 不会把「没有回执」当成「还在跑」。不自动续跑，是否重派由模型/用户决定。
+pub(crate) fn interrupt_orphaned_subagent_runs_sync(
+    conn: &mut Connection,
+) -> Result<usize, String> {
+    let interrupted = collect_orphaned_subagent_runs(conn)?;
+    if interrupted.is_empty() {
+        return Ok(0);
+    }
     let now = now_ms();
     conn.execute(
         "
@@ -788,13 +799,120 @@ pub(crate) fn interrupt_orphaned_subagent_runs_sync(conn: &Connection) -> Result
         ",
         params![ORPHANED_RUN_ERROR, now],
     )
-    .map_err(|e| format!("failed to interrupt orphaned subagent runs: {e}"))
+    .map_err(|e| format!("failed to interrupt orphaned subagent runs: {e}"))?;
+
+    // 状态已经改成 failed：这批 run 不会再被下一次启动重复播报。
+    for run in &interrupted {
+        let input = SubagentMessageAppendInput {
+            parent_conversation_id: run.parent_conversation_id.clone(),
+            sender_id: run.agent_id.clone(),
+            sender_name: run.agent_name.clone(),
+            recipient_id: "parent".to_string(),
+            recipient_name: None,
+            channel: "direct".to_string(),
+            subject: Some(INTERRUPTED_RUN_SUBJECT.to_string()),
+            body_markdown: interrupted_run_body(run),
+            source_run_id: Some(run.id.clone()),
+            source_tool_call_id: Some(run.parent_tool_call_id.clone()),
+        };
+        // 总线只是「让主会话知情」的附加信息：写失败不该让启动失败或回滚状态。
+        if let Err(error) = append_subagent_message_sync(conn, &input) {
+            eprintln!("failed to append interrupted-run message: {error}");
+        }
+    }
+    Ok(interrupted.len())
+}
+
+struct InterruptedSubagentRun {
+    id: String,
+    parent_conversation_id: String,
+    agent_id: String,
+    parent_tool_call_id: String,
+    agent_index: i64,
+    prompt: String,
+    round_count: i64,
+    tool_call_count: i64,
+    agent_name: Option<String>,
+}
+
+fn collect_orphaned_subagent_runs(
+    conn: &Connection,
+) -> Result<Vec<InterruptedSubagentRun>, String> {
+    let mut stmt = conn
+        .prepare(
+            "
+            SELECT
+                r.id,
+                r.parent_conversation_id,
+                r.agent_id,
+                r.parent_tool_call_id,
+                r.agent_index,
+                r.prompt,
+                r.round_count,
+                r.tool_call_count,
+                i.name
+            FROM subagentRun r
+            LEFT JOIN subagentIdentity i
+              ON i.parent_conversation_id = r.parent_conversation_id
+             AND i.agent_id = r.agent_id
+            WHERE r.status = 'running'
+            ORDER BY r.updated_at ASC
+            ",
+        )
+        .map_err(|e| format!("failed to prepare orphaned run query: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(InterruptedSubagentRun {
+                id: row.get(0)?,
+                parent_conversation_id: row.get(1)?,
+                agent_id: row.get(2)?,
+                parent_tool_call_id: row.get(3)?,
+                agent_index: row.get(4)?,
+                prompt: row.get(5)?,
+                round_count: row.get(6)?,
+                tool_call_count: row.get(7)?,
+                agent_name: row.get(8)?,
+            })
+        })
+        .map_err(|e| format!("failed to query orphaned runs: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("failed to read orphaned run row: {e}"))
+}
+
+fn interrupted_run_body(run: &InterruptedSubagentRun) -> String {
+    let mut lines = vec![
+        "The app exited while this delegated run was still in progress, so the run was **interrupted** and will not resume on its own.".to_string(),
+        String::new(),
+    ];
+    let prompt = run.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !prompt.is_empty() {
+        let clipped = if prompt.chars().count() > 200 {
+            format!("{}…", prompt.chars().take(200).collect::<String>())
+        } else {
+            prompt
+        };
+        lines.push(format!("- Task: {clipped}"));
+    }
+    lines.push(format!(
+        "- Progress before the interruption: {} round(s), {} tool call(s)",
+        run.round_count, run.tool_call_count
+    ));
+    lines.push(format!(
+        "- Partial transcript: kept (agent `{}`, parent call `{}`, index {})",
+        run.agent_id, run.parent_tool_call_id, run.agent_index
+    ));
+    lines.push(String::new());
+    lines.push(
+        "Do not treat this as a finished result. If the task still matters, dispatch it again."
+            .to_string(),
+    );
+    lines.join("\n")
 }
 
 /// 进程启动时调用一次；返回被收敛的 run 数（0 表示上次是干净退出）。
 pub fn interrupt_orphaned_subagent_runs_on_startup() -> Result<usize, String> {
-    let conn = open_db()?;
-    interrupt_orphaned_subagent_runs_sync(&conn)
+    let mut conn = open_db()?;
+    interrupt_orphaned_subagent_runs_sync(&mut conn)
 }
 
 pub(crate) fn list_subagent_runs_sync(
@@ -2363,7 +2481,7 @@ mod tests {
         save_subagent_run_sync(&mut conn, &completed).expect("save completed run");
 
         let interrupted =
-            interrupt_orphaned_subagent_runs_sync(&conn).expect("interrupt orphaned runs");
+            interrupt_orphaned_subagent_runs_sync(&mut conn).expect("interrupt orphaned runs");
         assert_eq!(interrupted, 1, "only the running run is reconciled");
 
         let running_after = conn
@@ -2392,6 +2510,46 @@ mod tests {
             .expect("read completed run");
         assert_eq!(completed_after.0, "completed");
         assert_eq!(completed_after.1.as_deref(), Some("already finished"));
+
+        // 主会话下一次被唤醒时要能读到这次中断：总线里必须有一条发给 parent 的记录。
+        let list_input = SubagentMessageListInput {
+            parent_conversation_id: "conv-1".to_string(),
+            for_agent_id: None,
+            limit: None,
+        };
+        let messages = list_subagent_messages_sync(&conn, &list_input).expect("list bus messages");
+        let interrupted_messages = messages
+            .iter()
+            .filter(|message| message.subject.as_deref() == Some(INTERRUPTED_RUN_SUBJECT))
+            .collect::<Vec<_>>();
+        assert_eq!(interrupted_messages.len(), 1);
+        let message = interrupted_messages[0];
+        assert_eq!(message.sender_id, "agent-a");
+        assert_eq!(message.recipient_id, "parent");
+        assert_eq!(message.channel, "direct");
+        assert_eq!(message.source_run_id.as_deref(), Some("run-running"));
+        assert!(message.body_markdown.contains("interrupted"));
+        assert!(message.body_markdown.contains("Inspect implementation"));
+        assert!(
+            message.body_markdown.contains("will not resume"),
+            "the parent must know it does not continue by itself"
+        );
+
+        // 再次启动：状态已是 failed，不会重复播报。
+        assert_eq!(
+            interrupt_orphaned_subagent_runs_sync(&mut conn).expect("second startup"),
+            0
+        );
+        let messages_after =
+            list_subagent_messages_sync(&conn, &list_input).expect("list bus messages again");
+        assert_eq!(
+            messages_after
+                .iter()
+                .filter(|message| message.subject.as_deref() == Some(INTERRUPTED_RUN_SUBJECT))
+                .count(),
+            1,
+            "a second startup must not duplicate the interruption message"
+        );
     }
 
     #[test]
@@ -2400,7 +2558,7 @@ mod tests {
         let mut conn = open_test_db();
         save_subagent_run_sync(&mut conn, &sample_save_input("run-partial", "call-3"))
             .expect("save running run");
-        interrupt_orphaned_subagent_runs_sync(&conn).expect("interrupt orphaned run");
+        interrupt_orphaned_subagent_runs_sync(&mut conn).expect("interrupt orphaned run");
 
         let state = load_subagent_run_sync(&conn, "run-partial")
             .expect("load run state")
