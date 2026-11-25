@@ -84,6 +84,15 @@ test("roles section tells the parent when to delegate, with strengths and models
   assert.match(text, /大肥鱼/);
   assert.ok(text.includes("strengths=前端/React/CSS"), text);
   assert.match(text, /delegate to that role instead of answering/i);
+  // 委派只决定「谁执行」，不降低执行标准：必须提醒主会话把检索路由/停止条件等
+  // 随任务下传，否则子代理会用另一套（或没有）规则去做，和全局强制规则打架。
+  assert.match(text, /changes who executes the work, not the standard/i);
+  assert.match(text, /do not see this conversation, this system prompt, or the workspace rule files/i);
+  assert.match(text, /tool choice and fallback order, stopping conditions/i);
+  // 「我自己更快 / 子代理模型更弱 / 先自己搜一次」都不是跳过匹配角色的理由。
+  assert.match(text, /are not reasons to skip a role that fits/i);
+  // 纯函数：同样输入恒等输出，否则会作废 system prompt 的前缀缓存。
+  assert.equal(text, buildRolesIdentitySection({ roles: [frontend, role({ ...backend, enabled: false })] }));
   // 未启用的角色不进政策段。
   assert.doesNotMatch(text, /老陈/);
   // 没有角色时不注入空段（否则每轮 system prompt 白多一段）。

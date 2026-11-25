@@ -233,7 +233,8 @@ export function buildRolesIdentitySection(params: { roles: readonly SubagentRole
     "",
     "If the user names a role (by its name or id), call Agent with role=<that name or id>.",
     "If the request clearly falls within a role's strengths, delegate to that role instead of answering it yourself. Do not pre-answer and then delegate.",
-    "Restate the full task in the subagent prompt: subagents do not see this conversation.",
+    "Delegation changes who executes the work, not the standard the result has to meet. Subagents do not see this conversation, this system prompt, or the workspace rule files: restate the full task and every constraint that must survive the handoff in the delegated prompt itself — tool choice and fallback order, stopping conditions, output language, and format.",
+    'Answer directly only when no configured role fits, the matching role is disabled, or the work needs an exchange with the user that a one-shot subagent cannot have. "I could finish faster myself", "the subagent\'s model may be weaker", or "let me search once first" are not reasons to skip a role that fits.',
     "If no configured role fits the request, answer directly or delegate without a role.",
   ].join("\n");
 }
