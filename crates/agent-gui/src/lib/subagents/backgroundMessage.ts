@@ -23,10 +23,13 @@ export function buildSubagentCompletionMessage(params: {
       report.status === "completed"
         ? ""
         : ` [${report.status === "cancelled" ? params.cancelledLabel : report.status}]`;
+    // 降级说明（例如没有 git 仓库、只读执行）必须跟着结果一起回传，
+    // 否则主会话会以为改动已经落地。
+    const note = report.statusText?.trim();
     const summary = report.summary.trim();
     const clipped =
       summary.length > MAX_SUMMARY_CHARS ? `${summary.slice(0, MAX_SUMMARY_CHARS)}…` : summary;
-    return `- ${report.name}${role}${status}${clipped ? `:\n${clipped}` : ""}`;
+    return `- ${report.name}${role}${status}${note ? ` (${note})` : ""}${clipped ? `:\n${clipped}` : ""}`;
   });
   return [params.title, params.hint, "", ...lines].join("\n");
 }

@@ -779,6 +779,7 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.tool.subagentZoomOut": "Zoom out",
   "chat.tool.subagentZoomReset": "Reset to 100%",
   "chat.tool.subagentStatusRunning": "Running",
+  "chat.tool.subagentStatusUnknown": "Unknown",
   "chat.tool.subagentStatusDispatched": "Dispatched",
   "chat.tool.subagentStatusCompleted": "Completed",
   "chat.tool.subagentStatusFailed": "Failed",

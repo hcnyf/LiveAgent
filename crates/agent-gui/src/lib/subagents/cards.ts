@@ -101,6 +101,8 @@ export function renderBatchResultText(details: SubagentBatchDetails) {
       `duration_ms=${agent.durationMs} rounds=${agent.rounds} tool_calls=${agent.toolCalls}`,
       agent.worktreeRoot ? `worktree=${agent.worktreeRoot}` : "",
       agent.branchName ? `branch=${agent.branchName}` : "",
+      agent.statusText ? `status_text=${agent.statusText}` : "",
+      agent.worktreeStatusError ? `worktree_status_error=${agent.worktreeStatusError}` : "",
       typeof agent.changed === "boolean" ? `changed=${agent.changed}` : "",
       agent.applyStatus ? `apply=${agent.applyStatus}` : "",
       agent.applyMethod ? `apply_method=${agent.applyMethod}` : "",

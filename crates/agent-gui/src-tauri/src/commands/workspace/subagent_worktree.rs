@@ -1117,13 +1117,80 @@ pub(crate) fn cleanup_worktree_targets_blocking(
 }
 
 /// 创建一次委派用的 worktree（同步实现，供命令与测试共用）。
+fn is_not_a_git_repository(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("not a git repository")
+}
+
+/// 解析隔离模式需要的仓库根目录；没有仓库时按目录状态决定「就地初始化」还是拒绝。
+///
+/// - 空目录：就地 `git init` + 一个空提交。`git worktree add ... HEAD` 必须有 HEAD，
+///   空仓库没有；提交用 `-c user.name/user.email` 传入，不依赖（也不修改）全局配置。
+/// - 非空目录：**不**初始化。把用户既有文件卷进一个新仓库是副作用，应该由用户决定
+///   （设置里本来就有「初始化 Git 仓库」）。返回带 `worktree_unavailable:` 前缀的
+///   错误，宿主据此降级成只读执行，而不是让整次委派白跑。
+fn prepare_repository_root(requested_workdir: &Path) -> Result<PathBuf, String> {
+    match run_git(requested_workdir, &["rev-parse", "--show-toplevel"]) {
+        Ok(raw) => canonicalize_existing_dir(&raw, "git repo root"),
+        Err(error) if is_not_a_git_repository(&error) => {
+            let mut entries = fs::read_dir(requested_workdir)
+                .map_err(|err| format!("failed to inspect workdir: {err}"))?;
+            if entries.next().is_some() {
+                return Err(format!(
+                    "worktree_unavailable: {} is not a git repository and is not empty; initialize git in this workspace or use mode=readonly (git said: {})",
+                    display_path(requested_workdir),
+                    error.trim()
+                ));
+            }
+            run_git(requested_workdir, &["init"]).map_err(|init_error| {
+                format!(
+                    "worktree_unavailable: failed to initialize a git repository in {}: {init_error}",
+                    display_path(requested_workdir)
+                )
+            })?;
+            run_git_owned(
+                requested_workdir,
+                vec![
+                    "-c".to_string(),
+                    "user.name=LiveAgent".to_string(),
+                    "-c".to_string(),
+                    "user.email=liveagent@localhost".to_string(),
+                    "commit".to_string(),
+                    "--allow-empty".to_string(),
+                    "-m".to_string(),
+                    "LiveAgent: initialize workspace".to_string(),
+                ],
+            )
+            .map_err(|commit_error| {
+                format!(
+                    "worktree_unavailable: failed to create the initial commit in {}: {commit_error}",
+                    display_path(requested_workdir)
+                )
+            })?;
+            let raw = run_git(requested_workdir, &["rev-parse", "--show-toplevel"]).map_err(
+                |resolve_error| {
+                    format!(
+                        "worktree_unavailable: initialized git but cannot resolve the repository root: {resolve_error}"
+                    )
+                },
+            )?;
+            canonicalize_existing_dir(&raw, "git repo root")
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn create_worktree_blocking(
     workdir: String,
     label: Option<String>,
 ) -> Result<SubagentWorktreeCreateResponse, String> {
+    if workdir.trim().is_empty() {
+        return Err(
+            "worktree_unavailable: this conversation has no workspace directory; use mode=readonly or pick a workspace first."
+                .to_string(),
+        );
+    }
     let requested_workdir = canonicalize_existing_dir(&workdir, "workdir")?;
-    let repo_root_raw = run_git(&requested_workdir, &["rev-parse", "--show-toplevel"])?;
-    let repo_root = canonicalize_existing_dir(&repo_root_raw, "git repo root")?;
+    let repo_root = prepare_repository_root(&requested_workdir)?;
     let relative_workdir = requested_workdir
         .strip_prefix(&repo_root)
         .map_err(|_| "workdir must be inside the git repository root".to_string())?;
@@ -1635,5 +1702,54 @@ mod tests {
 
         let _ = fs::remove_dir_all(root);
         Ok(())
+    }
+
+    #[test]
+    fn empty_workspace_bootstraps_a_repository_for_worktree_mode() -> Result<(), String> {
+        // 空工作区/临时会话没有 git 仓库：就地初始化 + 空提交，worktree 才能基于 HEAD。
+        let root = temp_root("bootstrap-empty");
+        let workdir = root.join("empty-workspace");
+        fs::create_dir_all(&workdir).map_err(|err| format!("failed to create workdir: {err}"))?;
+
+        let created = create_worktree_blocking(display_path(&workdir), Some("agent-empty".into()))?;
+        assert!(
+            Path::new(&created.repo_root).join(".git").exists(),
+            "an empty workspace should get a repository"
+        );
+        assert!(Path::new(&created.worktree_root).exists());
+        assert!(Path::new(&created.workdir).is_dir());
+
+        let _ = fs::remove_dir_all(root);
+        Ok(())
+    }
+
+    #[test]
+    fn non_empty_workspace_without_git_reports_worktree_unavailable() -> Result<(), String> {
+        // 非空目录不替用户初始化仓库（会把既有文件卷进新历史），改成可降级的错误。
+        let root = temp_root("not-git-non-empty");
+        let workdir = root.join("project");
+        fs::create_dir_all(&workdir).map_err(|err| format!("failed to create workdir: {err}"))?;
+        fs::write(workdir.join("index.html"), "<html></html>\n")
+            .map_err(|err| format!("failed to write file: {err}"))?;
+
+        let error = create_worktree_blocking(display_path(&workdir), None)
+            .expect_err("non-git workspace must not silently initialize");
+        assert!(error.contains("worktree_unavailable"), "{error}");
+        assert!(error.contains("not empty"), "{error}");
+        assert!(
+            !workdir.join(".git").exists(),
+            "must not create a repository in a non-empty workspace"
+        );
+
+        let _ = fs::remove_dir_all(root);
+        Ok(())
+    }
+
+    #[test]
+    fn blank_workdir_reports_worktree_unavailable() {
+        let error =
+            create_worktree_blocking("   ".to_string(), None).expect_err("blank workdir must fail");
+        assert!(error.contains("worktree_unavailable"), "{error}");
+        assert!(error.contains("no workspace directory"), "{error}");
     }
 }

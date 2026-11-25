@@ -729,6 +729,7 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.tool.subagentZoomOut": "缩小",
   "chat.tool.subagentZoomReset": "恢复 100%",
   "chat.tool.subagentStatusRunning": "执行中",
+  "chat.tool.subagentStatusUnknown": "未知",
   "chat.tool.subagentStatusDispatched": "已派发",
   "chat.tool.subagentStatusCompleted": "已完成",
   "chat.tool.subagentStatusFailed": "失败",

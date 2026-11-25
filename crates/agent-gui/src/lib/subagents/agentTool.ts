@@ -89,7 +89,7 @@ const AGENT_PARAMETERS = Type.Object(
           mode: Type.Optional(
             Type.Union([Type.Literal("readonly"), Type.Literal("worktree")], {
               description:
-                "readonly = inspect-only tools; worktree = file+shell tools in an isolated git worktree. Defaults: new agent readonly, resumed agent keeps its last mode.",
+                "readonly = inspect-only tools; worktree = file+shell tools in an isolated git worktree. worktree needs a git repository: an empty workspace is initialized automatically, other non-git workspaces fall back to readonly. Defaults: new agent readonly, resumed agent keeps its last mode.",
             }),
           ),
           apply_policy: Type.Optional(

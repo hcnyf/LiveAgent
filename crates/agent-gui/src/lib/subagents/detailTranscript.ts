@@ -60,11 +60,14 @@ async function loadTranscript(params: {
     }
     const summary = findSubagentRunSummary(parentToolCallId, agentIndex);
     if (!summary) {
-      // store 还没准备好（会话刚切过来）或该运行已被裁剪：保持空态，不报错。
-      if (!states.has(key)) {
-        states.set(key, { ...EMPTY_STATE, loading: true });
+      // ready 之后仍找不到 = 这次运行不在当前 store 里（已被裁剪，或属于别的会话）。
+      // 收敛成「未知」并停表：不能停在 loading，那会让侧栏一直显示「执行中」。
+      const previous = states.get(key);
+      if (!previous || previous.loading) {
+        states.set(key, { ...EMPTY_STATE, loading: false });
         notify();
       }
+      stopPolling(key);
       return;
     }
     const state = await store.loadRunState({ runSummary: summary, systemPrompt: "", tools: [] });
@@ -82,6 +85,7 @@ async function loadTranscript(params: {
         summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
           ? summary.endedAt - summary.startedAt
           : undefined,
+      error: summary.error,
       loading: false,
     };
     // 运行结束后不再轮询；再开面板时 `track` 会重新取一次。
@@ -97,7 +101,8 @@ async function loadTranscript(params: {
 }
 
 function isActiveStatus(status: string) {
-  return status !== "completed" && status !== "failed" && status !== "cancelled";
+  // 只有 running 需要轮询；空状态（摘要还没取到或已被裁剪）不会自己变，别空转。
+  return status === "running";
 }
 
 function stopPolling(key: string) {

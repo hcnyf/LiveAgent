@@ -50,12 +50,16 @@ export type SubagentTranscriptView = {
   toolCalls: number;
   startedAt?: number;
   durationMs?: number;
+  /** 终态失败原因（重启中断、worktree 降级等），面板直接展示。 */
+  error?: string;
   loading: boolean;
 };
 
 export const EMPTY_SUBAGENT_TRANSCRIPT_VIEW: SubagentTranscriptView = {
   transcript: undefined,
-  status: "running",
+  // 空串 = 未知。绝不能写 "running"：取不到运行态（被裁剪/会话刚切过来）时
+  // 侧边栏会显示「执行中」并一直转圈，哪怕这次运行其实早就失败了。
+  status: "",
   prompt: "",
   model: "",
   mode: "",

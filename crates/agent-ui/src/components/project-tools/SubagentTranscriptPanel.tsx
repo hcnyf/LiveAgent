@@ -23,13 +23,23 @@ export function SubagentTranscriptPanel(props: { tab: SubagentDetailTabView }) {
   const { tab } = props;
   const { t } = useLocale();
   // 轮询开关交给数据源：运行结束时它自己停表，面板不必先知道 status。
-  const { transcript, status, prompt, model, rounds, toolCalls, startedAt, durationMs, loading } =
-    useSubagentTranscript({
-      key: tab.id,
-      parentToolCallId: tab.parentToolCallId,
-      agentIndex: tab.agentIndex,
-      active: true,
-    });
+  const {
+    transcript,
+    status,
+    prompt,
+    model,
+    rounds,
+    toolCalls,
+    startedAt,
+    durationMs,
+    loading,
+    error,
+  } = useSubagentTranscript({
+    key: tab.id,
+    parentToolCallId: tab.parentToolCallId,
+    agentIndex: tab.agentIndex,
+    active: true,
+  });
   const running = isActiveStatus(status);
   const now = useNow(running);
   const elapsedMs =
@@ -67,6 +77,11 @@ export function SubagentTranscriptPanel(props: { tab: SubagentDetailTabView }) {
           {elapsed ? <span className="tabular-nums">{elapsed}</span> : null}
         </div>
         {prompt ? <TaskPromptBlock text={prompt} /> : null}
+        {error ? (
+          <div className="break-words text-tiny leading-1p5 text-[hsl(var(--chat-error))]/85">
+            {error}
+          </div>
+        ) : null}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
@@ -272,7 +287,8 @@ function ToolRow(props: { tool: SubagentTranscriptTool }) {
 }
 
 function isActiveStatus(status: string) {
-  return status !== "completed" && status !== "failed" && status !== "cancelled";
+  // 只有明确是 running 才转圈；空状态（还没取到/已裁剪）不算执行中。
+  return status === "running";
 }
 
 function statusLabel(status: string, t: (key: string) => string) {
@@ -283,8 +299,10 @@ function statusLabel(status: string, t: (key: string) => string) {
       return t("chat.tool.subagentStatusFailed");
     case "cancelled":
       return t("chat.tool.subagentStatusCancelled");
-    default:
+    case "running":
       return t("chat.tool.subagentStatusRunning");
+    default:
+      return t("chat.tool.subagentStatusUnknown");
   }
 }
 

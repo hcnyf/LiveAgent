@@ -31,6 +31,7 @@ import type { SubagentConversationStore } from "./store";
 import {
   MAX_DIFF_CHARS,
   type SubagentIdentity,
+  type SubagentMode,
   type SubagentRunStatus,
   type SubagentSpec,
   type SubagentTemplate,
@@ -163,6 +164,8 @@ export async function executeSubagentRun(
   let worktree: SubagentWorktreeInfo | undefined;
   let worktreeStatus: SubagentWorktreeStatus | undefined;
   let worktreeStatusError: string | undefined;
+  // 实际执行模式：worktree 在「没有 git 仓库」的工作区里不可用，会降级成只读。
+  let effectiveMode: SubagentMode = spec.mode;
   let applyStatus: SubagentReportDetails["applyStatus"];
   let applyMethod: SubagentReportDetails["applyMethod"];
   let applyChanged: boolean | undefined;
@@ -203,7 +206,7 @@ export async function executeSubagentRun(
       agentIndex: request.index,
       agentTotal: request.total,
       prompt: spec.prompt,
-      mode: spec.mode,
+      mode: effectiveMode,
       status,
       providerId: env.providerId,
       model: env.model,
@@ -255,8 +258,10 @@ export async function executeSubagentRun(
     role: identity.role,
     prompt: spec.prompt,
     templateId: spec.templateId,
-    mode: spec.mode,
-    applyPolicy: spec.mode === "worktree" ? spec.applyPolicy : undefined,
+    // 隔离模式不可用时会降级成只读：报告里的 mode 必须是「实际怎么跑的」，
+    // 否则父会话会以为有可合并的改动。
+    mode: effectiveMode,
+    applyPolicy: effectiveMode === "worktree" ? spec.applyPolicy : undefined,
     allowedOutputPaths: spec.allowedOutputPaths.length > 0 ? spec.allowedOutputPaths : undefined,
     status,
     summary: outcome.summary ?? "",
@@ -269,7 +274,9 @@ export async function executeSubagentRun(
     workdir: worktree?.workdir,
     branchName: worktree?.branchName,
     changed: worktreeStatus?.changed,
-    statusText: worktreeStatus?.status,
+    statusText:
+      worktreeStatus?.status ??
+      (effectiveMode !== spec.mode ? "worktree unavailable: ran read-only" : undefined),
     diffStat: worktreeStatus?.diffStat,
     diff: worktreeStatus?.diff,
     diffTruncated: worktreeStatus?.diffTruncated,
@@ -442,23 +449,39 @@ export async function executeSubagentRun(
         );
       }
       env.onStatus?.(`Creating isolated worktree for ${identity.name}…`);
-      worktree = await env.worktree.create({
-        workdir: env.workdir,
-        label: buildWorktreeLabel({
-          sessionId: env.sessionId,
-          parentToolCallId: request.parentToolCallId,
-          agentId: spec.id,
-          index: request.index,
-        }),
-      });
-      env.onStatus?.(null);
-      const childRegistry = await env.createChildToolRegistry(worktree.workdir);
-      childTools = selectWorktreeTools({
-        tools: childRegistry.tools,
-        metadataByName: childRegistry.metadataByName,
-      });
-      childExecute = childRegistry.executeToolCall;
-      childWorkdir = worktree.workdir;
+      try {
+        worktree = await env.worktree.create({
+          workdir: env.workdir,
+          label: buildWorktreeLabel({
+            sessionId: env.sessionId,
+            parentToolCallId: request.parentToolCallId,
+            agentId: spec.id,
+            index: request.index,
+          }),
+        });
+      } catch (error) {
+        const message = normalizeErrorMessage(error, "Failed to create subagent worktree");
+        // 只有「工作区没有 git 仓库」这类前置条件不满足才降级；git 的其它失败
+        // （权限、磁盘、路径）仍然按失败上报，别把真问题藏进只读结果里。
+        if (!message.includes("worktree_unavailable")) throw error;
+        effectiveMode = "readonly";
+        worktreeStatusError = message;
+        env.onStatus?.(null);
+      }
+      if (worktree) {
+        env.onStatus?.(null);
+        const childRegistry = await env.createChildToolRegistry(worktree.workdir);
+        childTools = selectWorktreeTools({
+          tools: childRegistry.tools,
+          metadataByName: childRegistry.metadataByName,
+        });
+        childExecute = childRegistry.executeToolCall;
+        childWorkdir = worktree.workdir;
+      } else {
+        // 降级路径：读/搜/MCP 仍然可用，只是没有写入与合并。
+        childTools = env.readonlyTools;
+        childExecute = env.readonlyExecuteToolCall;
+      }
     } else {
       childTools = env.readonlyTools;
       childExecute = env.readonlyExecuteToolCall;
@@ -476,7 +499,11 @@ export async function executeSubagentRun(
 
     // ---- provision: context (resume or fresh) ------------------------------
     const systemPrompt = buildSubagentSystemPrompt({
-      spec,
+      // 降级成只读时要让子代理知道自己的真实边界，否则它会尝试写文件然后一路报错。
+      spec:
+        effectiveMode === spec.mode
+          ? spec
+          : { ...spec, mode: effectiveMode, applyPolicy: "none", allowedOutputPaths: [] },
       identity,
       template,
       role,
@@ -576,7 +603,7 @@ export async function executeSubagentRun(
           return Promise.resolve(
             toolErrorResult(
               childToolCall,
-              `Tool ${childToolCall.name} is not available to delegated subagents in mode=${spec.mode}.`,
+              `Tool ${childToolCall.name} is not available to delegated subagents in mode=${effectiveMode}.`,
             ),
           );
         }
