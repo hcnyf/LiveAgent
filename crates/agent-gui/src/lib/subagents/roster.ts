@@ -206,6 +206,39 @@ export function buildRosterIdentitySection(params: { identities: SubagentIdentit
 }
 
 /**
+ * 角色政策段：进**主会话**的 system prompt，告诉主模型什么时候该把活派给谁。
+ *
+ * 为什么不能只靠 Agent 工具描述：工具描述是"调用时才看"的，主模型很容易先自己答完
+ * 再想起有子代理。角色匹配（尤其是"没点名、但任务属于某角色强项"）必须在 system 层
+ * 明确写成政策，才稳定生效。文本必须纯函数（同样输入恒等），否则会作废前缀缓存。
+ */
+export function buildRolesIdentitySection(params: { roles: readonly SubagentRole[] }) {
+  const roles = params.roles.filter((role) => role.enabled);
+  if (roles.length === 0) return "";
+  const lines = roles.map((role) => {
+    const fields = [
+      `id=${role.id}`,
+      `name=${truncateReminderField(role.name, 60)}`,
+      role.strengths.length > 0
+        ? `strengths=${role.strengths.map((tag) => truncateReminderField(tag, 24)).join("/")}`
+        : null,
+      role.followSessionModel ? "model=session" : `model=${truncateReminderField(role.model, 80)}`,
+    ].filter((field): field is string => Boolean(field));
+    const description = role.description.trim();
+    return `- ${fields.join(" ")}${description ? ` — ${truncateReminderField(description, 120)}` : ""}`;
+  });
+  return [
+    "Configured subagent roles (delegation policy):",
+    ...lines,
+    "",
+    "If the user names a role (by its name or id), call Agent with role=<that name or id>.",
+    "If the request clearly falls within a role's strengths, delegate to that role instead of answering it yourself. Do not pre-answer and then delegate.",
+    "Restate the full task in the subagent prompt: subagents do not see this conversation.",
+    "If no configured role fits the request, answer directly or delegate without a role.",
+  ].join("\n");
+}
+
+/**
  * roster 的易变段：只含随子代理 run 推进而变的字段。
  *
  * 与稳定段共用 selectListedIdentities 的选择结果，所以列出的 id 必定是稳定段的子集；

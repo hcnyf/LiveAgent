@@ -14,6 +14,7 @@ const virtualizer = {
 const icons = [
   "AlertCircle",
   "Blend",
+  "Bot",
   "Brain",
   "Cable",
   "Check",

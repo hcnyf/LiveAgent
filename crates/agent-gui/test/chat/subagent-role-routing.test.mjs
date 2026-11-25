@@ -4,6 +4,7 @@ import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
 const loader = createTsModuleLoader();
 const { resolveRoleRef, resolveSubagentRole, routeRoleByStrengths } = loader.loadModule("src/lib/subagents/roleRouting.ts");
+const { buildRolesIdentitySection } = loader.loadModule("src/lib/subagents/roster.ts");
 
 function role(overrides) {
   return {
@@ -74,4 +75,17 @@ test("explicit role wins; free-text role is respected; missing role falls back t
     frontend,
   );
   assert.equal(resolveSubagentRole({ roles: [], prompt: "改一下 CSS" }), undefined);
+});
+
+test("roles section tells the parent when to delegate, with strengths and models", () => {
+  const text = buildRolesIdentitySection({
+    roles: [frontend, role({ ...backend, enabled: false })],
+  });
+  assert.match(text, /大肥鱼/);
+  assert.ok(text.includes("strengths=前端/React/CSS"), text);
+  assert.match(text, /delegate to that role instead of answering/i);
+  // 未启用的角色不进政策段。
+  assert.doesNotMatch(text, /老陈/);
+  // 没有角色时不注入空段（否则每轮 system prompt 白多一段）。
+  assert.equal(buildRolesIdentitySection({ roles: [] }), "");
 });

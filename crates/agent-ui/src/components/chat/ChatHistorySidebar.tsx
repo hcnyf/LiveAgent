@@ -2,6 +2,7 @@ import { type WorkspaceProject, workspaceProjectPathKey } from "@liveagent/app/l
 import {
   AlertCircle,
   Blend,
+  Bot,
   Brain,
   Cable,
   CalendarDays,
@@ -1494,6 +1495,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
                     cron: Clock3,
                     planning: CalendarDays,
                     memory: Brain,
+                    roles: Bot,
                   }[id];
                   const active = activeView === `${id}-hub`;
                   return (

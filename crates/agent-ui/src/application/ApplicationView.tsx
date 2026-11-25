@@ -6,6 +6,7 @@ import type { SkillSummary } from "../lib/skills/index";
 import { McpHubPage } from "../pages/mcp-hub/McpHubPage";
 import { PlanningPage } from "../pages/planning/PlanningPage";
 import { ResourceManagementPage } from "../pages/resources/ResourceManagementPage";
+import { RolesHubPage } from "../pages/roles-hub/RolesHubPage";
 import { SkillsHubPage } from "../pages/skills-hub/SkillsHubPage";
 
 export type ApplicationViewId = "chat" | `${SidebarShortcutId}-hub`;
@@ -65,6 +66,8 @@ export function ApplicationView(props: ApplicationViewProps) {
     content = (
       <McpHubPage settings={settings} setSettings={setSettings} isAgentMode={isAgentMode} />
     );
+  } else if (activeView === "roles-hub") {
+    content = <RolesHubPage settings={settings} setSettings={setSettings} />;
   } else if (activeView === "memory-hub" || activeView === "cron-hub") {
     content = (
       <ResourceManagementPage

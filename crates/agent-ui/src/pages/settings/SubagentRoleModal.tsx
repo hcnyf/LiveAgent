@@ -193,7 +193,11 @@ export function SubagentRoleModal(props: {
                     }}
                   >
                     <SelectTrigger variant="plain" aria-label={t("settings.rolesProvider")}>
-                      <SelectValue placeholder={t("settings.rolesProviderPlaceholder")} />
+                      <SelectValue placeholder={t("settings.rolesProviderPlaceholder")}>
+                        {(value) =>
+                          modelProviders.find((provider) => provider.id === value)?.name ?? ""
+                        }
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {modelProviders.map((provider) => (
@@ -208,7 +212,9 @@ export function SubagentRoleModal(props: {
                   <Label>{t("settings.rolesModelName")}</Label>
                   <Select value={model} onValueChange={setModel} disabled={!providerId}>
                     <SelectTrigger variant="plain" aria-label={t("settings.rolesModelName")}>
-                      <SelectValue placeholder={t("settings.rolesModelPlaceholder")} />
+                      <SelectValue placeholder={t("settings.rolesModelPlaceholder")}>
+                        {(value) => modelOptions.find((option) => option.id === value)?.label ?? ""}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {modelOptions.map((option) => (
@@ -231,7 +237,13 @@ export function SubagentRoleModal(props: {
                 onValueChange={(value) => setMode(value === "worktree" ? "worktree" : "readonly")}
               >
                 <SelectTrigger variant="plain" aria-label={t("settings.rolesMode")}>
-                  <SelectValue />
+                  <SelectValue>
+                    {(value) =>
+                      value === "worktree"
+                        ? t("settings.rolesModeWorktree")
+                        : t("settings.rolesModeReadonly")
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="readonly">{t("settings.rolesModeReadonly")}</SelectItem>

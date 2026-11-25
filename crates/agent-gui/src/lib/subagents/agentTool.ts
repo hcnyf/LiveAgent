@@ -286,7 +286,7 @@ export function createSubagentTools(params: {
       "Invalid calls start no agents and return a structured error listing the roster and enabled templates — fix every issue and retry with one corrected call.",
       "Existing agents that may be resumed by id:",
       formatRoster(rosterEntries),
-      "Configured subagent roles (call by role=<id or name>). Prefer a role when one clearly fits the job; if the user names a role explicitly, always use it:",
+      "Configured subagent roles (call by role=<id or name>). If the user names a role, always use it. If the job clearly falls within a role's strengths, delegate to that role instead of doing the work yourself:",
       formatRoles(roleEntries),
       "Enabled AGENTS templates (reference by template=<id>):",
       formatTemplates(templateEntries),

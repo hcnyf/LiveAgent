@@ -5,6 +5,8 @@ export const SIDEBAR_SHORTCUTS = [
   { id: "cron", labelKey: "settings.navCron" },
   { id: "planning", labelKey: "settings.navPlanning" },
   { id: "memory", labelKey: "settings.navMemory" },
+  // 角色是高频管理对象（建角色/改模型），给一个和技能/MCP 同级的入口。
+  { id: "roles", labelKey: "settings.navRoles" },
 ] as const;
 
 export type SidebarShortcutId = (typeof SIDEBAR_SHORTCUTS)[number]["id"];
@@ -18,5 +20,6 @@ export function normalizeSidebarShortcuts(input: unknown): SidebarShortcuts {
     cron: value.cron !== false,
     planning: value.planning !== false,
     memory: value.memory !== false,
+    roles: value.roles !== false,
   };
 }

@@ -86,6 +86,7 @@ import {
   type SubagentTemplate,
 } from "../../../lib/subagents";
 import { buildSubagentRoleRuntimes } from "../../../lib/subagents/roleRuntimes";
+import { buildRolesIdentitySection } from "../../../lib/subagents/roster";
 import type { AdditionalProjectRoot } from "../../../lib/tools/additionalProjectRoots";
 import { buildBuiltinToolRegistry } from "../../../lib/tools/builtinRegistry";
 import type { BuiltinToolExecutionContext } from "../../../lib/tools/builtinTypes";
@@ -497,6 +498,9 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
   // 运行状态（status / last_task / last_summary）随子代理 run 推进而变，后置到消息尾部，
   // 否则每推进一次状态就改写 systemPrompt，system 块连同其后的全部历史一并作废。
   let rosterIdentitySection = "";
+  // 角色政策段：纯 turn 级快照（角色表在 turn 内不变），进 system prompt 才能让主模型
+  // 稳定地"该派活就派活"，而不是先自己答完。
+  const rolesIdentitySection = buildRolesIdentitySection({ roles: subagentRoles ?? [] });
   // 消息总线快照同样按“压缩纪元”冻结：只在 run 起始与各压缩边界重算。
   // run 内新到的子 agent 消息不回头改写 systemPrompt（那会作废 system 块及其后
   // 的全部历史），改由 renderMessageBusDelta 渲染成增量块挂到消息尾部投递——
@@ -613,6 +617,9 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     if (rosterIdentitySection) {
       systemPrompt = appendSystemPrompt(systemPrompt, rosterIdentitySection);
     }
+    if (rolesIdentitySection) {
+      systemPrompt = appendSystemPrompt(systemPrompt, rolesIdentitySection);
+    }
     if (parentMessageBusSnapshot) {
       systemPrompt = appendSystemPrompt(systemPrompt, parentMessageBusSnapshot);
     }
@@ -624,6 +631,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     currentTrajectoryRuntimeContext = buildTrajectoryRuntimeContext([
       { source: "plan-mode", text: planModeSection },
       { source: "subagent-roster", text: rosterIdentitySection },
+      { source: "subagent-roles", text: rolesIdentitySection },
       { source: "parent-message-bus", text: parentMessageBusSnapshot },
       { source: "task-list", text: frozenTaskListContext },
     ]);
