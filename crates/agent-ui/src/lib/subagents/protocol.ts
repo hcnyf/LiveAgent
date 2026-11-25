@@ -6,7 +6,11 @@
  */
 
 export type SubagentProtocolMode = "readonly" | "worktree";
-export type SubagentProtocolStatus = "completed" | "failed" | "cancelled";
+/**
+ * `dispatched` 只出现在「后台派发」的历史重建里：父调用的 tool result 是回执
+ * （agents 为空），卡片只能从调用参数还原「派了谁、任务是什么」，此时结果尚未产生。
+ */
+export type SubagentProtocolStatus = "dispatched" | "completed" | "failed" | "cancelled";
 export type SubagentProtocolChannel = "direct" | "shared" | "decision" | "question";
 
 /** Final per-agent report embedded in cards and batch results. */
@@ -152,4 +156,39 @@ export function isSubagentCardArguments(value: unknown): value is SubagentCardAr
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
   return record.subagent_card === true && typeof record.id === "string";
+}
+
+/**
+ * 从父 Agent 调用的参数里还原「这次派了哪些子代理」。
+ *
+ * 后台派发的 tool result 只是一张回执（`agents: []`），历史重建卡片时没有报告可读；
+ * 但调用参数（id / name / role / prompt / mode）是持久化的，足以让卡片在会话里长期
+ * 留档。返回的 `status` 固定为 `dispatched`：这时还不知道结果，结果由后续的结果卡片
+ * 给出。
+ */
+export function buildSubagentDispatchReports(args: unknown): SubagentReportDetails[] {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return [];
+  const record = args as Record<string, unknown>;
+  const rawAgents = Array.isArray(record.agents) ? record.agents : [];
+  const reports: SubagentReportDetails[] = [];
+  for (const rawAgent of rawAgents) {
+    if (!rawAgent || typeof rawAgent !== "object" || Array.isArray(rawAgent)) continue;
+    const agent = rawAgent as Record<string, unknown>;
+    const id = typeof agent.id === "string" ? agent.id.trim() : "";
+    if (!id) continue;
+    reports.push({
+      id,
+      runId: "",
+      name: typeof agent.name === "string" ? agent.name : id,
+      role: typeof agent.role === "string" ? agent.role : undefined,
+      prompt: typeof agent.prompt === "string" ? agent.prompt : "",
+      mode: agent.mode === "worktree" ? "worktree" : "readonly",
+      status: "dispatched",
+      summary: "",
+      durationMs: 0,
+      rounds: 0,
+      toolCalls: 0,
+    });
+  }
+  return reports;
 }

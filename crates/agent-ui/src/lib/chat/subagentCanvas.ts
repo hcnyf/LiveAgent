@@ -23,7 +23,7 @@ export const SUBAGENT_CANVAS_MIN_SCALE = 0.6;
 export const SUBAGENT_CANVAS_MAX_SCALE = 1.4;
 export const SUBAGENT_CANVAS_SCALE_STEP = 0.1;
 
-export type SubagentCanvasStatus = "running" | "completed" | "failed" | "cancelled";
+export type SubagentCanvasStatus = "dispatched" | "running" | "completed" | "failed" | "cancelled";
 
 /** 画布上的一枚子代理节点（与 `toolCall.arguments` / 终态报告对齐后的展示态）。 */
 export type SubagentCanvasNode = {
@@ -109,6 +109,10 @@ function normalizeStatus(value: unknown, hasResult: boolean): SubagentCanvasStat
     case "canceled":
     case "aborted":
       return "cancelled";
+    case "dispatched":
+      // 后台派发的历史快照：已派出、结果未知。不能退化成 completed（会撒谎），
+      // 也不该显示成 running（永远转圈）。
+      return "dispatched";
     default:
       return hasResult ? "completed" : "running";
   }

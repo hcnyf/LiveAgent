@@ -8,10 +8,7 @@ import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ToolTraceItem, UiRound } from "@liveagent/ui/lib/chat/assistantBubbleAdapter";
 import { normalizeLiveToolStatus } from "@liveagent/ui/lib/chat/assistantStatus";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
-import {
-  orderedSubagentCanvasGroups,
-  type SubagentCanvasLookupEntry,
-} from "@liveagent/ui/lib/chat/subagentCanvas";
+import { orderedSubagentCanvasGroups } from "@liveagent/ui/lib/chat/subagentCanvas";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { Fragment, memo, type ReactNode, useMemo } from "react";
 import { PreviewArtifactsRow } from "../PreviewArtifactsRow";
@@ -38,7 +35,6 @@ import { CompactionSeamRow } from "./CompactionSeamRow";
 import {
   SubagentCanvas,
   SubagentCanvasLookupProvider,
-  useSubagentCanvasLookup,
   useSubagentCanvasLookupFromRounds,
 } from "./SubagentCanvas";
 import { ThinkingDisclosure } from "./ThinkingDisclosure";
@@ -82,7 +78,6 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
   workdir?: string;
   onOpenFileLink?: (link: ChatFileLink) => void;
 }) {
-  const subagentCanvasLookup = useSubagentCanvasLookup();
   const {
     block,
     isLive,
@@ -131,15 +126,12 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
       content = null;
     } else {
       const isSubagentCard = isSubagentCardToolCall(block.item.toolCall);
-      const canvasEntry: SubagentCanvasLookupEntry | undefined = isSubagentCard
-        ? subagentCanvasLookup?.get(block.item.toolCall.id)
-        : undefined;
       const toolIsRunning = Boolean(
         isLive && block.item.toolCall.id && runningToolCallIds.includes(block.item.toolCall.id),
       );
-      // 画布移到回合层（work trace 之外）渲染：否则回答落定、过程收起后，
-      // 后台任务的入口和停止按钮会一起消失。
-      content = canvasEntry ? null : (
+      // 委派卡片是会话里的长期记录：画布只是同一批委派的可视化，不取代卡片。
+      // 画布在回合层（work trace 之外）渲染，回答落定、过程收起后入口仍在。
+      content = (
         <MemoToolCallItem
           item={block.item}
           isRunning={toolIsRunning}

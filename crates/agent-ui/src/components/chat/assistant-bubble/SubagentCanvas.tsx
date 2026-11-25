@@ -407,6 +407,8 @@ function statusLabel(status: SubagentCanvasStatus, t: (key: string) => string) {
       return t("chat.tool.subagentStatusFailed");
     case "cancelled":
       return t("chat.tool.subagentStatusCancelled");
+    case "dispatched":
+      return t("chat.tool.subagentStatusDispatched");
     default:
       return t("chat.tool.subagentStatusRunning");
   }

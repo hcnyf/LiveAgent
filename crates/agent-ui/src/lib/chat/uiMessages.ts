@@ -33,6 +33,7 @@ import {
 } from "@liveagent/ui/lib/chat/uploadedFiles";
 import {
   buildSubagentCardToolCallId,
+  buildSubagentDispatchReports,
   isSubagentCardArguments,
   type SubagentBatchDetails,
   type SubagentCardDetails,
@@ -1136,7 +1137,8 @@ function buildSubagentCardToolResultFromReport(params: {
       },
     ],
     details,
-    isError: params.agent.status !== "completed",
+    // dispatched 只是「已派出」快照，不是失败；失败/取消才标红。
+    isError: params.agent.status === "failed" || params.agent.status === "cancelled",
     timestamp: params.parentToolResult.timestamp,
   };
 }
@@ -1158,7 +1160,13 @@ function appendSubagentCardBlocks(
 
   let next = blocks;
   const details = parentToolResult.details as SubagentBatchDetails;
-  details.agents.forEach((agent, index: number) => {
+  // 后台派发的回执不带 agents（结果稍后另起一条消息回传）。用调用参数还原卡片，
+  // 否则回合结束后历史里既没有卡片、也没有画布，整组委派记录就消失了。
+  const reports =
+    details.agents.length > 0
+      ? details.agents
+      : buildSubagentDispatchReports(parentToolCall.arguments);
+  reports.forEach((agent, index: number) => {
     const toolCall = buildSubagentCardToolCallFromReport({
       parentToolCall,
       details,
