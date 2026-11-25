@@ -562,9 +562,15 @@ function ChatPageContent(props: ChatPageProps) {
     getSubagentDetailTabsSnapshot,
   );
   // 点画布节点只负责「选中哪个子代理」，把 dock 打开是宿主的职责。
+  // 每个 open 请求都带一个新 revision：用户手动收起侧栏后再点同一个节点，
+  // activeId 不变，只有 revision 能告诉我们「这是一次新的打开请求」。
+  const lastSubagentOpenRevisionRef = useRef(0);
   useEffect(() => {
-    if (subagentDetailTabs.activeId) setRightDockOpen(true);
-  }, [subagentDetailTabs.activeId, setRightDockOpen]);
+    if (!subagentDetailTabs.activeId) return;
+    if (subagentDetailTabs.revision === lastSubagentOpenRevisionRef.current) return;
+    lastSubagentOpenRevisionRef.current = subagentDetailTabs.revision;
+    setRightDockOpen(true);
+  }, [subagentDetailTabs.activeId, subagentDetailTabs.revision, setRightDockOpen]);
 
   const previousSubagentRuntimeConversationRef = useRef(currentConversationId);
   const subagentWarmupSignatureRef = useRef("");

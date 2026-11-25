@@ -62,11 +62,17 @@ export function createMetadata(groupId, kind, isReadOnly, displayCategory = "fil
 }
 
 export function createAgentToolCall(argumentsValue, id = "call-agent") {
+  // 生产默认是后台派发（工具立即返回回执）；测试要检查「这一次 run 的请求/报告」，
+  // 所以默认显式走前台；需要测后台的用例自己传 background: true。
+  const args =
+    argumentsValue && typeof argumentsValue === "object" && !Array.isArray(argumentsValue)
+      ? { background: false, ...argumentsValue }
+      : argumentsValue;
   return {
     type: "toolCall",
     id,
     name: "Agent",
-    arguments: argumentsValue,
+    arguments: args,
   };
 }
 

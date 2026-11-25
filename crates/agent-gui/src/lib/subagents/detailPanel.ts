@@ -21,15 +21,23 @@ export type SubagentDetailTab = {
 export type SubagentDetailState = {
   tabs: readonly SubagentDetailTab[];
   activeId: string | null;
+  /**
+   * 每次「打开详情」请求 +1。
+   *
+   * 宿主要靠它把 dock 重新展开：用户手动收起侧栏后页签还在，再点同一个节点时
+   * `activeId` 没变，仅靠 activeId 变化永远等不到事件。
+   */
+  revision: number;
 };
 
 let tabs: SubagentDetailTab[] = [];
 let activeId: string | null = null;
-let snapshot: SubagentDetailState = { tabs, activeId };
+let revision = 0;
+let snapshot: SubagentDetailState = { tabs, activeId, revision };
 const listeners = new Set<() => void>();
 
 function rebuild() {
-  snapshot = { tabs, activeId };
+  snapshot = { tabs, activeId, revision };
   for (const listener of listeners) listener();
 }
 
@@ -60,15 +68,9 @@ export function openSubagentDetailTab(target: {
 }) {
   const id = tabIdFor(target.parentToolCallId, target.agentIndex);
   const existing = tabs.find((tab) => tab.id === id);
-  // 重复点同一个节点：不改任何东西，避免无谓的快照重建（dock 整块重渲染）。
-  if (
-    existing &&
-    activeId === id &&
-    existing.name === target.name &&
-    existing.prompt === target.prompt
-  ) {
-    return;
-  }
+  // 每次点击都是一次「把 dock 打开」的请求：即使页签没变也要推进 revision，
+  // 否则用户收起侧栏后再点同一个节点不会有任何反应。
+  revision += 1;
   if (existing) {
     // 名字/任务可能在补全后才稳定，已存在的 tab 只更新展示字段，不动顺序。
     if (existing.name !== target.name || existing.prompt !== target.prompt) {

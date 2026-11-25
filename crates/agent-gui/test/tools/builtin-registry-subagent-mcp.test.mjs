@@ -21,7 +21,12 @@ function createAssistant(text) {
 }
 
 function createAgentToolCall(argumentsValue, id = "call-agent") {
-  return { type: "toolCall", id, name: "Agent", arguments: argumentsValue };
+  // 生产默认后台派发；这些用例要检查子代理实际拿到的工具注册表，显式走前台。
+  const args =
+    argumentsValue && typeof argumentsValue === "object" && !Array.isArray(argumentsValue)
+      ? { background: false, ...argumentsValue }
+      : argumentsValue;
+  return { type: "toolCall", id, name: "Agent", arguments: args };
 }
 
 const DOCS_SERVER = {

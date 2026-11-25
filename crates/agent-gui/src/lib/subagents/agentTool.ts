@@ -135,7 +135,7 @@ const AGENT_PARAMETERS = Type.Object(
     background: Type.Optional(
       Type.Boolean({
         description:
-          "Dispatch in the background and return immediately: the subagents keep running after this turn ends and their reports arrive as a new message. Use it for long jobs when you can continue other work meanwhile. Defaults to false (wait for the reports).",
+          "Defaults to true: dispatch and return immediately, the subagents keep running after this turn ends and their reports arrive as a new message. Set false only when your next step needs the reports in this same turn.",
       }),
     ),
   },
@@ -290,14 +290,14 @@ export function createSubagentTools(params: {
   const toolAgent: Tool = {
     name: AGENT_TOOL_NAME,
     description: [
-      "Delegate one or more independent jobs to persistent, isolated subagents and return their final reports.",
+      "Delegate one or more independent jobs to persistent, isolated subagents.",
       ...(params.forceReadonly
         ? [
             "PLAN MODE: every subagent is readonly this turn — mode=worktree is rejected. Delegate research/review only; file changes happen after the plan is approved.",
           ]
         : []),
       "Pass one entry per job in `agents`; independent entries run in parallel up to `concurrency`. Use sequential Agent calls only when a later job needs an earlier job's output.",
-      "Set background=true to dispatch long jobs without blocking this turn: the tool returns a dispatch receipt immediately and the final reports arrive as a new message later. Do not poll or re-call Agent just to wait.",
+      "Subagents run in the background by default: the tool returns a dispatch receipt immediately and their final reports arrive as a new message, so you can keep working or talking to the user. Pass background=false only when your next step needs the reports in this same turn. Do not poll or re-call Agent just to wait.",
       "Each agent has a stable `id` inside this conversation. Reuse the same id to resume that agent's private context; use a new id only for a genuinely new persona.",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
       "mode=readonly (default for new agents) gives inspect-only tools — use it for research, review, and discussion. mode=worktree gives file+shell tools inside an isolated git worktree — use it only when file changes are expected or explicitly requested. A resumed agent keeps its previous mode unless you set mode.",

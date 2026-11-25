@@ -404,7 +404,9 @@ export function parseSubagentBatch(
   );
   return {
     ok: true,
-    batch: { agents: resolved, concurrency, background: args.background === true },
+    // 默认后台派发（super-agent 语义）：主会话派完活就能继续；需要本轮拿到报告时
+    // 显式传 background=false。
+    batch: { agents: resolved, concurrency, background: args.background !== false },
   };
 }
 

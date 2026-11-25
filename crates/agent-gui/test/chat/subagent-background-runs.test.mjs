@@ -16,6 +16,14 @@ const {
 const { buildSubagentCompletionMessage } = loader.loadModule(
   "src/lib/subagents/backgroundMessage.ts",
 );
+const { parseSubagentBatch } = loader.loadModule("src/lib/subagents/validate.ts");
+const {
+  activateSubagentDetailTab,
+  closeSubagentDetailTab,
+  getSubagentDetailTabsSnapshot,
+  openSubagentDetailTab,
+  resetSubagentDetailTabs,
+} = loader.loadModule("src/lib/subagents/detailPanel.ts");
 
 function report(id, overrides = {}) {
   return {
@@ -138,4 +146,46 @@ test("completion message carries reports, status and a truncation cap", () => {
   });
   assert.ok(long.length < 1600);
   assert.ok(long.endsWith("…"));
+});
+
+test("Agent dispatches in the background unless background=false", () => {
+  const base = { identities: new Map(), templates: [] };
+  const args = { agents: [{ id: "worker", prompt: "do it" }] };
+  const defaulted = parseSubagentBatch(args, base);
+  assert.equal(defaulted.ok, true);
+  assert.equal(defaulted.batch.background, true);
+
+  const foreground = parseSubagentBatch({ ...args, background: false }, base);
+  assert.equal(foreground.ok, true);
+  assert.equal(foreground.batch.background, false);
+});
+
+test("re-opening the same subagent bumps a revision so the dock can reopen", () => {
+  resetSubagentDetailTabs();
+  const target = {
+    agentId: "agent-1",
+    parentToolCallId: "call-1",
+    agentIndex: 0,
+    index: 1,
+    name: "大肥鱼",
+    prompt: "do it",
+  };
+  openSubagentDetailTab(target);
+  const first = getSubagentDetailTabsSnapshot();
+  assert.equal(first.tabs.length, 1);
+  const firstRevision = first.revision;
+
+  // 用户手动收起 dock 后再点同一个节点：页签/activeId 都没变，但必须产生新 revision。
+  openSubagentDetailTab(target);
+  const second = getSubagentDetailTabsSnapshot();
+  assert.equal(second.tabs.length, 1);
+  assert.equal(second.activeId, first.activeId);
+  assert.ok(second.revision > firstRevision);
+
+  closeSubagentDetailTab(first.activeId);
+  assert.equal(getSubagentDetailTabsSnapshot().tabs.length, 0);
+  assert.equal(getSubagentDetailTabsSnapshot().activeId, null);
+
+  openSubagentDetailTab(target);
+  activateSubagentDetailTab(getSubagentDetailTabsSnapshot().tabs[0].id);
 });
