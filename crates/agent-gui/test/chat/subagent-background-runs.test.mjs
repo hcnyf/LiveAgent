@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
@@ -188,4 +189,15 @@ test("re-opening the same subagent bumps a revision so the dock can reopen", () 
 
   openSubagentDetailTab(target);
   activateSubagentDetailTab(getSubagentDetailTabsSnapshot().tabs[0].id);
+});
+
+test("the Agent tool no longer exposes a foreground switch to the model", () => {
+  // 模型不能再用 background=false 把主会话堵住：schema 里不暴露这个参数，
+  // 内部仍保留（测试/未来 wait 模式用），但模型侧只有后台一种行为。
+  const source = readFileSync(
+    new URL("../../src/lib/subagents/agentTool.ts", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /background: Type\.Optional/);
+  assert.match(source, /Subagents always run in the background/);
 });

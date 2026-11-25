@@ -470,6 +470,7 @@ export async function buildBuiltinToolRegistry(
       ...parentBundles,
       ...chatBundles,
       createSubagentTools({
+        conversationId: subagentRuntime.conversationId,
         providerId: subagentRuntime.providerId,
         model: subagentRuntime.model,
         runtime: subagentRuntime.runtime,

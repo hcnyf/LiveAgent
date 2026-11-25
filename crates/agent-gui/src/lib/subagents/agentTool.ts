@@ -132,12 +132,6 @@ const AGENT_PARAMETERS = Type.Object(
         description: `Maximum agents running concurrently. Defaults to ${MAX_AGENTS}.`,
       }),
     ),
-    background: Type.Optional(
-      Type.Boolean({
-        description:
-          "Defaults to true: dispatch and return immediately, the subagents keep running after this turn ends and their reports arrive as a new message. Set false only when your next step needs the reports in this same turn.",
-      }),
-    ),
   },
   { additionalProperties: false },
 );
@@ -219,6 +213,8 @@ export type SubagentRuntimeConfig = {
   providerId: ProviderId;
   model: string;
   runtime: ProviderRuntimeConfig;
+  /** 轮次所属会话 id：后台批次按它登记，必须与宿主展示用的会话 id 一致。 */
+  conversationId?: string;
   /** 配置的子代理角色表；角色决定提示词、默认 mode 与模型。 */
   roles?: readonly SubagentRole[];
   /** roleId → 该角色的模型与 runtime。跟随主会话的角色不在表里。 */
@@ -235,6 +231,7 @@ export function createSubagentTools(params: {
   providerId: ProviderId;
   model: string;
   runtime: ProviderRuntimeConfig;
+  conversationId?: string;
   roles?: readonly SubagentRole[];
   roleRuntimes?: ReadonlyMap<string, SubagentRoleRuntime>;
   runtimePlatform?: RuntimePlatform;
@@ -296,8 +293,8 @@ export function createSubagentTools(params: {
             "PLAN MODE: every subagent is readonly this turn — mode=worktree is rejected. Delegate research/review only; file changes happen after the plan is approved.",
           ]
         : []),
-      "Pass one entry per job in `agents`; independent entries run in parallel up to `concurrency`. Use sequential Agent calls only when a later job needs an earlier job's output.",
-      "Subagents run in the background by default: the tool returns a dispatch receipt immediately and their final reports arrive as a new message, so you can keep working or talking to the user. Pass background=false only when your next step needs the reports in this same turn. Do not poll or re-call Agent just to wait.",
+      "Pass one entry per job in `agents`; independent entries run in parallel up to `concurrency`. Reports arrive in a later turn, so if a later job depends on an earlier one, dispatch it after that report has arrived.",
+      "Subagents always run in the background: this tool returns a dispatch receipt immediately and their final reports arrive as a new message in a later turn, so you can keep working or talking to the user. Do not poll or re-call Agent just to wait; continue with independent work, or end your turn and the delivered results will bring you back.",
       "Each agent has a stable `id` inside this conversation. Reuse the same id to resume that agent's private context; use a new id only for a genuinely new persona.",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
       "mode=readonly (default for new agents) gives inspect-only tools — use it for research, review, and discussion. mode=worktree gives file+shell tools inside an isolated git worktree — use it only when file changes are expected or explicitly requested. A resumed agent keeps its previous mode unless you set mode.",
@@ -527,9 +524,12 @@ export function createSubagentTools(params: {
 
     // 后台派发：不 await，把 run 交给登记表托管；结果稍后以新消息回传。
     if (parsed.batch.background) {
-      const backgroundBatch = store.conversationId
+      // 用轮次自己的 conversationId（与宿主画布展示用的那个一致），不要用 store 的：
+      // 草稿会话里 store.conversationId 可能还是空串，批次就跟画布对不上、按钮不出现。
+      const backgroundConversationId = params.conversationId?.trim() || store.conversationId;
+      const backgroundBatch = backgroundConversationId
         ? startBackgroundBatch({
-            conversationId: store.conversationId,
+            conversationId: backgroundConversationId,
             parentToolCallId: toolCall.id,
             total: agents.length,
           })

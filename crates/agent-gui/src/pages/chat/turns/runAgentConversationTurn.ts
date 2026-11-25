@@ -689,6 +689,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     },
     subagentRuntime: subagentStore
       ? {
+          conversationId,
           providerId,
           model,
           runtime,
