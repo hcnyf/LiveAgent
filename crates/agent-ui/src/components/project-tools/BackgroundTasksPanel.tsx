@@ -1,3 +1,4 @@
+import { useBackgroundSubagents } from "@liveagent/adapters/assistantBubble";
 import {
   AlertTriangle,
   Check,
@@ -436,6 +437,9 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
   const { active = true } = props;
   const { t } = useLocale();
   const state = useManagedProcesses();
+  // 子代理的后台批次不归 managed-process 管，但这个面板是用户找「后台任务」的入口，
+  // 至少要把运行中的子代理数量与停止入口摆在这里。
+  const background = useBackgroundSubagents();
   const [now, setNow] = useState(() => Date.now());
   const [logProcess, setLogProcess] = useState<ManagedProcessRecord | null>(null);
   const hasRunning = state.processes.some((process) => process.running);
@@ -495,6 +499,25 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
           <span className="min-w-0 flex-1">{t("projectTools.bgTaskAgentOffline")}</span>
         </div>
       ) : null}
+      {background.running > 0 ? (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {t("projectTools.bgTaskSubagents").replace("{count}", String(background.running))}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={ROW_ACTION_CLASS}
+            disabled={actionsDisabled}
+            onClick={background.stopAll}
+          >
+            <Square className="size-3" />
+            {t("projectTools.bgTaskStopSubagents")}
+          </Button>
+        </div>
+      ) : null}
+
       {/* Fixed-height header with the clear button always mounted: its
           appearance only fades opacity, so the list below never shifts. */}
       <div className="flex h-9 shrink-0 items-center gap-2 px-3">
@@ -520,9 +543,11 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
       </div>
       <div className={cn("flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3", "pt-1")}>
         {state.processes.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
-            {t("projectTools.bgTaskEmpty")}
-          </div>
+          background.running > 0 ? null : (
+            <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+              {t("projectTools.bgTaskEmpty")}
+            </div>
+          )
         ) : (
           state.processes.map((process) => (
             <BackgroundTaskRow

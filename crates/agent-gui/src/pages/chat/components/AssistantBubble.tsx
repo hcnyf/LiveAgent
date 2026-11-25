@@ -14,6 +14,7 @@ import {
 } from "@liveagent/ui/components/chat/assistant-bubble/assistantBubbleUtils";
 import { RoundBlockContent } from "@liveagent/ui/components/chat/assistant-bubble/RoundContent";
 import {
+  SubagentCanvas,
   SubagentCanvasLookupProvider,
   useSubagentCanvasLookupFromBlocks,
 } from "@liveagent/ui/components/chat/assistant-bubble/SubagentCanvas";
@@ -22,7 +23,8 @@ import { WorkProcessOlderEntries } from "@liveagent/ui/components/chat/WorkProce
 import { WorkProcessRow } from "@liveagent/ui/components/chat/WorkProcessRow";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
-import { Fragment, memo } from "react";
+import { orderedSubagentCanvasGroups } from "@liveagent/ui/lib/chat/subagentCanvas";
+import { Fragment, memo, useMemo } from "react";
 import type { RetryAttemptRecord } from "../../../lib/chat/conversation/liveTranscriptStore";
 import type { AssistantUnitRow } from "../transcript/rowModel";
 
@@ -63,6 +65,11 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
         ? [[unit.block]]
         : EMPTY_CANVAS_BLOCK_LISTS;
   const subagentCanvasLookup = useSubagentCanvasLookupFromBlocks(canvasBlockLists);
+  // 画布在 work trace 之外渲染：过程收起后后台任务的入口/停止按钮仍然可见。
+  const subagentGroups = useMemo(
+    () => orderedSubagentCanvasGroups(subagentCanvasLookup),
+    [subagentCanvasLookup],
+  );
   if (unit.kind === "footer") return null;
 
   const workEntries = unit.kind === "work-trace" ? unit.entries : [];
@@ -165,6 +172,12 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
               ) : null}
             </AssistantWorkTrace>
           ) : null}
+
+          {unit.kind === "work-trace"
+            ? subagentGroups.map((group) => (
+                <SubagentCanvas key={group.parentToolCallId} group={group} />
+              ))
+            : null}
         </div>
       </div>
     </SubagentCanvasLookupProvider>

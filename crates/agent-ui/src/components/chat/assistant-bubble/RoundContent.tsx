@@ -8,7 +8,10 @@ import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ToolTraceItem, UiRound } from "@liveagent/ui/lib/chat/assistantBubbleAdapter";
 import { normalizeLiveToolStatus } from "@liveagent/ui/lib/chat/assistantStatus";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
-import type { SubagentCanvasLookupEntry } from "@liveagent/ui/lib/chat/subagentCanvas";
+import {
+  orderedSubagentCanvasGroups,
+  type SubagentCanvasLookupEntry,
+} from "@liveagent/ui/lib/chat/subagentCanvas";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { Fragment, memo, type ReactNode, useMemo } from "react";
 import { PreviewArtifactsRow } from "../PreviewArtifactsRow";
@@ -134,15 +137,9 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
       const toolIsRunning = Boolean(
         isLive && block.item.toolCall.id && runningToolCallIds.includes(block.item.toolCall.id),
       );
-      content = canvasEntry ? (
-        canvasEntry.first ? (
-          <SubagentCanvas
-            group={canvasEntry.group}
-            readOnly={readOnly}
-            redactToolContent={redactToolContent}
-          />
-        ) : null
-      ) : (
+      // 画布移到回合层（work trace 之外）渲染：否则回答落定、过程收起后，
+      // 后台任务的入口和停止按钮会一起消失。
+      content = canvasEntry ? null : (
         <MemoToolCallItem
           item={block.item}
           isRunning={toolIsRunning}
@@ -341,6 +338,10 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
   // 子代理画布只在宿主能给「打开详情」动作时才接管渲染；WebUI 保持旧的会话内父子树。
   // 分组按结构签名 memo：流式时 rounds 每帧换新数组，但上下文引用保持稳定。
   const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(rounds);
+  const subagentGroups = useMemo(
+    () => orderedSubagentCanvasGroups(subagentCanvasLookup),
+    [subagentCanvasLookup],
+  );
 
   if (!showWorkTrace && layout.interaction.length === 0 && layout.answer.length === 0) return null;
 
@@ -409,6 +410,15 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
             ) : null}
           </AssistantWorkTrace>
         ) : null}
+
+        {subagentGroups.map((group) => (
+          <SubagentCanvas
+            key={group.parentToolCallId}
+            group={group}
+            readOnly={readOnly}
+            redactToolContent={redactToolContent}
+          />
+        ))}
 
         {layout.interaction.map((entry) => renderEntry(entry, false, true))}
         {layout.answer.map((entry) => renderEntry(entry, false))}

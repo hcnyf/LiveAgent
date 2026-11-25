@@ -766,6 +766,7 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.tool.subagentGroup": "Subagent call",
   "chat.tool.subagentGroupCount": "{count}",
   "chat.subagentBackgroundDoneTitle": "[System] Background subagents finished",
+  "chat.subagentResultsTitle": "Background subagent results",
   "chat.subagentBackgroundDoneHint":
     "These are delivered results, not a new user request. Continue from them; if everything is done, give the final answer.",
   "chat.subagentBackgroundCancelled": "cancelled",
@@ -929,6 +930,8 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "projectTools.bgTaskClear": "Clear record",
   "projectTools.bgTaskClearFinished": "Clear finished",
   "projectTools.bgTaskEmpty": "No background tasks",
+  "projectTools.bgTaskSubagents": "Background subagents: {count} running",
+  "projectTools.bgTaskStopSubagents": "Stop subagents",
   "projectTools.bgTaskAgentOffline":
     "Desktop agent offline: showing the last known state; actions are unavailable",
   "projectTools.resizePanel": "Resize project tools panel",

@@ -1,4 +1,5 @@
 import { EditableUserMessageBubble } from "@liveagent/ui/components/chat/EditableUserMessageBubble";
+import { SubagentResultsCard } from "@liveagent/ui/components/chat/SubagentResultsCard";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
 import {
   type PendingUploadedFile,
@@ -9,6 +10,7 @@ import {
   UserMessageContent,
 } from "@liveagent/ui/lib/chat/userMessageContent";
 import { cn } from "@liveagent/ui/lib/shared/utils";
+import { readSubagentResultsText } from "@liveagent/ui/lib/subagents/resultsMarker";
 import { memo } from "react";
 import { loadComposerUploadedImagePreview } from "../../../agent-ui-adapters/composerImagePreview";
 import type { HistoryMessageRef } from "../../../lib/chat/conversation/conversationState";
@@ -42,6 +44,12 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
     onResendFromEdit,
   } = props;
   const item = row.item;
+
+  // 自动续跑的回传消息不是用户说的：渲染成结果卡片，且不给编辑/重发入口。
+  const subagentResultsText = readSubagentResultsText(item.text);
+  if (subagentResultsText !== null) {
+    return <SubagentResultsCard text={subagentResultsText} />;
+  }
 
   const effectiveMessageRef = item.messageRef;
   const compactedClass = item.isFromCompactedSegment ? "opacity-70" : "";

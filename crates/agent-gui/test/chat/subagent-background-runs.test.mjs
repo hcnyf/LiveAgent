@@ -17,6 +17,9 @@ const {
 const { buildSubagentCompletionMessage } = loader.loadModule(
   "src/lib/subagents/backgroundMessage.ts",
 );
+const { readSubagentResultsText, withSubagentResultsMarker } = loader.loadModule(
+  "@liveagent/ui/lib/subagents/resultsMarker.ts",
+);
 const { parseSubagentBatch } = loader.loadModule("src/lib/subagents/validate.ts");
 const {
   activateSubagentDetailTab,
@@ -200,4 +203,13 @@ test("the Agent tool no longer exposes a foreground switch to the model", () => 
   );
   assert.doesNotMatch(source, /background: Type\.Optional/);
   assert.match(source, /Subagents always run in the background/);
+});
+
+test("auto-continue results are marked so they render as a card, not a user bubble", () => {
+  const body = ["【系统】后台子代理已结束", "请继续。"].join("\n");
+  const marked = withSubagentResultsMarker(body);
+  assert.equal(readSubagentResultsText(marked), body);
+  // 普通用户消息（哪怕长得像）不会被误判。
+  assert.equal(readSubagentResultsText("【系统】后台子代理已结束"), null);
+  assert.equal(readSubagentResultsText("帮我改个页面"), null);
 });

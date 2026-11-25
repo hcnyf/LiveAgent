@@ -6,6 +6,7 @@ import { ChatEmptyState } from "@liveagent/ui/components/chat/ChatEmptyState";
 import { ContextCheckpointCard } from "@liveagent/ui/components/chat/ContextCheckpointCard";
 import { EditableUserMessageBubble } from "@liveagent/ui/components/chat/EditableUserMessageBubble";
 import { RetryDetailsBlock } from "@liveagent/ui/components/chat/RetryDetailsBlock";
+import { SubagentResultsCard } from "@liveagent/ui/components/chat/SubagentResultsCard";
 import {
   TranscriptAssistantMessageActions,
   TranscriptUserMessageActions,
@@ -29,6 +30,7 @@ import {
 import type { GitClient } from "@liveagent/ui/lib/git/types";
 import { copyTextToClipboard } from "@liveagent/ui/lib/shared/clipboard";
 import { cn } from "@liveagent/ui/lib/shared/utils";
+import { readSubagentResultsText } from "@liveagent/ui/lib/subagents/resultsMarker";
 import { createLiveRowScrollAdjustPolicy } from "@liveagent/ui/lib/transcript-virtual/liveScrollAdjustPolicy";
 import {
   buildTranscriptLayoutKey,
@@ -303,6 +305,12 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
       ? "This older message cannot be edited because it has no stable message identifier."
       : "旧历史缺少稳定消息标识，无法编辑重发"
     : t("chat.edit");
+
+  // 自动续跑的回传消息不是用户说的：渲染成结果卡片，且不给编辑/重发入口。
+  const subagentResultsText = readSubagentResultsText(row.text);
+  if (subagentResultsText !== null) {
+    return <SubagentResultsCard text={subagentResultsText} />;
+  }
 
   if (isEditing && effectiveMessageRef) {
     return (

@@ -10,6 +10,7 @@ const {
   collectSubagentCanvasGroups,
   collectSubagentCanvasGroupsFromBlocks,
   layoutSubagentCanvas,
+  orderedSubagentCanvasGroups,
   subagentCanvasStructureKey,
   SUBAGENT_CANVAS_METRICS,
   SUBAGENT_CANVAS_MAX_SCALE,
@@ -209,4 +210,38 @@ test("desktop transcript bubble provides the canvas lookup", () => {
   );
   assert.match(source, /SubagentCanvasLookupProvider/);
   assert.match(source, /useSubagentCanvasLookupFromBlocks/);
+});
+
+test("the canvas renders outside the collapsible work trace", () => {
+  // 回归点：画布曾经挂在 work trace 里面，主会话一回复、过程收起，后台任务入口和
+  // 「停止后台」按钮就一起消失（1.3.84 的反馈）。两条渲染链都必须放在 trace 之外。
+  for (const relative of [
+    "../../src/pages/chat/components/AssistantBubble.tsx",
+    "../../../agent-ui/src/components/chat/assistant-bubble/RoundContent.tsx",
+  ]) {
+    const source = readFileSync(new URL(relative, import.meta.url), "utf8");
+    const traceEnd = source.indexOf("</AssistantWorkTrace>");
+    const canvas = source.search(/<SubagentCanvas\s+key=/);
+    assert.ok(traceEnd > 0, `${relative} must render the work trace`);
+    assert.ok(canvas > traceEnd, `${relative} must render the canvas after the work trace`);
+  }
+});
+
+test("ordered groups dedupe by parent call and keep first-seen order", () => {
+  const lookup = collectSubagentCanvasGroups([
+    {
+      round: 1,
+      blocks: [
+        { kind: "tool", item: card({ id: "a", parentToolCallId: "call-1", index: 1 }) },
+        { kind: "tool", item: card({ id: "b", parentToolCallId: "call-1", index: 2 }) },
+        { kind: "tool", item: card({ id: "c", parentToolCallId: "call-2", index: 1 }) },
+      ],
+    },
+  ]);
+  const groups = orderedSubagentCanvasGroups(lookup);
+  assert.deepEqual(
+    groups.map((group) => group.parentToolCallId),
+    ["call-1", "call-2"],
+  );
+  assert.deepEqual(orderedSubagentCanvasGroups(null), []);
 });

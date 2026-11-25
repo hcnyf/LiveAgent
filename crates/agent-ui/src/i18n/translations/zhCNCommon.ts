@@ -716,6 +716,7 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.tool.subagentGroup": "子代理调用",
   "chat.tool.subagentGroupCount": "{count} 个",
   "chat.subagentBackgroundDoneTitle": "【系统】后台子代理已结束",
+  "chat.subagentResultsTitle": "后台子代理结果",
   "chat.subagentBackgroundDoneHint":
     "以下是结果回传，不是用户的新要求。请基于这些结果继续完成任务；如果都已处理完，直接给出最终答复。",
   "chat.subagentBackgroundCancelled": "已取消",
@@ -873,6 +874,8 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "projectTools.bgTaskClear": "清除记录",
   "projectTools.bgTaskClearFinished": "清除全部已结束",
   "projectTools.bgTaskEmpty": "暂无后台任务",
+  "projectTools.bgTaskSubagents": "后台子代理：{count} 个运行中",
+  "projectTools.bgTaskStopSubagents": "停止子代理",
   "projectTools.bgTaskAgentOffline": "桌面端离线：仅显示最后已知状态，操作暂不可用",
   "projectTools.resizePanel": "调整项目工具栏宽度",
   "projectTools.getStarted": "开始使用",

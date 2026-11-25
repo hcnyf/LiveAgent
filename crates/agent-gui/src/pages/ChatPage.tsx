@@ -70,6 +70,7 @@ import { useSidebarSelector } from "@liveagent/ui/lib/sidebar/useSidebarSelector
 import { buildSkillsSystemPrompt, type SkillSummary } from "@liveagent/ui/lib/skills/index";
 import { useChatSkills } from "@liveagent/ui/lib/skills/useChatSkills";
 import type { SubagentDetailTabView } from "@liveagent/ui/lib/subagents/detailTarget";
+import { withSubagentResultsMarker } from "@liveagent/ui/lib/subagents/resultsMarker";
 import {
   mergeTerminalSession,
   reconcileSshTerminalSessions,
@@ -708,7 +709,10 @@ function ChatPageContent(props: ChatPageProps) {
           hint: t("chat.subagentBackgroundDoneHint"),
           cancelledLabel: t("chat.subagentBackgroundCancelled"),
         });
-        void sendActionRef.current({ textOverride: text, preserveComposerOnStart: true });
+        void sendActionRef.current({
+          textOverride: withSubagentResultsMarker(text),
+          preserveComposerOnStart: true,
+        });
         return;
       }
       if (!store) return;

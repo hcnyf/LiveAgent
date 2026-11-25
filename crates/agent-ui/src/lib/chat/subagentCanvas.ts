@@ -298,6 +298,22 @@ export function collectSubagentCanvasGroups(
   return collectSubagentCanvasGroupsFromBlocks(rounds.map((round) => round.blocks));
 }
 
+/** 查表 → 有序去重的画布组列表（每个父调用一块画布，按首次出现排序）。 */
+export function orderedSubagentCanvasGroups(
+  lookup: ReadonlyMap<string, SubagentCanvasLookupEntry> | null,
+): SubagentCanvasGroup[] {
+  if (!lookup) return [];
+  const seen = new Set<string>();
+  const groups: SubagentCanvasGroup[] = [];
+  for (const entry of lookup.values()) {
+    const key = entry.group.parentToolCallId;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    groups.push(entry.group);
+  }
+  return groups;
+}
+
 function isSubagentCard(item: ToolTraceItem): boolean {
   return item.toolCall.name === "Agent" && item.toolCall.arguments?.subagent_card === true;
 }
