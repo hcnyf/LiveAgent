@@ -95,7 +95,7 @@ export function useSubagentRunDetail(params: {
   const { agentId, parentToolCallId, agentIndex, active } = params;
   useEffect(() => {
     trackSubagentRunDetail({ agentId, parentToolCallId, agentIndex, active });
-    return () => untrackSubagentRunDetail(agentId);
+    return () => untrackSubagentRunDetail(agentId, active);
   }, [agentId, active, agentIndex, parentToolCallId]);
   const subscribe = useCallback((listener: () => void) => subscribeSubagentRunDetail(listener), []);
   const getSnapshot = useCallback(() => getSubagentRunDetailState(agentId), [agentId]);

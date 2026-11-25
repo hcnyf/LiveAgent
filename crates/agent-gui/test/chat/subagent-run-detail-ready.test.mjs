@@ -95,6 +95,79 @@ test("a missing run settles into an idle state instead of loading forever", asyn
   setSubagentRunDetailSource(null);
 });
 
+test("run detail polling survives multiple subscribers", () => {
+  // 画布节点、委派卡片、过程面板会同时订阅同一个 agentId。轮询必须按订阅计数，
+  // 否则任意一个卸载就会清掉共享定时器，其余订阅者从此不再刷新。
+  const intervals = new Set();
+  let nextId = 1;
+  globalThis.window = {
+    setInterval: () => {
+      const id = nextId;
+      nextId += 1;
+      intervals.add(id);
+      return id;
+    },
+    clearInterval: (id) => {
+      intervals.delete(id);
+    },
+  };
+  const store = {
+    ready: async () => {},
+    latestRunsByAgent: () =>
+      new Map([["scout-1", runSummary({ status: "running", endedAt: undefined })]]),
+    loadRunState: async () => ({ segments: [] }),
+  };
+  setSubagentRunDetailSource(() => store);
+  // 画布与卡片在批次运行时都会订阅（active=true）；只挂一个定时器。
+  trackSubagentRunDetail({
+    agentId: "scout-1",
+    parentToolCallId: "call-1",
+    agentIndex: 0,
+    active: true,
+  });
+  trackSubagentRunDetail({
+    agentId: "scout-1",
+    parentToolCallId: "call-1",
+    agentIndex: 0,
+    active: true,
+  });
+  assert.equal(intervals.size, 1);
+
+  untrackSubagentRunDetail("scout-1", true);
+  assert.equal(intervals.size, 1, "a remaining subscriber must keep polling alive");
+
+  untrackSubagentRunDetail("scout-1", true);
+  assert.equal(intervals.size, 0);
+
+  setSubagentRunDetailSource(null);
+  delete globalThis.window;
+});
+
+test("the delegation card overlays live status on its snapshot", () => {
+  const card = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/SubagentCardMetaTags.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  // 快照只做兜底：状态/轮次/工具次数/耗时都以运行态为准。
+  assert.match(card, /detail\?\.status \?\? agent\.status/);
+  assert.match(card, /detail\?\.rounds \?\? agent\.rounds/);
+  assert.match(card, /detail\?\.toolCalls \?\? agent\.toolCalls/);
+  assert.match(card, /detail\?\.durationMs \?\? agent\.durationMs/);
+  assert.match(card, /runningParentToolCallIds\.has\(details\.parentToolCallId\)/);
+
+  const display = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/ToolResultDisplay.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(display, /<SubagentCardMetaTags agent=\{agent\} details=\{details\} \/>/);
+});
+
 test("the canvas treats a still-running batch as active even for snapshot cards", () => {
   // 历史卡片是 dispatched 快照：只看节点自身状态会判定「没在跑」，于是不轮询。
   // 画布必须用后台登记表的 parentToolCallId 集合恢复「执行中」。

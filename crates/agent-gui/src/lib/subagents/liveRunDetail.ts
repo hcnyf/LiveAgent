@@ -35,6 +35,9 @@ const states = new Map<string, RunDetailState>();
 const listeners = new Set<() => void>();
 const timers = new Map<string, number>();
 const inflight = new Set<string>();
+// 同一个 agentId 会被画布节点、委派卡片、过程面板同时订阅：轮询必须按订阅计数，
+// 否则任意一个卸载就会把别人的定时器一起清掉，表现为「状态不再刷新」。
+const trackers = new Map<string, { total: number; active: number }>();
 
 function notify() {
   for (const listener of listeners) listener();
@@ -45,6 +48,7 @@ export function setSubagentRunDetailSource(next: (() => SubagentConversationStor
   source = next;
   for (const key of [...timers.keys()]) stopPolling(key);
   for (const key of [...states.keys()]) states.delete(key);
+  trackers.clear();
   notify();
 }
 
@@ -70,9 +74,16 @@ function resolveRunSummary(store: SubagentConversationStore, key: string) {
   return undefined;
 }
 
-async function loadDetail(agentId: string, parentToolCallId: string, agentIndex: number) {
+async function loadDetail(
+  agentId: string,
+  parentToolCallId: string,
+  agentIndex: number,
+  skipWhenCached = false,
+) {
   const store = source?.() ?? null;
   if (!store || inflight.has(agentId)) return;
+  // 历史卡片只取一次：已经缓存过详情就别为每张卡片重读一遍 run（IPC + 解析）。
+  if (skipWhenCached && states.get(agentId)?.detail) return;
   inflight.add(agentId);
   try {
     // 切换会话会 dispose 掉上一个 store：切回来时拿到的是一个新建的空 store，
@@ -142,21 +153,44 @@ export function trackSubagentRunDetail(params: {
     states.set(agentId, { detail: undefined, loading: true });
     notify();
   }
-  void loadDetail(agentId, parentToolCallId, agentIndex);
+  const tracker = trackers.get(agentId) ?? { total: 0, active: 0 };
+  tracker.total += 1;
+  if (active) tracker.active += 1;
+  trackers.set(agentId, tracker);
 
-  stopPolling(agentId);
-  if (!active) return;
+  void loadDetail(agentId, parentToolCallId, agentIndex, !active);
+
+  if (tracker.active === 0) {
+    stopPolling(agentId);
+    return;
+  }
+  // 已经有一份定时器就复用：重复挂会得到多个 1s 轮询，卸载时又互相清掉。
+  if (timers.has(agentId)) return;
   timers.set(
     agentId,
-    window.setInterval(
-      () => void loadDetail(agentId, parentToolCallId, agentIndex),
-      REFRESH_INTERVAL_MS,
-    ),
+    window.setInterval(() => {
+      if ((trackers.get(agentId)?.active ?? 0) > 0) {
+        void loadDetail(agentId, parentToolCallId, agentIndex);
+      }
+    }, REFRESH_INTERVAL_MS),
   );
 }
 
-export function untrackSubagentRunDetail(agentId: string) {
-  stopPolling(agentId);
+/** `active` 必须与注册时一致，引用计数才能正确归零。 */
+export function untrackSubagentRunDetail(agentId: string, active = false) {
+  const tracker = trackers.get(agentId);
+  if (!tracker) {
+    stopPolling(agentId);
+    return;
+  }
+  tracker.total = Math.max(0, tracker.total - 1);
+  if (active) tracker.active = Math.max(0, tracker.active - 1);
+  if (tracker.total === 0) {
+    trackers.delete(agentId);
+    stopPolling(agentId);
+    return;
+  }
+  if (tracker.active === 0) stopPolling(agentId);
 }
 
 /** 当前会话的子代理 store（随会话切换由宿主注册）；详情面板复用它读完整消息。 */
