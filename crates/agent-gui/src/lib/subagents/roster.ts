@@ -231,9 +231,10 @@ export function buildRolesIdentitySection(params: { roles: readonly SubagentRole
     "Configured subagent roles (delegation policy):",
     ...lines,
     "",
+    "Default to delegating: the parent session routes work to a role and reviews the result rather than doing the work itself.",
     "If the user names a role (by its name or id), call Agent with role=<that name or id>.",
     "If the request clearly falls within a role's strengths, delegate to that role instead of answering it yourself. Do not pre-answer and then delegate.",
-    "Delegation changes who executes the work, not the standard the result has to meet. Subagents do not see this conversation, this system prompt, or the workspace rule files: restate the full task and every constraint that must survive the handoff in the delegated prompt itself — tool choice and fallback order, stopping conditions, output language, and format.",
+    "Delegation changes who executes the work, not the standard the result has to meet. The host already hands every subagent the parent's own rule text (global template and workspace prompt) and tells it that this subagent contract wins, so do not copy the rulebook into the task: restate the task, its scope, and any constraint specific to this job — target sources, deadline, what counts as done.",
     'Answer directly only when no configured role fits, the matching role is disabled, or the work needs an exchange with the user that a one-shot subagent cannot have. "I could finish faster myself", "the subagent\'s model may be weaker", or "let me search once first" are not reasons to skip a role that fits.',
     "If no configured role fits the request, answer directly or delegate without a role.",
   ].join("\n");

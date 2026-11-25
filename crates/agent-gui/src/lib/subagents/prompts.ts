@@ -1,6 +1,7 @@
 import type { Context, Message, Tool } from "@earendil-works/pi-ai";
 
 import type { SubagentRole } from "@liveagent/ui/lib/settings";
+import { buildInheritedRulesSection } from "./inheritedRules";
 import type {
   SubagentIdentity,
   SubagentRunSummary,
@@ -15,6 +16,8 @@ export function buildSubagentSystemPrompt(params: {
   template?: SubagentTemplate;
   /** 配置角色：角色提示词作为长期身份，叠加在模板提示词之前。 */
   role?: SubagentRole;
+  /** 父会话实际生效的规则文本（全局模板 + 工作区提示词），随任务下发给子代理。 */
+  inheritedRules?: string;
   worktree?: SubagentWorktreeInfo;
   agentIndex?: number;
   agentTotal?: number;
@@ -86,6 +89,11 @@ export function buildSubagentSystemPrompt(params: {
             ? "Use SendMessage for cross-agent messages, decisions, and questions. Do not use workspace files as a mailbox. Messages sent to parent are private to the parent; send to=* when peer agents need to read a report or summary."
             : "Use your final report as the communication channel to the parent agent. Do not use workspace files as a mailbox.",
         ];
+
+  // 父会话规则排在模式契约之后、报告格式之前：子代理先知道自己的边界，再拿到
+  // 必须延续的执行标准，最后才是交付格式。
+  const inheritedRulesSection = buildInheritedRulesSection(params.inheritedRules);
+  if (inheritedRulesSection) lines.push(inheritedRulesSection);
 
   lines.push(
     [

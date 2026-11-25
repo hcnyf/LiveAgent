@@ -1718,6 +1718,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
               );
             },
             agentTemplates: settings.agents,
+            agentRulesPrompt: effectiveAgentPrompt,
             subagentRoles: settings.system.subagentRoles,
             getMcpSettings: getEffectiveMcpSettings,
             getToolPolicies,

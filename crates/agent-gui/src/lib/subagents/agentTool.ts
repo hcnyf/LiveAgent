@@ -219,6 +219,12 @@ export type SubagentRuntimeConfig = {
   roles?: readonly SubagentRole[];
   /** roleId → 该角色的模型与 runtime。跟随主会话的角色不在表里。 */
   roleRuntimes?: ReadonlyMap<string, SubagentRoleRuntime>;
+  /**
+   * 父会话实际生效的规则文本（全局 AGENTS 模板 + 工作区提示词，与主会话同一来源）。
+   * 子代理看不到父会话的 system prompt / 工作区规则，由宿主随每次派发自动下传，
+   * 保证「委派」只换执行者、不换执行标准。
+   */
+  inheritedRules?: string;
   sessionId?: string;
   templates: SubagentTemplate[];
   store: SubagentConversationStore;
@@ -234,6 +240,8 @@ export function createSubagentTools(params: {
   conversationId?: string;
   roles?: readonly SubagentRole[];
   roleRuntimes?: ReadonlyMap<string, SubagentRoleRuntime>;
+  /** 父会话实际生效的规则文本，随每次子代理 run 下传（见 SubagentRuntimeConfig）。 */
+  inheritedRules?: string;
   runtimePlatform?: RuntimePlatform;
   workdir: string;
   resolveHomeDir?: () => Promise<string>;
@@ -302,7 +310,7 @@ export function createSubagentTools(params: {
       "retain_worktree=true keeps a safely-cleanable worktree for review. Worktrees with unapplied changes or failed agents are always retained.",
       "Subagents cannot call Agent recursively. Worktree mode must not modify global LiveAgent settings, MCP server configuration, cron tasks, or user-level skills.",
       "Subagents communicate through SendMessage (to=parent is parent-private; to=* is a shared broadcast); do not use workspace files as a message channel.",
-      "Include the new user request and any parent-conversation context each subagent needs in that agent's prompt. The parent conversation is not copied automatically, and subagents do not receive this system prompt or the workspace rule files: restate the constraints the result must satisfy (tool order and fallbacks, stopping conditions, output language and format).",
+      "Include the new user request and any parent-conversation context each subagent needs in that agent's prompt. The parent conversation is not copied automatically; the host does hand each subagent the parent's rule text (global template and workspace prompt) automatically, so restate only the task, its scope, and constraints specific to this job — target sources, deadline, what counts as done.",
       "Invalid calls start no agents and return a structured error listing the roster and enabled templates — fix every issue and retry with one corrected call.",
       "Existing agents that may be resumed by id:",
       formatRoster(rosterEntries),
@@ -488,6 +496,7 @@ export function createSubagentTools(params: {
           parentToolCallId: toolCall.id,
           index,
           total: agents.length,
+          inheritedRules: params.inheritedRules,
           signal: runSignal,
         };
         const report = await enqueueAgentRun(resolved.spec.id, () =>

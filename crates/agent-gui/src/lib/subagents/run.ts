@@ -85,6 +85,8 @@ export type SubagentRunRequest = {
   parentToolCallId: string;
   index: number;
   total: number;
+  /** 父会话实际生效的规则文本；子代理看不到父会话提示词，只能靠它继承标准。 */
+  inheritedRules?: string;
   signal?: AbortSignal;
 };
 
@@ -482,6 +484,7 @@ export async function executeSubagentRun(
       agentIndex: request.index,
       agentTotal: request.total,
       messageBusEnabled: env.messageBusEnabled,
+      inheritedRules: request.inheritedRules,
     });
     // 发给模型的请求上下文：与主会话同口径带上 checkpoint bridge（摘要只经它进入请求）。
     const buildChildRequestContext = (state: ConversationViewState) =>

@@ -300,6 +300,11 @@ export type RunAgentConversationTurnParams = {
     baseDirs: string[];
   }) => void | Promise<void>;
   agentTemplates: AppSettings["agents"];
+  /**
+   * 主会话实际生效的规则文本（全局模板 + 工作区提示词）。子代理的 system prompt
+   * 独立构造、看不到这些规则，宿主在这里把它随派发下传。
+   */
+  agentRulesPrompt?: string;
   /** 配置的子代理角色（settings.system.subagentRoles）。 */
   subagentRoles: AppSettings["system"]["subagentRoles"];
   getMcpSettings: () => AppSettings["mcp"];
@@ -410,6 +415,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     skillAccessPolicy,
     onManagedSkillsChanged,
     agentTemplates,
+    agentRulesPrompt,
     subagentRoles,
     getMcpSettings,
     getToolPolicies,
@@ -697,6 +703,8 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
           // getImageProviders 返回的就是全部 customProviders（历史命名），直接复用它。
           roles: subagentRoles,
           roleRuntimes: buildSubagentRoleRuntimes(subagentRoles, getImageProviders?.()),
+          // 规则随派发下传：子代理看不到父会话提示词，宿主替它带上。
+          inheritedRules: agentRulesPrompt,
           sessionId,
           templates: enabledSubagentTemplates(agentTemplates),
           store: subagentStore,

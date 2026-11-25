@@ -481,6 +481,7 @@ export async function buildBuiltinToolRegistry(
         templates: subagentRuntime.templates,
         roles: subagentRuntime.roles,
         roleRuntimes: subagentRuntime.roleRuntimes,
+        inheritedRules: subagentRuntime.inheritedRules,
         store: subagentRuntime.store,
         scheduler: subagentRuntime.scheduler,
         autoCompactThresholdPercent: subagentRuntime.autoCompactThresholdPercent,
