@@ -28,6 +28,8 @@ export type ResolvedSubagentSpec = {
 export type ParsedSubagentBatch = {
   agents: ResolvedSubagentSpec[];
   concurrency: number;
+  /** 后台派发：不等子代理跑完就返回，结果稍后回传。 */
+  background: boolean;
 };
 
 export type ParseBatchResult =
@@ -153,11 +155,11 @@ export function parseSubagentBatch(
   const args = asObject(rawArgs);
 
   for (const key of Object.keys(args)) {
-    if (key !== "agents" && key !== "concurrency") {
+    if (key !== "agents" && key !== "concurrency" && key !== "background") {
       issues.push(
         issue(
           "invalid_arguments",
-          `Unknown Agent parameter "${key}". Provide { agents: [...], concurrency? } only.`,
+          `Unknown Agent parameter "${key}". Provide { agents: [...], concurrency?, background? } only.`,
         ),
       );
     }
@@ -400,7 +402,10 @@ export function parseSubagentBatch(
     resolved.length,
     clampInteger(args.concurrency, DEFAULT_CONCURRENCY, 1, MAX_AGENTS),
   );
-  return { ok: true, batch: { agents: resolved, concurrency } };
+  return {
+    ok: true,
+    batch: { agents: resolved, concurrency, background: args.background === true },
+  };
 }
 
 export type RecipientValidation =

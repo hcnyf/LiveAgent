@@ -715,6 +715,11 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.tool.subagentProcessNoTools": "（本轮没有工具调用）",
   "chat.tool.subagentGroup": "子代理调用",
   "chat.tool.subagentGroupCount": "{count} 个",
+  "chat.subagentBackgroundDoneTitle": "【系统】后台子代理已结束",
+  "chat.subagentBackgroundDoneHint":
+    "以下是结果回传，不是用户的新要求。请基于这些结果继续完成任务；如果都已处理完，直接给出最终答复。",
+  "chat.subagentBackgroundCancelled": "已取消",
+  "chat.tool.subagentBackgroundStop": "停止后台（{count}）",
   "chat.tool.subagentCanvasParent": "主会话",
   "chat.tool.subagentCanvasParentRunning": "有子代理正在执行",
   "chat.tool.subagentCanvasParentIdle": "子代理已全部结束",

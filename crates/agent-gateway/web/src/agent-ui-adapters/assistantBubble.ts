@@ -88,6 +88,11 @@ export function useSubagentDetailOpener(): ((target: SubagentDetailTarget) => vo
   return undefined;
 }
 
+/** WebUI 没有后台子代理运行态（派发与执行都在桌面端），恒为空。 */
+export function useBackgroundSubagents() {
+  return { running: 0, stopAll: () => {} };
+}
+
 export function useSubagentDetailTabs() {
   return EMPTY_SUBAGENT_DETAIL_TABS;
 }

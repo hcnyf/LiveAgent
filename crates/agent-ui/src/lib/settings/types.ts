@@ -406,6 +406,11 @@ export type SystemSettings = {
   workspaceResourceSettings: Record<string, WorkspaceResourceSettings>;
   /** 子代理角色表（可多个启用）。见 [`SubagentRole`]。 */
   subagentRoles: SubagentRole[];
+  /**
+   * 后台子代理全部结束后，自动开新一轮让主会话接着处理（默认开）。
+   * 关闭后结果仍会写入消息总线，等用户下次发言时由主会话读到。
+   */
+  autoContinueAfterSubagents?: boolean;
   systemProxy: SystemProxyConfig;
   /** 会话类系统通知的四项偏好（默认全开）。见 lib/system/notifications.ts。 */
   notifications: NotificationSettings;

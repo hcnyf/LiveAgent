@@ -56,6 +56,8 @@ const SYSTEM_WORKSPACE_RESOURCE_SETTINGS_KEY: &str = "workspaceResourceSettings"
 // 子代理角色表（可多个启用）。机器无关偏好，纳入保存与备份白名单；
 // 漏进保存白名单就会重启即丢（历史坑：工作空间资源设置）。
 const SYSTEM_SUBAGENT_ROLES_KEY: &str = "subagentRoles";
+// 后台子代理完成后是否自动续跑（默认 true）。
+const SYSTEM_AUTO_CONTINUE_AFTER_SUBAGENTS_KEY: &str = "autoContinueAfterSubagents";
 const SYSTEM_SYSTEM_PROXY_KEY: &str = "systemProxy";
 // 通知偏好（会话完成/出错/权限请求四个开关）。机器无关偏好，纳入备份可移植白名单。
 const SYSTEM_NOTIFICATIONS_KEY: &str = "notifications";

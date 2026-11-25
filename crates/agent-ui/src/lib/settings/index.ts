@@ -1677,6 +1677,13 @@ export function normalizeSubagentRoles(input: unknown): SubagentRole[] {
   return roles;
 }
 
+export function updateAutoContinueAfterSubagents(prev: AppSettings, enabled: boolean): AppSettings {
+  return normalizeSettings({
+    ...prev,
+    system: { ...prev.system, autoContinueAfterSubagents: enabled },
+  });
+}
+
 export function updateSubagentRoles(prev: AppSettings, roles: SubagentRole[]): AppSettings {
   return normalizeSettings({
     ...prev,
@@ -2018,6 +2025,7 @@ export function normalizeSystemSettings(input: unknown): SystemSettings {
     ),
     workspaceResourceSettings: normalizeWorkspaceResourceSettings(obj.workspaceResourceSettings),
     subagentRoles: normalizeSubagentRoles(obj.subagentRoles),
+    autoContinueAfterSubagents: obj.autoContinueAfterSubagents !== false,
     systemProxy: normalizeSystemProxyConfig(obj.systemProxy),
     notifications: normalizeNotificationSettings(obj.notifications),
     autoCompactThresholdPercent: normalizeAutoCompactThresholdPercent(
@@ -2264,6 +2272,7 @@ export function getDefaultSettings(): AppSettings {
       sidebarPinnedOrder: [],
       workspaceResourceSettings: {},
       subagentRoles: [],
+      autoContinueAfterSubagents: true,
       systemProxy: getDefaultSystemProxyConfig(),
       notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
       autoCompactThresholdPercent: AUTO_COMPACT_THRESHOLD_PERCENT_DEFAULT,

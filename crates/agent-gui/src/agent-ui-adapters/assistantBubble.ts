@@ -4,6 +4,12 @@ import type { SubagentDetailTarget } from "@liveagent/ui/lib/subagents/detailTar
 import type { SubagentRunDetail } from "@liveagent/ui/lib/subagents/runDetail";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import {
+  cancelBackgroundRuns,
+  getBackgroundRunningCount,
+  getBackgroundRunsSnapshot,
+  subscribeBackgroundRuns,
+} from "../lib/subagents/backgroundRuns";
+import {
   activateSubagentDetailTab,
   closeSubagentDetailTab,
   getSubagentDetailTabsSnapshot,
@@ -148,4 +154,22 @@ export function useSubagentTranscript(params: {
   );
   const getSnapshot = useCallback(() => getSubagentTranscriptState(key), [key]);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * 后台子代理的展示态与「停止全部」。
+ *
+ * 画布用它显示「后台 N 个运行中」并给一个中断入口：后台 run 不挂在轮次上，
+ * 轮次的停止按钮够不到它们，必须单独提供。
+ */
+export function useBackgroundSubagents() {
+  useSyncExternalStore(
+    subscribeBackgroundRuns,
+    getBackgroundRunsSnapshot,
+    getBackgroundRunsSnapshot,
+  );
+  return {
+    running: getBackgroundRunningCount(),
+    stopAll: () => cancelBackgroundRuns(),
+  };
 }

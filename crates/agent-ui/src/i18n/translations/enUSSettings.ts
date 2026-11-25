@@ -61,6 +61,9 @@ export const EN_US_SETTINGS_TRANSLATIONS = {
   "settings.rolesEnabledHint": "Disabled roles are never chosen, by name or automatically.",
   "settings.rolesDisabledBadge": "Disabled",
   "settings.rolesEmpty": "No roles yet",
+  "settings.rolesAutoContinue": "Continue automatically when subagents finish",
+  "settings.rolesAutoContinueHint":
+    "When every background subagent finishes, start a new turn so the main session can act on the results (up to 3 in a row). When off, the results wait for your next message.",
   "settings.rolesEmptyHint":
     "Create roles such as Frontend or Backend with their own models; the main session will pick them for matching tasks.",
   "settings.navSsh": "SSH",

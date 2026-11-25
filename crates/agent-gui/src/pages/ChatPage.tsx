@@ -173,6 +173,11 @@ import { tauriSftpClient } from "../lib/sftp/tauriSftpClient";
 import { createGuiSidebarBackend } from "../lib/sidebar/guiSidebarBackend";
 import { desktopSttTransport } from "../lib/stt/desktopSttTransport";
 import { createSubagentStoreManager } from "../lib/subagents";
+import { buildSubagentCompletionMessage } from "../lib/subagents/backgroundMessage";
+import {
+  onBackgroundBatchSettled,
+  setBackgroundRunsConversation,
+} from "../lib/subagents/backgroundRuns";
 import {
   activateSubagentDetailTab,
   clearSubagentDetailActive,
@@ -545,8 +550,12 @@ function ChatPageContent(props: ChatPageProps) {
     setSubagentRunDetailSource(() => subagentStoresRef.current.get(currentConversationId));
     // 子代理详情 tab 是会话内产物：换会话就清空，避免把上一个会话的运行带过来。
     resetSubagentDetailTabs();
+    autoContinueChainRef.current = 0;
+    setBackgroundRunsConversation(currentConversationId || null);
     return () => setSubagentRunDetailSource(null);
   }, [currentConversationId]);
+  /** 连续自动续跑的轮数：用户一发言就清零，最多 3 轮，防止来回空转。 */
+  const autoContinueChainRef = useRef(0);
   const subagentDetailTabs = useSyncExternalStore(
     subscribeSubagentDetailTabs,
     getSubagentDetailTabsSnapshot,
@@ -556,6 +565,7 @@ function ChatPageContent(props: ChatPageProps) {
   useEffect(() => {
     if (subagentDetailTabs.activeId) setRightDockOpen(true);
   }, [subagentDetailTabs.activeId, setRightDockOpen]);
+
   const previousSubagentRuntimeConversationRef = useRef(currentConversationId);
   const subagentWarmupSignatureRef = useRef("");
   const titleJobRef = useRef<{
@@ -672,6 +682,54 @@ function ChatPageContent(props: ChatPageProps) {
     setHookWarning,
     setRunningConversationIds,
   });
+
+  // 后台子代理跑完：当前会话且允许自动续跑时，替用户开一轮继续；否则把结果写进消息总线，
+  // 等这个会话下一次发言时主会话自然读到。写总线失败只降级，不影响会话。
+  useEffect(() => {
+    return onBackgroundBatchSettled((event) => {
+      const store = subagentStoresRef.current.get(event.conversationId);
+      const autoContinue =
+        settings.system.autoContinueAfterSubagents !== false &&
+        event.conversationId === currentConversationIdRef.current &&
+        !isConversationRunning(event.conversationId) &&
+        autoContinueChainRef.current < 3;
+      if (autoContinue) {
+        autoContinueChainRef.current += 1;
+        const text = buildSubagentCompletionMessage({
+          reports: event.reports,
+          cancelled: event.cancelled,
+          title: t("chat.subagentBackgroundDoneTitle"),
+          hint: t("chat.subagentBackgroundDoneHint"),
+          cancelledLabel: t("chat.subagentBackgroundCancelled"),
+        });
+        void sendActionRef.current({ textOverride: text, preserveComposerOnStart: true });
+        return;
+      }
+      if (!store) return;
+      for (const report of event.reports) {
+        void store
+          .appendBusMessage({
+            senderId: report.id,
+            senderName: report.name,
+            recipientId: "parent",
+            channel: "direct",
+            subject: "Subagent finished",
+            bodyMarkdown: report.summary.trim() || `status: ${report.status}`,
+            sourceRunId: report.runId,
+            sourceToolCallId: event.parentToolCallId,
+          })
+          .catch((error) => {
+            console.warn("failed to deliver background subagent report", error);
+          });
+      }
+    });
+  }, [
+    isConversationRunning,
+    settings.system.autoContinueAfterSubagents,
+    t,
+    // ref 的 .current 变了要重挂监听：事件回调里按当前会话决定是否自动续跑。
+    currentConversationIdRef.current,
+  ]);
   // Registry-derived "current conversation" metadata: the runtime entry is
   // the single writer target, so these follow per-conversation updates (model
   // selection, gateway installs) without a mirrored page-level slot.
@@ -2176,6 +2234,8 @@ function ChatPageContent(props: ChatPageProps) {
       enqueueCurrentComposerTurn("end");
       return;
     }
+    // 用户亲自发言了：自动续跑的连续计数从头开始。
+    autoContinueChainRef.current = 0;
     void sendActionRef.current();
   }, [
     composerRef,

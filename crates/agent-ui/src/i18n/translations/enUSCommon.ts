@@ -765,6 +765,11 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.tool.subagentProcessNoTools": "(no tool calls in this step)",
   "chat.tool.subagentGroup": "Subagent call",
   "chat.tool.subagentGroupCount": "{count}",
+  "chat.subagentBackgroundDoneTitle": "[System] Background subagents finished",
+  "chat.subagentBackgroundDoneHint":
+    "These are delivered results, not a new user request. Continue from them; if everything is done, give the final answer.",
+  "chat.subagentBackgroundCancelled": "cancelled",
+  "chat.tool.subagentBackgroundStop": "Stop background ({count})",
   "chat.tool.subagentCanvasParent": "Main session",
   "chat.tool.subagentCanvasParentRunning": "Subagents are running",
   "chat.tool.subagentCanvasParentIdle": "All subagents finished",

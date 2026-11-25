@@ -67,10 +67,9 @@ export function SubagentRoleModal(props: {
     const ids = activeProvider.activeModels?.length
       ? activeProvider.activeModels
       : activeProvider.models.map((item) => item.id);
-    return ids.map((id) => ({
-      id,
-      label: activeProvider.models.find((item) => item.id === id)?.displayName?.trim() || id,
-    }));
+    // 固定显示模型名（id）而不是 displayName：中转站里同一个展示名可能对应不同上游模型，
+    // 只有 id 能区分；这也和会话里模型选择器的口径一致。
+    return ids.map((id) => ({ id, label: id }));
   }, [activeProvider]);
 
   const strengths = parseStrengths(strengthsText);

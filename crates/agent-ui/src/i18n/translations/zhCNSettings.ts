@@ -58,6 +58,9 @@ export const ZH_CN_SETTINGS_TRANSLATIONS = {
   "settings.rolesEnabledHint": "禁用后主会话不会点名，也不会被自动选中。",
   "settings.rolesDisabledBadge": "已禁用",
   "settings.rolesEmpty": "还没有角色",
+  "settings.rolesAutoContinue": "子代理完成后自动继续",
+  "settings.rolesAutoContinueHint":
+    "后台子代理全部结束时，自动开新一轮让主会话接着处理结果（最多连续 3 轮）。关闭后结果仍会留给下一次发言。",
   "settings.rolesEmptyHint":
     "建一个“前端”“后端”这样的角色并配上模型，主会话接活后会自动选人；也可以直接点名。",
   "settings.navSsh": "SSH",

@@ -1,4 +1,8 @@
-import { useSubagentDetailOpener, useSubagentRunDetail } from "@liveagent/adapters/assistantBubble";
+import {
+  useBackgroundSubagents,
+  useSubagentDetailOpener,
+  useSubagentRunDetail,
+} from "@liveagent/adapters/assistantBubble";
 import { formatElapsedTime } from "@liveagent/ui/components/chat/AssistantWorkTrace";
 import { Bot, Loader2, Maximize2, Minus, Plus } from "@liveagent/ui/components/IconSet";
 import { useLocale } from "@liveagent/ui/i18n/index";
@@ -95,6 +99,8 @@ export function SubagentCanvas(props: {
   const [scale, setScale] = useState(1);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const openDetail = useSubagentDetailOpener();
+  // 后台 run 不挂在轮次上：轮次的停止按钮够不到，这里单独给一个入口。
+  const background = useBackgroundSubagents();
 
   // React 的 onWheel 是 passive 的，preventDefault 会被忽略；缩放必须走原生监听。
   useEffect(() => {
@@ -131,6 +137,18 @@ export function SubagentCanvas(props: {
         <span className="shrink-0 text-muted-foreground/70">
           {t("chat.tool.subagentGroupCount").replace("{count}", String(group.nodes.length))}
         </span>
+        {background.running > 0 ? (
+          <button
+            type="button"
+            onClick={background.stopAll}
+            className={cn(
+              "ml-auto shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-tiny",
+              "text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive",
+            )}
+          >
+            {t("chat.tool.subagentBackgroundStop").replace("{count}", String(background.running))}
+          </button>
+        ) : null}
       </div>
       <div
         ref={scrollRef}

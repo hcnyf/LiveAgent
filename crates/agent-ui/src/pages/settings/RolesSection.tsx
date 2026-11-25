@@ -1,4 +1,8 @@
-import { type SubagentRole, updateSubagentRoles } from "@liveagent/app/lib/settings/index";
+import {
+  type SubagentRole,
+  updateAutoContinueAfterSubagents,
+  updateSubagentRoles,
+} from "@liveagent/app/lib/settings/index";
 import type { SettingsSectionProps } from "@liveagent/app/pages/settings/types";
 import { Plus, SquarePen, Trash2 } from "@liveagent/ui/components/IconSet";
 import { SettingsSection } from "@liveagent/ui/components/settings/SettingsLayout";
@@ -103,6 +107,23 @@ export function RolesSection(props: SettingsSectionProps) {
             </>
           }
         >
+          <div className="mb-2 flex items-center justify-between gap-3 rounded-xl bg-settings-tile px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-foreground">
+                {t("settings.rolesAutoContinue")}
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                {t("settings.rolesAutoContinueHint")}
+              </p>
+            </div>
+            <Switch
+              checked={settings.system.autoContinueAfterSubagents !== false}
+              onCheckedChange={(checked) =>
+                setSettings((prev) => updateAutoContinueAfterSubagents(prev, checked))
+              }
+              aria-label={t("settings.rolesAutoContinue")}
+            />
+          </div>
           {roles.length === 0 ? (
             <EmptyState variant="settings">
               <div className="space-y-1.5">

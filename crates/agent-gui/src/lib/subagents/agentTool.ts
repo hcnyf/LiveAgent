@@ -16,6 +16,7 @@ import {
   createBuiltinMetadataMap,
 } from "../tools/builtinTypes";
 import { ToolPathResolver } from "../tools/pathUtils";
+import { startBackgroundBatch } from "./backgroundRuns";
 import { buildSubagentCardResult, buildSubagentCardToolCall, renderBatchResultText } from "./cards";
 import {
   buildRejectedBatchDetails,
@@ -131,9 +132,30 @@ const AGENT_PARAMETERS = Type.Object(
         description: `Maximum agents running concurrently. Defaults to ${MAX_AGENTS}.`,
       }),
     ),
+    background: Type.Optional(
+      Type.Boolean({
+        description:
+          "Dispatch in the background and return immediately: the subagents keep running after this turn ends and their reports arrive as a new message. Use it for long jobs when you can continue other work meanwhile. Defaults to false (wait for the reports).",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
+
+function renderBackgroundDispatchText(params: {
+  agents: ResolvedSubagentSpec[];
+  concurrency: number;
+}) {
+  const lines = params.agents.map((entry) => {
+    const role = entry.role ? ` (${entry.role.name})` : "";
+    return `- ${entry.spec.id}${role}: ${entry.spec.prompt.replace(/\s+/g, " ").slice(0, 140)}`;
+  });
+  return [
+    `Dispatched ${params.agents.length} subagent(s) in the background (concurrency ${params.concurrency}).`,
+    ...lines,
+    "They keep running after this turn ends. Their results will arrive as a new message; continue with other work meanwhile, and do not call Agent again just to wait for them.",
+  ].join("\n");
+}
 
 async function resolveOutputPaths(params: {
   agents: ResolvedSubagentSpec[];
@@ -275,6 +297,7 @@ export function createSubagentTools(params: {
           ]
         : []),
       "Pass one entry per job in `agents`; independent entries run in parallel up to `concurrency`. Use sequential Agent calls only when a later job needs an earlier job's output.",
+      "Set background=true to dispatch long jobs without blocking this turn: the tool returns a dispatch receipt immediately and the final reports arrive as a new message later. Do not poll or re-call Agent just to wait.",
       "Each agent has a stable `id` inside this conversation. Reuse the same id to resume that agent's private context; use a new id only for a genuinely new persona.",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
       "mode=readonly (default for new agents) gives inspect-only tools — use it for research, review, and discussion. mode=worktree gives file+shell tools inside an isolated git worktree — use it only when file changes are expected or explicitly requested. A resumed agent keeps its previous mode unless you set mode.",
@@ -410,31 +433,38 @@ export function createSubagentTools(params: {
       };
     };
 
-    const reports = await runWithConcurrency(
-      agents,
-      concurrency,
-      async (resolved, index): Promise<SubagentReportDetails> => {
-        const identityPreview =
-          resolved.existingIdentity ??
-          createSubagentIdentity({
-            parentConversationId: store.conversationId,
-            toolCallId: toolCall.id,
-            spec: resolved.spec,
-            template: resolved.template,
-            role: resolved.role,
-            now: Date.now(),
-          });
-        const cardToolCall = buildSubagentCardToolCall({
-          parentToolCallId: toolCall.id,
+    const runAgentTask = async (
+      resolved: ResolvedSubagentSpec,
+      index: number,
+      runSignal: AbortSignal | undefined,
+    ): Promise<SubagentReportDetails> => {
+      const identityPreview =
+        resolved.existingIdentity ??
+        createSubagentIdentity({
+          parentConversationId: store.conversationId,
+          toolCallId: toolCall.id,
           spec: resolved.spec,
-          identity: identityPreview,
-          index,
-          total: agents.length,
-          concurrency,
+          template: resolved.template,
+          role: resolved.role,
+          now: Date.now(),
         });
+      const cardToolCall = buildSubagentCardToolCall({
+        parentToolCallId: toolCall.id,
+        spec: resolved.spec,
+        identity: identityPreview,
+        index,
+        total: agents.length,
+        concurrency,
+      });
+      // 后台 run 可能在本轮结束之后才推进：emit 是尽力而为，宿主拆掉了就不要炸掉整批。
+      try {
         context?.emitToolCall?.(cardToolCall);
         context?.emitToolExecutionStart?.(cardToolCall);
-        const finish = (report: SubagentReportDetails) => {
+      } catch (error) {
+        console.warn("failed to emit subagent card start", error);
+      }
+      const finish = (report: SubagentReportDetails) => {
+        try {
           context?.emitToolResult?.(
             cardToolCall,
             buildSubagentCardResult({
@@ -446,51 +476,94 @@ export function createSubagentTools(params: {
               concurrency,
             }),
           );
-          return report;
-        };
-
-        try {
-          const request = {
-            spec: resolved.spec,
-            existingIdentity: resolved.existingIdentity,
-            template: resolved.template,
-            role: resolved.role,
-            parentToolCallId: toolCall.id,
-            index,
-            total: agents.length,
-            signal,
-          };
-          const report = await enqueueAgentRun(resolved.spec.id, () =>
-            scheduler.runSubagent(
-              () => executeSubagentRun(envForAgent(resolved.role), request),
-              signal,
-            ),
-          );
-          return finish(report);
         } catch (error) {
-          // Scheduler-level rejection (aborted while queued) or an unexpected
-          // escape from the run state machine.
-          const cancelled =
-            signal?.aborted || (error instanceof Error && error.message === "Cancelled");
-          return finish({
-            id: resolved.spec.id,
-            runId: buildSubagentRunId(toolCall.id, resolved.spec.id, index),
-            name: identityPreview.name,
-            role: identityPreview.role,
-            prompt: resolved.spec.prompt,
-            templateId: resolved.spec.templateId,
-            mode: resolved.spec.mode,
-            status: cancelled ? "cancelled" : "failed",
-            summary: "",
-            durationMs: Date.now() - startedAt,
-            rounds: 0,
-            toolCalls: 0,
-            error: cancelled
-              ? "Cancelled"
-              : normalizeErrorMessage(error, "Delegated subagent failed"),
-          });
+          console.warn("failed to emit subagent card result", error);
         }
-      },
+        return report;
+      };
+
+      try {
+        const request = {
+          spec: resolved.spec,
+          existingIdentity: resolved.existingIdentity,
+          template: resolved.template,
+          role: resolved.role,
+          parentToolCallId: toolCall.id,
+          index,
+          total: agents.length,
+          signal: runSignal,
+        };
+        const report = await enqueueAgentRun(resolved.spec.id, () =>
+          scheduler.runSubagent(
+            () => executeSubagentRun(envForAgent(resolved.role), request),
+            runSignal,
+          ),
+        );
+        return finish(report);
+      } catch (error) {
+        // Scheduler-level rejection (aborted while queued) or an unexpected
+        // escape from the run state machine.
+        const cancelled =
+          runSignal?.aborted || (error instanceof Error && error.message === "Cancelled");
+        return finish({
+          id: resolved.spec.id,
+          runId: buildSubagentRunId(toolCall.id, resolved.spec.id, index),
+          name: identityPreview.name,
+          role: identityPreview.role,
+          prompt: resolved.spec.prompt,
+          templateId: resolved.spec.templateId,
+          mode: resolved.spec.mode,
+          status: cancelled ? "cancelled" : "failed",
+          summary: "",
+          durationMs: Date.now() - startedAt,
+          rounds: 0,
+          toolCalls: 0,
+          error: cancelled
+            ? "Cancelled"
+            : normalizeErrorMessage(error, "Delegated subagent failed"),
+        });
+      }
+    };
+
+    // 后台派发：不 await，把 run 交给登记表托管；结果稍后以新消息回传。
+    if (parsed.batch.background) {
+      const backgroundBatch = store.conversationId
+        ? startBackgroundBatch({
+            conversationId: store.conversationId,
+            parentToolCallId: toolCall.id,
+            total: agents.length,
+          })
+        : null;
+      const batchSignal = backgroundBatch?.controller.signal ?? signal;
+      const settle = backgroundBatch?.settle ?? (() => undefined);
+      void runWithConcurrency(agents, concurrency, async (resolved, index) => {
+        const report = await runAgentTask(resolved, index, batchSignal);
+        settle(report);
+        return report;
+      }).catch((error) => {
+        console.warn("background subagent batch failed", error);
+      });
+      return {
+        role: "toolResult",
+        toolCallId: toolCall.id,
+        toolName: toolCall.name,
+        content: [{ type: "text", text: renderBackgroundDispatchText({ agents, concurrency }) }],
+        details: {
+          kind: "subagent_batch",
+          status: "ok",
+          agentCount: agents.length,
+          concurrency,
+          totalDurationMs: 0,
+          mode: agents.every((entry) => entry.spec.mode === "readonly") ? "readonly" : "worktree",
+          agents: [],
+        },
+        isError: false,
+        timestamp: Date.now(),
+      };
+    }
+
+    const reports = await runWithConcurrency(agents, concurrency, (resolved, index) =>
+      runAgentTask(resolved, index, signal),
     );
 
     const details: SubagentBatchDetails = {
