@@ -1147,22 +1147,38 @@ fn prepare_repository_root(requested_workdir: &Path) -> Result<(PathBuf, bool), 
                     display_path(requested_workdir)
                 )
             })?;
-            run_git_owned(
-                requested_workdir,
-                vec![
-                    "-c".to_string(),
-                    "user.name=LiveAgent".to_string(),
-                    "-c".to_string(),
-                    "user.email=liveagent@localhost".to_string(),
-                    "commit".to_string(),
-                    "--allow-empty".to_string(),
-                    "-m".to_string(),
-                    "LiveAgent: temporary workspace for an isolated subagent".to_string(),
-                ],
-            )
-            .map_err(|commit_error| {
+            // 临时仓库只服务于这次隔离任务：把工作区快照进仓库，worktree 里才看得到
+            // 既有代码；任务结束 `.git` 会被删掉，不会在用户目录里留下历史。
+            // 派生产物（依赖/构建输出）排除掉，避免把 node_modules 之类整份拷进
+            // worktree——它们不是任务要改的代码。
+            let exclude_path = requested_workdir.join(".git").join("info").join("exclude");
+            if let Some(parent) = exclude_path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|err| format!("failed to prepare git exclude: {err}"))?;
+            }
+            fs::write(&exclude_path, TEMPORARY_REPO_EXCLUDES)
+                .map_err(|err| format!("failed to write git exclude: {err}"))?;
+            run_git(requested_workdir, &["add", "-A"])
+                .map_err(|add_error| format!("worktree_unavailable: failed to snapshot the workspace: {add_error}"))?;
+            let staged = run_git(requested_workdir, &["ls-files", "--cached"]).map_err(|err| {
+                format!("worktree_unavailable: failed to inspect the temporary repository: {err}")
+            })?;
+            let mut commit_args = vec![
+                "-c".to_string(),
+                "user.name=LiveAgent".to_string(),
+                "-c".to_string(),
+                "user.email=liveagent@localhost".to_string(),
+                "commit".to_string(),
+            ];
+            if staged.trim().is_empty() {
+                // 空工作区：worktree 需要 HEAD，用一个空提交兜底。
+                commit_args.push("--allow-empty".to_string());
+            }
+            commit_args.push("-m".to_string());
+            commit_args.push("LiveAgent: temporary workspace snapshot".to_string());
+            run_git_owned(requested_workdir, commit_args).map_err(|commit_error| {
                 format!(
-                    "worktree_unavailable: failed to create the initial commit in {}: {commit_error}",
+                    "worktree_unavailable: failed to create the workspace snapshot in {}: {commit_error}",
                     display_path(requested_workdir)
                 )
             })?;
@@ -1178,6 +1194,28 @@ fn prepare_repository_root(requested_workdir: &Path) -> Result<(PathBuf, bool), 
         Err(error) => Err(error),
     }
 }
+
+/// 临时仓库的默认排除项：依赖与派生产物不是任务要改的代码，也会让 worktree
+/// 拷贝变得极慢。项目自带的 `.gitignore` 同样生效。
+const TEMPORARY_REPO_EXCLUDES: &str = "node_modules/
+.pnpm-store/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.next/
+.nuxt/
+.svelte-kit/
+dist/
+build/
+out/
+target/
+coverage/
+.cache/
+.turbo/
+*.log
+";
+
 
 /// 删除临时仓库的 `.git`。只认「我们标记为临时」的那一个，且只在工作树已经移除后调用。
 fn remove_temporary_repository(repo_root: Option<&str>) -> bool {
@@ -1768,23 +1806,32 @@ mod tests {
 
 
     #[test]
-    fn non_empty_workspace_without_git_uses_a_temporary_repository_without_adding_files(
+    fn non_empty_workspace_without_git_snapshots_files_into_a_temporary_repository(
     ) -> Result<(), String> {
-        // 非空、无仓库：同样临时初始化，但绝不把现有文件加进仓库；结束时删掉 `.git`。
+        // 非空、无仓库：临时仓库里放一份工作区快照（任务结束删掉），
+        // worktree 才能看到既有代码；依赖/构建产物不进去。
         let root = temp_root("not-git-non-empty");
         let workdir = root.join("project");
-        fs::create_dir_all(&workdir).map_err(|err| format!("failed to create workdir: {err}"))?;
+        let deps = workdir.join("node_modules").join("pkg");
+        fs::create_dir_all(&deps).map_err(|err| format!("failed to create deps: {err}"))?;
         fs::write(workdir.join("index.html"), "<html></html>
 ")
             .map_err(|err| format!("failed to write file: {err}"))?;
+        fs::write(deps.join("index.js"), "module.exports = {};
+")
+            .map_err(|err| format!("failed to write dep: {err}"))?;
 
         let created = create_worktree_blocking(display_path(&workdir), None)?;
         assert!(created.temporary_repo);
-        // 现有文件必须仍是未跟踪状态：不能被悄悄 add 进临时仓库。
-        let status = git(&workdir, &["status", "--porcelain"])?;
-        assert!(status.contains("?? index.html"), "{status}");
         let tracked = git(&workdir, &["ls-files"])?;
-        assert!(tracked.trim().is_empty(), "no file may be added: {tracked}");
+        assert!(tracked.contains("index.html"), "{tracked}");
+        assert!(
+            !tracked.contains("node_modules"),
+            "dependencies must stay out of the snapshot: {tracked}"
+        );
+        // 子代理的隔离目录里能看到既有代码，看不到依赖。
+        assert!(Path::new(&created.workdir).join("index.html").exists());
+        assert!(!Path::new(&created.workdir).join("node_modules").exists());
 
         cleanup_worktree_target_blocking(
             SubagentWorktreeCleanupTarget {
@@ -1799,10 +1846,12 @@ mod tests {
         assert!(remove_temporary_repository(Some(&created.repo_root)));
         assert!(!workdir.join(".git").exists());
         assert!(workdir.join("index.html").exists(), "user files stay intact");
+        assert!(deps.join("index.js").exists(), "dependencies stay intact");
 
         let _ = fs::remove_dir_all(root);
         Ok(())
     }
+
 
 
     #[test]

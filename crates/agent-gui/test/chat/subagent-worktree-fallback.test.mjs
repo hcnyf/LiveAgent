@@ -30,8 +30,10 @@ test("the worktree preflight uses a temporary repository in non-git workspaces",
   // 空目录 / 非空无仓库：临时 init + 空提交（worktree 需要 HEAD）。
   assert.match(rust, /run_git\(requested_workdir, &\["init"\]\)/);
   assert.match(rust, /"--allow-empty"/);
-  // 非空目录绝不把现有文件加进仓库。
-  assert.match(rust, /不把现有文件加进仓库/);
+  // 非空目录：把工作区快照进临时仓库（任务结束删掉），但排除依赖与构建产物。
+  assert.match(rust, /TEMPORARY_REPO_EXCLUDES/);
+  assert.match(rust, /node_modules\//);
+  assert.match(rust, /run_git\(requested_workdir, &\["add", "-A"\]\)/);
   // 临时仓库在清理时删除 `.git`。
   assert.match(rust, /fn remove_temporary_repository/);
   assert.match(rust, /temporary_repo_removed/);
