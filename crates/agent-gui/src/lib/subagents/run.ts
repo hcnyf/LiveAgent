@@ -401,6 +401,9 @@ export async function executeSubagentRun(
         const cleanupResult = await env.worktree.cleanup({
           worktreeRoot: worktree.worktreeRoot,
           branchName: worktree.branchName,
+          // 临时仓库（空工作区 / 非 git 目录）要在工作树移除后连 `.git` 一起清掉。
+          repoRoot: worktree.repoRoot,
+          temporaryRepo: worktree.temporaryRepo,
         });
         worktreeBranchDeleted = cleanupResult.branchDeleted;
         if (cleanupResult.error) {

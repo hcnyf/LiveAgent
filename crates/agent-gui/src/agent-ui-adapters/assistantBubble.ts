@@ -95,10 +95,14 @@ export function useSubagentRunDetail(params: {
   const { agentId, parentToolCallId, agentIndex, active } = params;
   useEffect(() => {
     trackSubagentRunDetail({ agentId, parentToolCallId, agentIndex, active });
-    return () => untrackSubagentRunDetail(agentId, active);
+    return () => untrackSubagentRunDetail(parentToolCallId, agentIndex, active);
   }, [agentId, active, agentIndex, parentToolCallId]);
   const subscribe = useCallback((listener: () => void) => subscribeSubagentRunDetail(listener), []);
-  const getSnapshot = useCallback(() => getSubagentRunDetailState(agentId), [agentId]);
+  // 快照按「父调用 + 序号」取：同一个 agent 被复用也各看各的运行。
+  const getSnapshot = useCallback(
+    () => getSubagentRunDetailState(parentToolCallId, agentIndex),
+    [agentIndex, parentToolCallId],
+  );
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 

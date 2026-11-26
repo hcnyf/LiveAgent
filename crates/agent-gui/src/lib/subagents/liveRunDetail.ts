@@ -15,10 +15,8 @@ import type { SubagentRunSummary } from "./types";
  * 取数时机：卡片挂载时取一次（历史卡片也能看到过程），运行中按 1s 轮询刷新（子代理每个
  * 回合边界落一次盘，所以最细也就这个粒度）。用户切会话时宿主会重新注册数据源。
  *
- * 已知边界：运行态按 `parentToolCallId + agentIndex` 定位，但 store 只保留每个 agentId
- * **最新一次**运行的摘要，所以同一个 agentId 被更早的 Agent 调用用过时，那些历史卡片取
- * 不到过程（显示为「暂无过程」）。要覆盖全部历史需要按 (parentToolCallId, agentIndex)
- * 反查 runId，留待后续。
+ * 定位键是「父调用 + agent 序号」而不是 agentId：同一个角色/agent 被多次派发时，
+ * 旧卡片必须读它自己那一次运行，否则会拿到最新一次的状态、耗时与过程。
  */
 
 const REFRESH_INTERVAL_MS = 1_000;
@@ -35,12 +33,17 @@ const states = new Map<string, RunDetailState>();
 const listeners = new Set<() => void>();
 const timers = new Map<string, number>();
 const inflight = new Set<string>();
-// 同一个 agentId 会被画布节点、委派卡片、过程面板同时订阅：轮询必须按订阅计数，
+// 同一个运行会被画布节点、委派卡片、过程面板同时订阅：轮询必须按订阅计数，
 // 否则任意一个卸载就会把别人的定时器一起清掉，表现为「状态不再刷新」。
 const trackers = new Map<string, { total: number; active: number }>();
 
 function notify() {
   for (const listener of listeners) listener();
+}
+
+/** 运行详情的定位键：父调用 id + 0 基 agent 序号。 */
+export function subagentRunDetailKey(parentToolCallId: string, agentIndex: number) {
+  return `${parentToolCallId.trim()}#${agentIndex}`;
 }
 
 /** 宿主在会话切换时注册「当前会话的子代理 store」读取入口。 */
@@ -59,50 +62,42 @@ export function subscribeSubagentRunDetail(listener: () => void) {
   };
 }
 
-export function getSubagentRunDetailState(agentId: string): RunDetailState {
-  return states.get(agentId) ?? EMPTY_STATE;
-}
-
-function runKey(parentToolCallId: string, agentIndex: number) {
-  return `${parentToolCallId.trim()}#${agentIndex}`;
-}
-
-function resolveRunSummary(store: SubagentConversationStore, key: string) {
-  for (const summary of store.latestRunsByAgent().values()) {
-    if (runKey(summary.parentToolCallId, summary.agentIndex) === key) return summary;
-  }
-  return undefined;
+export function getSubagentRunDetailState(
+  parentToolCallId: string,
+  agentIndex: number,
+): RunDetailState {
+  return states.get(subagentRunDetailKey(parentToolCallId, agentIndex)) ?? EMPTY_STATE;
 }
 
 async function loadDetail(
-  agentId: string,
+  key: string,
   parentToolCallId: string,
   agentIndex: number,
   skipWhenCached = false,
 ) {
   const store = source?.() ?? null;
-  if (!store || inflight.has(agentId)) return;
+  if (!store || inflight.has(key)) return;
   // 历史卡片只取一次；但「上一次采样还是 running」的缓存必须重读一次终态，
   // 否则批次刚结束时（active 从 true 翻成 false）会永远停在运行中，直到重挂载。
   if (skipWhenCached) {
-    const cachedDetail = states.get(agentId)?.detail;
+    const cachedDetail = states.get(key)?.detail;
     if (cachedDetail && cachedDetail.status !== "running") return;
   }
-  inflight.add(agentId);
+  inflight.add(key);
   try {
     // 切换会话会 dispose 掉上一个 store：切回来时拿到的是一个新建的空 store，
-    // 摘要要等 hydrate 完成才在 latestRunsByAgent() 里出现。这里必须等 ready，
-    // 否则「派发 → 切走 → 切回」永远读不到状态，卡片会一直停在「已派发」。
+    // 摘要要等 hydrate 完成才出现。这里必须等 ready，否则「派发 → 切走 → 切回」
+    // 永远读不到状态，卡片会一直停在「已派发」。
     try {
       await store.ready();
     } catch {
       // hydrate 失败就退回已有缓存；详情只是附加信息，不该打断会话。
     }
-    const summary = resolveRunSummary(store, runKey(parentToolCallId, agentIndex));
+    const summary = store.findRunSummary(parentToolCallId, agentIndex);
     if (!summary) {
-      const previous = states.get(agentId);
+      const previous = states.get(key);
       if (previous?.loading) {
-        states.set(agentId, { detail: undefined, loading: false });
+        states.set(key, { detail: undefined, loading: false });
         notify();
       }
       return;
@@ -125,21 +120,21 @@ async function loadDetail(
           : undefined,
       error: summary.error,
     });
-    const previous = states.get(agentId);
-    states.set(agentId, { detail, loading: false });
+    const previous = states.get(key);
+    states.set(key, { detail, loading: false });
     if (previous?.detail !== detail || previous.loading) notify();
   } catch {
     // 过程只是附加信息：取不到就保持「暂无过程」，不打扰会话。
   } finally {
-    inflight.delete(agentId);
+    inflight.delete(key);
   }
 }
 
-function stopPolling(agentId: string) {
-  const timer = timers.get(agentId);
+function stopPolling(key: string) {
+  const timer = timers.get(key);
   if (timer === undefined) return;
   window.clearInterval(timer);
-  timers.delete(agentId);
+  timers.delete(key);
 }
 
 /**
@@ -152,50 +147,56 @@ export function trackSubagentRunDetail(params: {
   agentIndex: number;
   active: boolean;
 }) {
-  const { agentId, parentToolCallId, agentIndex, active } = params;
-  if (!agentId) return;
-  if (!states.has(agentId)) {
-    states.set(agentId, { detail: undefined, loading: true });
+  const { parentToolCallId, agentIndex, active } = params;
+  const key = subagentRunDetailKey(parentToolCallId, agentIndex);
+  if (!parentToolCallId.trim()) return;
+  if (!states.has(key)) {
+    states.set(key, { detail: undefined, loading: true });
     notify();
   }
-  const tracker = trackers.get(agentId) ?? { total: 0, active: 0 };
+  const tracker = trackers.get(key) ?? { total: 0, active: 0 };
   tracker.total += 1;
   if (active) tracker.active += 1;
-  trackers.set(agentId, tracker);
+  trackers.set(key, tracker);
 
-  void loadDetail(agentId, parentToolCallId, agentIndex, !active);
+  void loadDetail(key, parentToolCallId, agentIndex, !active);
 
   if (tracker.active === 0) {
-    stopPolling(agentId);
+    stopPolling(key);
     return;
   }
   // 已经有一份定时器就复用：重复挂会得到多个 1s 轮询，卸载时又互相清掉。
-  if (timers.has(agentId)) return;
+  if (timers.has(key)) return;
   timers.set(
-    agentId,
+    key,
     window.setInterval(() => {
-      if ((trackers.get(agentId)?.active ?? 0) > 0) {
-        void loadDetail(agentId, parentToolCallId, agentIndex);
+      if ((trackers.get(key)?.active ?? 0) > 0) {
+        void loadDetail(key, parentToolCallId, agentIndex);
       }
     }, REFRESH_INTERVAL_MS),
   );
 }
 
 /** `active` 必须与注册时一致，引用计数才能正确归零。 */
-export function untrackSubagentRunDetail(agentId: string, active = false) {
-  const tracker = trackers.get(agentId);
+export function untrackSubagentRunDetail(
+  parentToolCallId: string,
+  agentIndex: number,
+  active = false,
+) {
+  const key = subagentRunDetailKey(parentToolCallId, agentIndex);
+  const tracker = trackers.get(key);
   if (!tracker) {
-    stopPolling(agentId);
+    stopPolling(key);
     return;
   }
   tracker.total = Math.max(0, tracker.total - 1);
   if (active) tracker.active = Math.max(0, tracker.active - 1);
   if (tracker.total === 0) {
-    trackers.delete(agentId);
-    stopPolling(agentId);
+    trackers.delete(key);
+    stopPolling(key);
     return;
   }
-  if (tracker.active === 0) stopPolling(agentId);
+  if (tracker.active === 0) stopPolling(key);
 }
 
 /** 当前会话的子代理 store（随会话切换由宿主注册）；详情面板复用它读完整消息。 */
@@ -203,12 +204,12 @@ export function getSubagentRunStore(): SubagentConversationStore | null {
   return source?.() ?? null;
 }
 
-/** 按 `parentToolCallId + agentIndex` 找最近一次运行摘要（store 只保留最新一次）。 */
+/** 按 `parentToolCallId + agentIndex` 找那一次运行摘要（同一个 agent 复用也不串台）。 */
 export function findSubagentRunSummary(
   parentToolCallId: string,
   agentIndex: number,
 ): SubagentRunSummary | undefined {
   const store = source?.() ?? null;
   if (!store) return undefined;
-  return resolveRunSummary(store, runKey(parentToolCallId, agentIndex));
+  return store.findRunSummary(parentToolCallId, agentIndex);
 }

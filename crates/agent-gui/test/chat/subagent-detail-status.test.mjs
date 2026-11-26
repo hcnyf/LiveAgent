@@ -24,6 +24,7 @@ test("a run missing from the store settles as unknown, not running", async () =>
   const store = {
     ready: async () => {},
     latestRunsByAgent: () => new Map(),
+    findRunSummary: () => undefined,
     loadRunState: async () => null,
   };
   setSubagentRunDetailSource(() => store);

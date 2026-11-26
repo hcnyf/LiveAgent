@@ -22,6 +22,9 @@ export type SubagentWorktreeIpc = {
   cleanup: (input: {
     worktreeRoot: string;
     branchName?: string;
+    /** 临时仓库根目录 + 是否临时：为真时清理完连 `.git` 一起删。 */
+    repoRoot?: string;
+    temporaryRepo?: boolean;
   }) => Promise<SubagentWorktreeCleanupResult>;
 };
 

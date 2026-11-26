@@ -33,6 +33,9 @@ pub struct SubagentWorktreeCreateResponse {
     worktree_root: String,
     workdir: String,
     branch_name: String,
+    /// 这个仓库是本次为了跑隔离任务临时 `git init` 出来的：任务结束要把它删掉，
+    /// 不能在用户的工作区里留下一个空仓库。
+    temporary_repo: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,6 +105,9 @@ pub struct SubagentWorktreeCleanupInput {
     pub dry_run: Option<bool>,
     pub force: Option<bool>,
     pub delete_branch: Option<bool>,
+    /// 临时仓库根目录：仅当 `temporary_repo` 为真时在清理完成后删除它的 `.git`。
+    pub repo_root: Option<String>,
+    pub temporary_repo: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -120,6 +126,8 @@ pub struct SubagentWorktreeCleanupItem {
     pub branch_name: Option<String>,
     pub removed: bool,
     pub branch_deleted: bool,
+    /// 临时仓库的 `.git` 是否已随后清除。
+    pub temporary_repo_removed: bool,
     pub skipped_reason: Option<String>,
     pub error: Option<String>,
 }
@@ -966,6 +974,7 @@ fn cleanup_worktree_target_blocking(
         branch_name: branch_name.clone(),
         removed: false,
         branch_deleted: false,
+        temporary_repo_removed: false,
         skipped_reason: None,
         error: None,
     };
@@ -1121,29 +1130,20 @@ fn is_not_a_git_repository(message: &str) -> bool {
     message.to_ascii_lowercase().contains("not a git repository")
 }
 
-/// 解析隔离模式需要的仓库根目录；没有仓库时按目录状态决定「就地初始化」还是拒绝。
+/// 解析隔离模式需要的仓库根目录，并告诉调用方这个仓库是不是我们临时建的。
 ///
-/// - 空目录：就地 `git init` + 一个空提交。`git worktree add ... HEAD` 必须有 HEAD，
-///   空仓库没有；提交用 `-c user.name/user.email` 传入，不依赖（也不修改）全局配置。
-/// - 非空目录：**不**初始化。把用户既有文件卷进一个新仓库是副作用，应该由用户决定
-///   （设置里本来就有「初始化 Git 仓库」）。返回带 `worktree_unavailable:` 前缀的
-///   错误，宿主据此降级成只读执行，而不是让整次委派白跑。
-fn prepare_repository_root(requested_workdir: &Path) -> Result<PathBuf, String> {
+/// - 已有仓库：原样返回，`false`（绝不改动用户的 git）。
+/// - 空目录：临时 `git init` + 一个空提交（`git worktree add ... HEAD` 必须有 HEAD），
+///   返回 `true`；任务结束后由清理流程把 `.git` 删掉。
+/// - 非空目录、无仓库：同样临时初始化，但**不把现有文件加进仓库**（`git add` 一律不做），
+///   worktree 因此是空的；同样返回 `true`，结束后删除 `.git`。
+fn prepare_repository_root(requested_workdir: &Path) -> Result<(PathBuf, bool), String> {
     match run_git(requested_workdir, &["rev-parse", "--show-toplevel"]) {
-        Ok(raw) => canonicalize_existing_dir(&raw, "git repo root"),
+        Ok(raw) => Ok((canonicalize_existing_dir(&raw, "git repo root")?, false)),
         Err(error) if is_not_a_git_repository(&error) => {
-            let mut entries = fs::read_dir(requested_workdir)
-                .map_err(|err| format!("failed to inspect workdir: {err}"))?;
-            if entries.next().is_some() {
-                return Err(format!(
-                    "worktree_unavailable: {} is not a git repository and is not empty; initialize git in this workspace or use mode=readonly (git said: {})",
-                    display_path(requested_workdir),
-                    error.trim()
-                ));
-            }
             run_git(requested_workdir, &["init"]).map_err(|init_error| {
                 format!(
-                    "worktree_unavailable: failed to initialize a git repository in {}: {init_error}",
+                    "worktree_unavailable: failed to initialize a temporary git repository in {}: {init_error}",
                     display_path(requested_workdir)
                 )
             })?;
@@ -1157,7 +1157,7 @@ fn prepare_repository_root(requested_workdir: &Path) -> Result<PathBuf, String> 
                     "commit".to_string(),
                     "--allow-empty".to_string(),
                     "-m".to_string(),
-                    "LiveAgent: initialize workspace".to_string(),
+                    "LiveAgent: temporary workspace for an isolated subagent".to_string(),
                 ],
             )
             .map_err(|commit_error| {
@@ -1173,10 +1173,22 @@ fn prepare_repository_root(requested_workdir: &Path) -> Result<PathBuf, String> 
                     )
                 },
             )?;
-            canonicalize_existing_dir(&raw, "git repo root")
+            Ok((canonicalize_existing_dir(&raw, "git repo root")?, true))
         }
         Err(error) => Err(error),
     }
+}
+
+/// 删除临时仓库的 `.git`。只认「我们标记为临时」的那一个，且只在工作树已经移除后调用。
+fn remove_temporary_repository(repo_root: Option<&str>) -> bool {
+    let Some(repo_root) = repo_root.map(str::trim).filter(|value| !value.is_empty()) else {
+        return false;
+    };
+    let git_dir = Path::new(repo_root).join(".git");
+    if !git_dir.is_dir() {
+        return false;
+    }
+    fs::remove_dir_all(&git_dir).is_ok()
 }
 
 fn create_worktree_blocking(
@@ -1190,7 +1202,7 @@ fn create_worktree_blocking(
         );
     }
     let requested_workdir = canonicalize_existing_dir(&workdir, "workdir")?;
-    let repo_root = prepare_repository_root(&requested_workdir)?;
+    let (repo_root, temporary_repo) = prepare_repository_root(&requested_workdir)?;
     let relative_workdir = requested_workdir
         .strip_prefix(&repo_root)
         .map_err(|_| "workdir must be inside the git repository root".to_string())?;
@@ -1269,6 +1281,7 @@ fn create_worktree_blocking(
         worktree_root: display_path(&worktree_root),
         workdir: display_path(&child_workdir),
         branch_name,
+        temporary_repo,
     })
 }
 
@@ -1308,7 +1321,9 @@ pub async fn subagent_worktree_cleanup(
     input: SubagentWorktreeCleanupInput,
 ) -> Result<SubagentWorktreeCleanupItem, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        cleanup_worktree_target_blocking(
+        let repo_root = input.repo_root.clone();
+        let temporary_repo = input.temporary_repo.unwrap_or(false);
+        let mut item = cleanup_worktree_target_blocking(
             SubagentWorktreeCleanupTarget {
                 run_id: None,
                 worktree_root: input.worktree_root,
@@ -1317,7 +1332,14 @@ pub async fn subagent_worktree_cleanup(
             input.dry_run.unwrap_or(false),
             input.force.unwrap_or(true),
             input.delete_branch.unwrap_or(true),
-        )
+        );
+        // 临时仓库只服务于这一次隔离任务：工作树确实移除之后，把它的 `.git` 一并删掉，
+        // 不在用户工作区里留下空仓库。保留工作树（review）时不能删——工作树的
+        // `.git` 文件还指向它。
+        if temporary_repo && item.removed && item.error.is_none() {
+            item.temporary_repo_removed = remove_temporary_repository(repo_root.as_deref());
+        }
+        item
     })
     .await
     .map_err(|err| format!("subagent_worktree_cleanup join failed: {err}"))
@@ -1705,45 +1727,83 @@ mod tests {
     }
 
     #[test]
-    fn empty_workspace_bootstraps_a_repository_for_worktree_mode() -> Result<(), String> {
-        // 空工作区/临时会话没有 git 仓库：就地初始化 + 空提交，worktree 才能基于 HEAD。
+    fn empty_workspace_uses_a_temporary_repository() -> Result<(), String> {
+        // 空工作区：临时初始化一个仓库 + 空提交（worktree 需要 HEAD），
+        // 任务结束后连 `.git` 一起删掉，不在用户目录里留下空仓库。
         let root = temp_root("bootstrap-empty");
         let workdir = root.join("empty-workspace");
         fs::create_dir_all(&workdir).map_err(|err| format!("failed to create workdir: {err}"))?;
 
         let created = create_worktree_blocking(display_path(&workdir), Some("agent-empty".into()))?;
+        assert!(created.temporary_repo, "the repo must be flagged temporary");
         assert!(
             Path::new(&created.repo_root).join(".git").exists(),
-            "an empty workspace should get a repository"
+            "an empty workspace should get a repository for the run"
         );
         assert!(Path::new(&created.worktree_root).exists());
         assert!(Path::new(&created.workdir).is_dir());
 
-        let _ = fs::remove_dir_all(root);
-        Ok(())
-    }
-
-    #[test]
-    fn non_empty_workspace_without_git_reports_worktree_unavailable() -> Result<(), String> {
-        // 非空目录不替用户初始化仓库（会把既有文件卷进新历史），改成可降级的错误。
-        let root = temp_root("not-git-non-empty");
-        let workdir = root.join("project");
-        fs::create_dir_all(&workdir).map_err(|err| format!("failed to create workdir: {err}"))?;
-        fs::write(workdir.join("index.html"), "<html></html>\n")
-            .map_err(|err| format!("failed to write file: {err}"))?;
-
-        let error = create_worktree_blocking(display_path(&workdir), None)
-            .expect_err("non-git workspace must not silently initialize");
-        assert!(error.contains("worktree_unavailable"), "{error}");
-        assert!(error.contains("not empty"), "{error}");
+        cleanup_worktree_target_blocking(
+            SubagentWorktreeCleanupTarget {
+                run_id: None,
+                worktree_root: created.worktree_root.clone(),
+                branch_name: Some(created.branch_name.clone()),
+            },
+            false,
+            true,
+            true,
+        );
         assert!(
-            !workdir.join(".git").exists(),
-            "must not create a repository in a non-empty workspace"
+            remove_temporary_repository(Some(&created.repo_root)),
+            "the temporary repository must be removable"
+        );
+        assert!(
+            !Path::new(&created.repo_root).join(".git").exists(),
+            "no repository may be left behind"
         );
 
         let _ = fs::remove_dir_all(root);
         Ok(())
     }
+
+
+    #[test]
+    fn non_empty_workspace_without_git_uses_a_temporary_repository_without_adding_files(
+    ) -> Result<(), String> {
+        // 非空、无仓库：同样临时初始化，但绝不把现有文件加进仓库；结束时删掉 `.git`。
+        let root = temp_root("not-git-non-empty");
+        let workdir = root.join("project");
+        fs::create_dir_all(&workdir).map_err(|err| format!("failed to create workdir: {err}"))?;
+        fs::write(workdir.join("index.html"), "<html></html>
+")
+            .map_err(|err| format!("failed to write file: {err}"))?;
+
+        let created = create_worktree_blocking(display_path(&workdir), None)?;
+        assert!(created.temporary_repo);
+        // 现有文件必须仍是未跟踪状态：不能被悄悄 add 进临时仓库。
+        let status = git(&workdir, &["status", "--porcelain"])?;
+        assert!(status.contains("?? index.html"), "{status}");
+        let tracked = git(&workdir, &["ls-files"])?;
+        assert!(tracked.trim().is_empty(), "no file may be added: {tracked}");
+
+        cleanup_worktree_target_blocking(
+            SubagentWorktreeCleanupTarget {
+                run_id: None,
+                worktree_root: created.worktree_root.clone(),
+                branch_name: Some(created.branch_name.clone()),
+            },
+            false,
+            true,
+            true,
+        );
+        assert!(remove_temporary_repository(Some(&created.repo_root)));
+        assert!(!workdir.join(".git").exists());
+        assert!(workdir.join("index.html").exists(), "user files stay intact");
+
+        let _ = fs::remove_dir_all(root);
+        Ok(())
+    }
+
 
     #[test]
     fn blank_workdir_reports_worktree_unavailable() {

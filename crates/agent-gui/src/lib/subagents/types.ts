@@ -114,6 +114,8 @@ export type SubagentWorktreeInfo = {
   worktreeRoot: string;
   workdir: string;
   branchName: string;
+  /** 这个仓库是本次为跑隔离任务临时初始化的，清理时要连 `.git` 一起删掉。 */
+  temporaryRepo?: boolean;
 };
 
 export type SubagentWorktreeStatus = {
@@ -143,6 +145,8 @@ export type SubagentWorktreeCleanupResult = {
   branchName?: string;
   removed: boolean;
   branchDeleted: boolean;
+  /** 临时仓库的 `.git` 是否已随清理删除。 */
+  temporaryRepoRemoved?: boolean;
   skippedReason?: string;
   error?: string;
 };

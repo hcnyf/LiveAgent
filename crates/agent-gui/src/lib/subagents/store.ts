@@ -76,6 +76,8 @@ export type SubagentConversationStore = {
   getIdentity: (agentId: string) => SubagentIdentity | undefined;
   knownAgentIds: () => string[];
   latestRunsByAgent: () => Map<string, SubagentRunSummary>;
+  /** 按「父调用 + agent 序号」定位运行摘要：同一个 agent 被复用也不会串台。 */
+  findRunSummary: (parentToolCallId: string, agentIndex: number) => SubagentRunSummary | undefined;
   getLatestRun: (agentId: string) => SubagentRunSummary | undefined;
   upsertIdentity: (identity: SubagentIdentity) => Promise<SubagentIdentity>;
   saveRunState: (input: SubagentPersistRunInput) => Promise<void>;
@@ -125,6 +127,11 @@ function parseStoredSegments(records: SubagentRunSegmentRecord[]): StoredContext
   }
 }
 
+/** 「父调用 + agent 序号」的运行键：同一个 agent 被多次派发时不会互相覆盖。 */
+function runCallKey(parentToolCallId: string, agentIndex: number) {
+  return `${parentToolCallId.trim()}#${agentIndex}`;
+}
+
 export function createSubagentConversationStore(params: {
   conversationId: string;
   ipc?: SubagentStoreIpc;
@@ -146,6 +153,9 @@ export function createSubagentConversationStore(params: {
 
   const identities = new Map<string, SubagentIdentity>();
   const latestRuns = new Map<string, SubagentRunSummary>();
+  // 按「父调用 + agent 序号」索引的全部运行摘要：卡片/过程区要靠它定位自己那一次
+  // 运行（`latestRuns` 每个 agentId 只留最新一次，被复用过的 agent 会串台）。
+  const runsByCall = new Map<string, SubagentRunSummary>();
   const hydrated = new Map<string, HydratedEntry>();
   let readyPromise: Promise<void> | null = null;
   let generation = 0;
@@ -175,6 +185,11 @@ export function createSubagentConversationStore(params: {
     if (!existing || existing.updatedAt <= summary.updatedAt) {
       latestRuns.set(summary.agentId, summary);
     }
+    const callKey = runCallKey(summary.parentToolCallId, summary.agentIndex);
+    const existingCallRun = runsByCall.get(callKey);
+    if (!existingCallRun || existingCallRun.updatedAt <= summary.updatedAt) {
+      runsByCall.set(callKey, summary);
+    }
   }
 
   async function hydrate() {
@@ -190,6 +205,7 @@ export function createSubagentConversationStore(params: {
       identities.set(agentId, identity);
     }
     latestRuns.clear();
+    runsByCall.clear();
     for (const run of runRecords) {
       const agentId = run.agentId.trim();
       if (!agentId) continue;
@@ -221,6 +237,8 @@ export function createSubagentConversationStore(params: {
     getIdentity: (agentId) => identities.get(agentId.trim()),
     knownAgentIds: () => [...identities.keys()],
     latestRunsByAgent: () => new Map(latestRuns),
+    findRunSummary: (parentToolCallId, agentIndex) =>
+      runsByCall.get(runCallKey(parentToolCallId, agentIndex)),
     getLatestRun: (agentId) => latestRuns.get(agentId.trim()),
 
     async upsertIdentity(identity) {
@@ -348,6 +366,7 @@ export function createSubagentConversationStore(params: {
       generation += 1;
       identities.clear();
       latestRuns.clear();
+      runsByCall.clear();
       hydrated.clear();
       readyPromise = null;
     },
@@ -356,6 +375,7 @@ export function createSubagentConversationStore(params: {
       generation += 1;
       identities.clear();
       latestRuns.clear();
+      runsByCall.clear();
       hydrated.clear();
       readyPromise = null;
     },

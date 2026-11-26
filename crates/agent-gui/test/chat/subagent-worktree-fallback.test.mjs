@@ -21,15 +21,20 @@ test("worktree unavailable degrades to readonly instead of failing the whole run
   assert.match(run, /mode: effectiveMode, applyPolicy: "none", allowedOutputPaths: \[\]/);
 });
 
-test("the worktree preflight distinguishes empty, non-empty and blank workspaces", () => {
+test("the worktree preflight uses a temporary repository in non-git workspaces", () => {
   const rust = readSource("../../src-tauri/src/commands/workspace/subagent_worktree.rs");
   assert.match(rust, /fn prepare_repository_root/);
   assert.match(rust, /not a git repository/);
-  // 空目录：就地初始化 + 空提交（worktree 需要 HEAD）。
+  // 已有仓库：不初始化，原样返回（temporary_repo = false）。
+  assert.match(rust, /Ok\(\(canonicalize_existing_dir\(&raw, "git repo root"\)\?, false\)\)/);
+  // 空目录 / 非空无仓库：临时 init + 空提交（worktree 需要 HEAD）。
   assert.match(rust, /run_git\(requested_workdir, &\["init"\]\)/);
   assert.match(rust, /"--allow-empty"/);
-  // 非空目录：拒绝，且绝不替用户初始化。
-  assert.match(rust, /is not a git repository and is not empty/);
+  // 非空目录绝不把现有文件加进仓库。
+  assert.match(rust, /不把现有文件加进仓库/);
+  // 临时仓库在清理时删除 `.git`。
+  assert.match(rust, /fn remove_temporary_repository/);
+  assert.match(rust, /temporary_repo_removed/);
   // 没有工作区目录（临时会话）：明确不可用。
   assert.match(rust, /has no workspace directory/);
 });

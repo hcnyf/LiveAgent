@@ -51,6 +51,10 @@ test("run detail waits for the store to hydrate after a conversation switch", as
       runs.set("scout-1", runSummary());
     },
     latestRunsByAgent: () => new Map(runs),
+    findRunSummary: (parentToolCallId, agentIndex) =>
+      [...runs.values()].find(
+        (run) => run.parentToolCallId === parentToolCallId && run.agentIndex === agentIndex,
+      ),
     loadRunState: async () => ({ segments: [] }),
   };
   setSubagentRunDetailSource(() => store);
@@ -60,10 +64,10 @@ test("run detail waits for the store to hydrate after a conversation switch", as
     agentIndex: 0,
     active: false,
   });
-  assert.equal(getSubagentRunDetailState("scout-1").detail, undefined);
+  assert.equal(getSubagentRunDetailState("call-1", 0).detail, undefined);
 
   await wait(40);
-  const state = getSubagentRunDetailState("scout-1");
+  const state = getSubagentRunDetailState("call-1", 0);
   assert.ok(state.detail, "detail must load once hydrate finishes");
   assert.equal(state.detail.status, "completed");
   assert.equal(state.detail.rounds, 2);
@@ -71,7 +75,7 @@ test("run detail waits for the store to hydrate after a conversation switch", as
   assert.equal(state.detail.durationMs, 2_000);
   assert.equal(state.loading, false);
 
-  untrackSubagentRunDetail("scout-1");
+  untrackSubagentRunDetail("call-1", 0);
   setSubagentRunDetailSource(null);
 });
 
@@ -79,6 +83,7 @@ test("a missing run settles into an idle state instead of loading forever", asyn
   const store = {
     ready: async () => {},
     latestRunsByAgent: () => new Map(),
+    findRunSummary: () => undefined,
     loadRunState: async () => null,
   };
   setSubagentRunDetailSource(() => store);
@@ -89,7 +94,7 @@ test("a missing run settles into an idle state instead of loading forever", asyn
     active: false,
   });
   await wait(20);
-  const state = getSubagentRunDetailState("ghost");
+  const state = getSubagentRunDetailState("call-missing", 0);
   assert.equal(state.detail, undefined);
   assert.equal(state.loading, false);
   setSubagentRunDetailSource(null);
@@ -115,6 +120,7 @@ test("run detail polling survives multiple subscribers", () => {
     ready: async () => {},
     latestRunsByAgent: () =>
       new Map([["scout-1", runSummary({ status: "running", endedAt: undefined })]]),
+    findRunSummary: () => runSummary({ status: "running", endedAt: undefined }),
     loadRunState: async () => ({ segments: [] }),
   };
   setSubagentRunDetailSource(() => store);
@@ -133,10 +139,10 @@ test("run detail polling survives multiple subscribers", () => {
   });
   assert.equal(intervals.size, 1);
 
-  untrackSubagentRunDetail("scout-1", true);
+  untrackSubagentRunDetail("call-1", 0, true);
   assert.equal(intervals.size, 1, "a remaining subscriber must keep polling alive");
 
-  untrackSubagentRunDetail("scout-1", true);
+  untrackSubagentRunDetail("call-1", 0, true);
   assert.equal(intervals.size, 0);
 
   setSubagentRunDetailSource(null);
@@ -196,6 +202,7 @@ test("a cached running detail is refreshed once the batch settles", async () => 
   const store = {
     ready: async () => {},
     latestRunsByAgent: () => new Map(runs),
+    findRunSummary: () => runs.get("scout-1"),
     loadRunState: async () => ({ segments: [] }),
   };
   setSubagentRunDetailSource(() => store);
@@ -207,7 +214,7 @@ test("a cached running detail is refreshed once the batch settles", async () => 
     active: true,
   });
   await wait(20);
-  assert.equal(getSubagentRunDetailState("scout-1").detail?.status, "running");
+  assert.equal(getSubagentRunDetailState("call-1", 0).detail?.status, "running");
 
   runs.set("scout-1", runSummary({ status: "completed" }));
   trackSubagentRunDetail({
@@ -217,10 +224,10 @@ test("a cached running detail is refreshed once the batch settles", async () => 
     active: false,
   });
   await wait(20);
-  assert.equal(getSubagentRunDetailState("scout-1").detail?.status, "completed");
+  assert.equal(getSubagentRunDetailState("call-1", 0).detail?.status, "completed");
 
-  untrackSubagentRunDetail("scout-1", true);
-  untrackSubagentRunDetail("scout-1", false);
+  untrackSubagentRunDetail("call-1", 0, true);
+  untrackSubagentRunDetail("call-1", 0, false);
   setSubagentRunDetailSource(null);
   delete globalThis.window;
 });
@@ -236,6 +243,75 @@ test("background results are delivered one at a time, never dropped", () => {
   assert.match(page, /if \(!sent\) await deliverViaBus\(event\)/);
   // 上一轮还在跑就先等，再决定续跑还是总线。
   assert.match(page, /while \(isConversationRunning\(event\.conversationId\)/);
+  // 不属于当前会话的结果先挂起：用户切回来时重新入队并开一轮，卡片才会出现。
+  assert.match(page, /state\.deferred\.set\(event\.conversationId/);
+  assert.match(page, /state\.deferred\.get\(currentConversationId\)/);
+  assert.match(page, /state\.queue\.push\(\.\.\.pending\)/);
+});
+
+test("two dispatches of the same agent keep separate run details", async () => {
+  // 回归点：store 以前只按 agentId 留最新一次运行，同一个角色被派两次时，
+  // 旧卡片会显示成最新那次的状态、耗时与工具次数。
+  const runs = new Map([
+    [
+      "run-a",
+      runSummary({
+        id: "run-a",
+        parentToolCallId: "call-a",
+        status: "completed",
+        roundCount: 1,
+        toolCallCount: 2,
+      }),
+    ],
+    [
+      "run-b",
+      runSummary({
+        id: "run-b",
+        parentToolCallId: "call-b",
+        status: "failed",
+        roundCount: 3,
+        toolCallCount: 4,
+        error: "boom",
+      }),
+    ],
+  ]);
+  const store = {
+    ready: async () => {},
+    latestRunsByAgent: () => new Map(),
+    findRunSummary: (parentToolCallId, agentIndex) =>
+      [...runs.values()].find(
+        (run) => run.parentToolCallId === parentToolCallId && run.agentIndex === agentIndex,
+      ),
+    loadRunState: async () => ({ segments: [] }),
+  };
+  setSubagentRunDetailSource(() => store);
+  trackSubagentRunDetail({
+    agentId: "scout-1",
+    parentToolCallId: "call-a",
+    agentIndex: 0,
+    active: false,
+  });
+  trackSubagentRunDetail({
+    agentId: "scout-1",
+    parentToolCallId: "call-b",
+    agentIndex: 0,
+    active: false,
+  });
+  await wait(30);
+
+  const first = getSubagentRunDetailState("call-a", 0).detail;
+  const second = getSubagentRunDetailState("call-b", 0).detail;
+  assert.equal(first?.status, "completed");
+  assert.equal(first?.rounds, 1);
+  assert.equal(first?.toolCalls, 2);
+  assert.equal(second?.status, "failed");
+  assert.equal(second?.rounds, 3);
+  assert.equal(second?.toolCalls, 4);
+  assert.equal(second?.error, "boom");
+
+  untrackSubagentRunDetail("call-a", 0);
+  untrackSubagentRunDetail("call-b", 0);
+  setSubagentRunDetailSource(null);
 });
 
 test("the delegation card overlays live status on its snapshot", () => {

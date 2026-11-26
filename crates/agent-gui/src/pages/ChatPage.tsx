@@ -547,6 +547,14 @@ function ChatPageContent(props: ChatPageProps) {
   const conversationLoadSequenceRef = useRef(0);
   const [subagentStores] = useState(createSubagentStoreManager);
   const subagentStoresRef = useRef(subagentStores);
+  // 后台结果投递的跨 effect 状态：结算事件先入队，串行投递；不属于当前会话的
+  // 结果先挂起，等用户切回那个会话再开一轮，界面上才会出现结果卡片。
+  const backgroundResultsRef = useRef<{
+    queue: BackgroundBatchSettledEvent[];
+    deferred: Map<string, BackgroundBatchSettledEvent[]>;
+    draining: boolean;
+  }>({ queue: [], deferred: new Map(), draining: false });
+  const drainBackgroundResultsRef = useRef<() => void>(() => {});
   // 子代理「运行过程」的数据源就是当前会话的 store（卡片经 adapter 读它拿运行态）。
   useEffect(() => {
     setSubagentRunDetailSource(() => subagentStoresRef.current.get(currentConversationId));
@@ -694,6 +702,7 @@ function ChatPageContent(props: ChatPageProps) {
   // 后台子代理跑完：当前会话且允许自动续跑时，替用户开一轮继续；否则把结果写进消息总线，
   // 等这个会话下一次发言时主会话自然读到。写总线失败只降级，不影响会话。
   useEffect(() => {
+    const state = backgroundResultsRef.current;
     const deliverViaBus = async (event: BackgroundBatchSettledEvent) => {
       const store = subagentStoresRef.current.get(event.conversationId);
       if (!store) return;
@@ -720,7 +729,16 @@ function ChatPageContent(props: ChatPageProps) {
     // 也没有进总线——表现就是「两个都完成了，却只收到一条结果」。
     const deliverOne = async (event: BackgroundBatchSettledEvent) => {
       const sameConversation = event.conversationId === currentConversationIdRef.current;
-      if (!sameConversation || settings.system.autoContinueAfterSubagents === false) {
+      if (!sameConversation) {
+        // 先把结果写进总线（主会话迟早会读到），再把事件挂起：用户切回这个会话时
+        // 由切换 effect 重新入队并开一轮，卡片才会出现。
+        await deliverViaBus(event);
+        const pending = state.deferred.get(event.conversationId) ?? [];
+        pending.push(event);
+        state.deferred.set(event.conversationId, pending);
+        return;
+      }
+      if (settings.system.autoContinueAfterSubagents === false) {
         await deliverViaBus(event);
         return;
       }
@@ -753,24 +771,25 @@ function ChatPageContent(props: ChatPageProps) {
       if (!sent) await deliverViaBus(event);
     };
 
-    let draining = false;
-    const queue: BackgroundBatchSettledEvent[] = [];
     const drain = async () => {
-      if (draining) return;
-      draining = true;
+      if (state.draining) return;
+      state.draining = true;
       try {
-        while (queue.length > 0) {
-          const next = queue.shift();
+        while (state.queue.length > 0) {
+          const next = state.queue.shift();
           if (!next) break;
           await deliverOne(next);
         }
       } finally {
-        draining = false;
+        state.draining = false;
       }
+    };
+    drainBackgroundResultsRef.current = () => {
+      void drain();
     };
 
     return onBackgroundBatchSettled((event) => {
-      queue.push(event);
+      state.queue.push(event);
       void drain();
     });
   }, [
@@ -780,6 +799,17 @@ function ChatPageContent(props: ChatPageProps) {
     // ref 的 .current 变了要重挂监听：事件回调里按当前会话决定是否自动续跑。
     currentConversationIdRef.current,
   ]);
+
+  // 切回一个「跑完时不在当前会话」的会话：把挂起的结果重新入队，空闲时开一轮，
+  // 用户回来就能看到结果卡片，而不是只在消息总线里躺着。
+  useEffect(() => {
+    const state = backgroundResultsRef.current;
+    const pending = state.deferred.get(currentConversationId);
+    if (!pending || pending.length === 0) return;
+    state.deferred.delete(currentConversationId);
+    state.queue.push(...pending);
+    drainBackgroundResultsRef.current();
+  }, [currentConversationId]);
   // Registry-derived "current conversation" metadata: the runtime entry is
   // the single writer target, so these follow per-conversation updates (model
   // selection, gateway installs) without a mirrored page-level slot.
