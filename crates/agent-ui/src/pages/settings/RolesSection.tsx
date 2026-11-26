@@ -135,7 +135,7 @@ export function RolesSection(props: SettingsSectionProps) {
               </p>
             </div>
             <Switch
-              checked={settings.system.delegateOnlyMode !== false}
+              checked={settings.system.delegateOnlyMode === true}
               onCheckedChange={(checked) =>
                 setSettings((prev) => updateDelegateOnlyMode(prev, checked))
               }

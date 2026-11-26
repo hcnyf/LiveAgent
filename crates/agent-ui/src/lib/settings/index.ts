@@ -2033,7 +2033,7 @@ export function normalizeSystemSettings(input: unknown): SystemSettings {
     workspaceResourceSettings: normalizeWorkspaceResourceSettings(obj.workspaceResourceSettings),
     subagentRoles: normalizeSubagentRoles(obj.subagentRoles),
     autoContinueAfterSubagents: obj.autoContinueAfterSubagents !== false,
-    delegateOnlyMode: obj.delegateOnlyMode !== false,
+    delegateOnlyMode: obj.delegateOnlyMode === true,
     systemProxy: normalizeSystemProxyConfig(obj.systemProxy),
     notifications: normalizeNotificationSettings(obj.notifications),
     autoCompactThresholdPercent: normalizeAutoCompactThresholdPercent(
@@ -2281,7 +2281,7 @@ export function getDefaultSettings(): AppSettings {
       workspaceResourceSettings: {},
       subagentRoles: [],
       autoContinueAfterSubagents: true,
-      delegateOnlyMode: true,
+      delegateOnlyMode: false,
       systemProxy: getDefaultSystemProxyConfig(),
       notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
       autoCompactThresholdPercent: AUTO_COMPACT_THRESHOLD_PERCENT_DEFAULT,
