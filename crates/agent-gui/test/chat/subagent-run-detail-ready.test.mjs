@@ -176,6 +176,68 @@ test("an interrupted run shows its reason in the card and the process panel", ()
   assert.match(process, /detail\?\.error/);
 });
 
+test("a cached running detail is refreshed once the batch settles", async () => {
+  // 回归点：批次结算时 active 从 true 翻成 false，track 会带 skipWhenCached=true。
+  // 如果「有缓存就跳过」不看状态，卡片会永远停在 running，直到切会话重挂载。
+  const intervals = new Set();
+  let nextId = 1;
+  globalThis.window = {
+    setInterval: () => {
+      const id = nextId;
+      nextId += 1;
+      intervals.add(id);
+      return id;
+    },
+    clearInterval: (id) => {
+      intervals.delete(id);
+    },
+  };
+  const runs = new Map([["scout-1", runSummary({ status: "running", endedAt: undefined })]]);
+  const store = {
+    ready: async () => {},
+    latestRunsByAgent: () => new Map(runs),
+    loadRunState: async () => ({ segments: [] }),
+  };
+  setSubagentRunDetailSource(() => store);
+
+  trackSubagentRunDetail({
+    agentId: "scout-1",
+    parentToolCallId: "call-1",
+    agentIndex: 0,
+    active: true,
+  });
+  await wait(20);
+  assert.equal(getSubagentRunDetailState("scout-1").detail?.status, "running");
+
+  runs.set("scout-1", runSummary({ status: "completed" }));
+  trackSubagentRunDetail({
+    agentId: "scout-1",
+    parentToolCallId: "call-1",
+    agentIndex: 0,
+    active: false,
+  });
+  await wait(20);
+  assert.equal(getSubagentRunDetailState("scout-1").detail?.status, "completed");
+
+  untrackSubagentRunDetail("scout-1", true);
+  untrackSubagentRunDetail("scout-1", false);
+  setSubagentRunDetailSource(null);
+  delete globalThis.window;
+});
+
+test("background results are delivered one at a time, never dropped", () => {
+  const page = readFileSync(new URL("../../src/pages/ChatPage.tsx", import.meta.url), "utf8");
+  // 串行队列：监听器只入队，真正的发送在 drain 里 await。
+  assert.match(page, /queue\.push\(event\)/);
+  assert.match(page, /void drain\(\)/);
+  assert.match(page, /sent = await sendActionRef\.current\(/);
+  // 发送被拒不能静默丢弃：先重试，仍然失败才退回消息总线。
+  assert.match(page, /attempt < 3 && !sent/);
+  assert.match(page, /if \(!sent\) await deliverViaBus\(event\)/);
+  // 上一轮还在跑就先等，再决定续跑还是总线。
+  assert.match(page, /while \(isConversationRunning\(event\.conversationId\)/);
+});
+
 test("the delegation card overlays live status on its snapshot", () => {
   const card = readFileSync(
     new URL(

@@ -82,8 +82,12 @@ async function loadDetail(
 ) {
   const store = source?.() ?? null;
   if (!store || inflight.has(agentId)) return;
-  // 历史卡片只取一次：已经缓存过详情就别为每张卡片重读一遍 run（IPC + 解析）。
-  if (skipWhenCached && states.get(agentId)?.detail) return;
+  // 历史卡片只取一次；但「上一次采样还是 running」的缓存必须重读一次终态，
+  // 否则批次刚结束时（active 从 true 翻成 false）会永远停在运行中，直到重挂载。
+  if (skipWhenCached) {
+    const cachedDetail = states.get(agentId)?.detail;
+    if (cachedDetail && cachedDetail.status !== "running") return;
+  }
   inflight.add(agentId);
   try {
     // 切换会话会 dispose 掉上一个 store：切回来时拿到的是一个新建的空 store，

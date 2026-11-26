@@ -176,6 +176,7 @@ import { desktopSttTransport } from "../lib/stt/desktopSttTransport";
 import { createSubagentStoreManager } from "../lib/subagents";
 import { buildSubagentCompletionMessage } from "../lib/subagents/backgroundMessage";
 import {
+  type BackgroundBatchSettledEvent,
   onBackgroundBatchSettled,
   setBackgroundRunsConversation,
 } from "../lib/subagents/backgroundRuns";
@@ -693,32 +694,12 @@ function ChatPageContent(props: ChatPageProps) {
   // 后台子代理跑完：当前会话且允许自动续跑时，替用户开一轮继续；否则把结果写进消息总线，
   // 等这个会话下一次发言时主会话自然读到。写总线失败只降级，不影响会话。
   useEffect(() => {
-    return onBackgroundBatchSettled((event) => {
+    const deliverViaBus = async (event: BackgroundBatchSettledEvent) => {
       const store = subagentStoresRef.current.get(event.conversationId);
-      const autoContinue =
-        settings.system.autoContinueAfterSubagents !== false &&
-        event.conversationId === currentConversationIdRef.current &&
-        !isConversationRunning(event.conversationId) &&
-        autoContinueChainRef.current < 3;
-      if (autoContinue) {
-        autoContinueChainRef.current += 1;
-        const text = buildSubagentCompletionMessage({
-          reports: event.reports,
-          cancelled: event.cancelled,
-          title: t("chat.subagentBackgroundDoneTitle"),
-          hint: t("chat.subagentBackgroundDoneHint"),
-          cancelledLabel: t("chat.subagentBackgroundCancelled"),
-        });
-        void sendActionRef.current({
-          textOverride: withSubagentResultsMarker(text),
-          preserveComposerOnStart: true,
-        });
-        return;
-      }
       if (!store) return;
       for (const report of event.reports) {
-        void store
-          .appendBusMessage({
+        try {
+          await store.appendBusMessage({
             senderId: report.id,
             senderName: report.name,
             recipientId: "parent",
@@ -727,11 +708,70 @@ function ChatPageContent(props: ChatPageProps) {
             bodyMarkdown: report.summary.trim() || `status: ${report.status}`,
             sourceRunId: report.runId,
             sourceToolCallId: event.parentToolCallId,
-          })
-          .catch((error) => {
-            console.warn("failed to deliver background subagent report", error);
           });
+        } catch (error) {
+          console.warn("failed to deliver background subagent report", error);
+        }
       }
+    };
+
+    // 同一轮里可能接连有多个后台批次完成。投递必须**串行**：以前每条事件各自发起
+    // 自动续跑，第二个 send 会因为「会话正在跑」直接返回 false，结果既没有续跑、
+    // 也没有进总线——表现就是「两个都完成了，却只收到一条结果」。
+    const deliverOne = async (event: BackgroundBatchSettledEvent) => {
+      const sameConversation = event.conversationId === currentConversationIdRef.current;
+      if (!sameConversation || settings.system.autoContinueAfterSubagents === false) {
+        await deliverViaBus(event);
+        return;
+      }
+      // 上一轮还没收尾就先等（最多 8s）；等不到或连续被拒就退回消息总线，结果不能丢。
+      const deadline = Date.now() + 8_000;
+      while (isConversationRunning(event.conversationId) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      if (isConversationRunning(event.conversationId) || autoContinueChainRef.current >= 3) {
+        await deliverViaBus(event);
+        return;
+      }
+      autoContinueChainRef.current += 1;
+      const text = buildSubagentCompletionMessage({
+        reports: event.reports,
+        cancelled: event.cancelled,
+        title: t("chat.subagentBackgroundDoneTitle"),
+        hint: t("chat.subagentBackgroundDoneHint"),
+        cancelledLabel: t("chat.subagentBackgroundCancelled"),
+      });
+      // 上一轮刚结束的一瞬间，发送链路可能还没释放 isSending：重试几次再退回总线。
+      let sent = false;
+      for (let attempt = 0; attempt < 3 && !sent; attempt += 1) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 300));
+        sent = await sendActionRef.current({
+          textOverride: withSubagentResultsMarker(text),
+          preserveComposerOnStart: true,
+        });
+      }
+      if (!sent) await deliverViaBus(event);
+    };
+
+    let draining = false;
+    const queue: BackgroundBatchSettledEvent[] = [];
+    const drain = async () => {
+      if (draining) return;
+      draining = true;
+      try {
+        while (queue.length > 0) {
+          const next = queue.shift();
+          if (!next) break;
+          await deliverOne(next);
+        }
+      } finally {
+        draining = false;
+      }
+    };
+
+    return onBackgroundBatchSettled((event) => {
+      queue.push(event);
+      void drain();
     });
   }, [
     isConversationRunning,
