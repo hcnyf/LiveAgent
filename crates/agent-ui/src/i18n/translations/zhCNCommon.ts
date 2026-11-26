@@ -717,6 +717,8 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.tool.subagentGroupCount": "{count} 个",
   "chat.subagentBackgroundDoneTitle": "【系统】后台子代理已结束",
   "chat.subagentResultsTitle": "后台子代理结果",
+  "chat.subagentResultsExpand": "展开全文",
+  "chat.subagentResultsCollapse": "收起",
   "chat.subagentBackgroundDoneHint":
     "以下是结果回传，不是用户的新要求。请基于这些结果继续完成任务；如果都已处理完，直接给出最终答复。",
   "chat.subagentBackgroundCancelled": "已取消",

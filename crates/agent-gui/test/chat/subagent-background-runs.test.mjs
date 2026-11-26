@@ -123,7 +123,7 @@ test("stopping aborts controllers and marks the batch cancelled", () => {
   assert.equal(second.controller.signal.aborted, true);
 });
 
-test("completion message carries reports, status and a truncation cap", () => {
+test("completion message carries reports, status and the report-size cap", () => {
   const text = buildSubagentCompletionMessage({
     reports: [
       report("a", { name: "大肥鱼", summary: "前端改完了" }),
@@ -142,14 +142,25 @@ test("completion message carries reports, status and a truncation cap", () => {
   assert.match(text, /\[已取消\]/);
 
   const long = buildSubagentCompletionMessage({
-    reports: [report("x", { summary: "x".repeat(2000) })],
+    reports: [report("x", { summary: "x".repeat(2_000) })],
     cancelled: false,
     title: "t",
     hint: "h",
     cancelledLabel: "c",
   });
-  assert.ok(long.length < 1600);
-  assert.ok(long.endsWith("…"));
+  // 结果卡片可以展开看全文：中等长度不再被腰斩。
+  assert.ok(long.includes("x".repeat(2_000)), "2000 chars must survive");
+  assert.ok(!long.endsWith("…"));
+
+  const huge = buildSubagentCompletionMessage({
+    reports: [report("y", { summary: "y".repeat(9_000) })],
+    cancelled: false,
+    title: "t",
+    hint: "h",
+    cancelledLabel: "c",
+  });
+  assert.ok(huge.length < 8_300);
+  assert.ok(huge.endsWith("…"));
 });
 
 test("Agent dispatches in the background unless background=false", () => {

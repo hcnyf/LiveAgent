@@ -767,6 +767,8 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.tool.subagentGroupCount": "{count}",
   "chat.subagentBackgroundDoneTitle": "[System] Background subagents finished",
   "chat.subagentResultsTitle": "Background subagent results",
+  "chat.subagentResultsExpand": "Show full text",
+  "chat.subagentResultsCollapse": "Show less",
   "chat.subagentBackgroundDoneHint":
     "These are delivered results, not a new user request. Continue from them; if everything is done, give the final answer.",
   "chat.subagentBackgroundCancelled": "cancelled",

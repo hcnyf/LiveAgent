@@ -1,6 +1,5 @@
 import type { SubagentReportDetails } from "@liveagent/ui/lib/subagents/protocol";
-
-const MAX_SUMMARY_CHARS = 1_200;
+import { MAX_SUMMARY_CHARS } from "./types";
 
 /**
  * 后台子代理结束后的「续跑消息」正文。
@@ -9,6 +8,9 @@ const MAX_SUMMARY_CHARS = 1_200;
  * - 明确标注这是系统生成的结果回传，不是用户新提的要求；
  * - 只带摘要，不带完整转录（完整内容在右侧 dock 里）；
  * - 告诉主会话「都完成了就直接给最终答复」，避免它再空转一轮。
+ *
+ * 正文会渲染成可展开的结果卡片，所以这里不再按 1200 字腰斩，只保留与子代理
+ * 报告上限（`MAX_SUMMARY_CHARS`）对齐的兜底——卡片里看到的就是它实际汇报的内容。
  */
 export function buildSubagentCompletionMessage(params: {
   reports: readonly SubagentReportDetails[];
