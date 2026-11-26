@@ -307,6 +307,8 @@ export type RunAgentConversationTurnParams = {
   agentRulesPrompt?: string;
   /** 配置的子代理角色（settings.system.subagentRoles）。 */
   subagentRoles: AppSettings["system"]["subagentRoles"];
+  /** 仅派发模式：主会话不注册写文件工具（由角色设置页的开关控制）。 */
+  delegateOnlyMode?: boolean;
   getMcpSettings: () => AppSettings["mcp"];
   /** 工具审批策略的实时读取(权威 settingsRef,非 turn 级快照),缺省视为空表。 */
   getToolPolicies?: () => AppSettings["system"]["toolPolicies"];
@@ -417,6 +419,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     agentTemplates,
     agentRulesPrompt,
     subagentRoles,
+    delegateOnlyMode,
     getMcpSettings,
     getToolPolicies,
     getImageProviders,
@@ -506,7 +509,13 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
   let rosterIdentitySection = "";
   // 角色政策段：纯 turn 级快照（角色表在 turn 内不变），进 system prompt 才能让主模型
   // 稳定地"该派活就派活"，而不是先自己答完。
-  const rolesIdentitySection = buildRolesIdentitySection({ roles: subagentRoles ?? [] });
+  // 仅派发模式：角色表里有启用项时才生效（没有角色可派时禁用工具等于把主会话废掉）。
+  const delegateOnlyActive =
+    delegateOnlyMode === true && (subagentRoles ?? []).some((role) => role.enabled);
+  const rolesIdentitySection = buildRolesIdentitySection({
+    roles: subagentRoles ?? [],
+    delegateOnly: delegateOnlyActive,
+  });
   // 消息总线快照同样按“压缩纪元”冻结：只在 run 起始与各压缩边界重算。
   // run 内新到的子 agent 消息不回头改写 systemPrompt（那会作废 system 块及其后
   // 的全部历史），改由 renderMessageBusDelta 渲染成增量块挂到消息尾部投递——
@@ -729,6 +738,13 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
       ) !== "deny",
   );
 
+  // 仅派发模式：不注册写文件工具。主会话仍能读、检索、跑只读命令与派发，
+  // 但改代码必须交给子代理——这是「主会话只做派发」的机制保证，不靠提示词自觉。
+  const DELEGATE_ONLY_BLOCKED_TOOLS = new Set(["Write", "Edit", "Delete"]);
+  const effectiveTools = delegateOnlyActive
+    ? combinedTools.filter((tool) => !DELEGATE_ONLY_BLOCKED_TOOLS.has(tool.name))
+    : combinedTools;
+
   // 工具执行规则段（toolsSuffix）由 runner 在 provider 边界拼进 systemPrompt，
   // 传给账本/检查点估值的上下文都在此之前。不注入这份估算，压缩后的无锚点
   // 窗口（检查点权威值 + 首个真实 usage 到达前）会系统性少算 ~4k，首个 usage
@@ -737,7 +753,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     estimateTextTokens(
       buildToolsSuffix(
         effectiveWorkdir,
-        combinedTools.map((tool) => tool.name),
+        effectiveTools.map((tool) => tool.name),
         runtimePlatform,
         additionalRoots,
       ),
@@ -747,7 +763,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
   // 主请求的上下文构建器：压缩的预算、contextTokensAfter 与 fork 后缀都按它算。
   const buildTurnContext = (state: ConversationViewState) =>
     withAgentRuntimeContext(
-      buildPreparedContext(state, combinedTools, { includeUploadedFilesMetadata: true }),
+      buildPreparedContext(state, effectiveTools, { includeUploadedFilesMetadata: true }),
     );
 
   const preCompactionStartedAt = perfNowMs();
@@ -762,7 +778,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     "conversation.pre_compaction",
     preCompactionStartedAt,
     {
-      toolCount: combinedTools.length,
+      toolCount: effectiveTools.length,
     },
   );
   // 压缩边界①：发送前压缩已重建前缀，此处重新冻结不额外损失命中率。
@@ -1113,7 +1129,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
         additionalRoots,
         sessionId,
         nativeWebSearch: nativeWebSearchEnabled,
-        tools: combinedTools,
+        tools: effectiveTools,
         subagentScheduler,
         executeToolCall: combinedExecutor,
         resolveToolGate,

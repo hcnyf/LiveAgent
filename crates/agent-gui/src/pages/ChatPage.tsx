@@ -789,6 +789,8 @@ function ChatPageContent(props: ChatPageProps) {
     };
 
     return onBackgroundBatchSettled((event) => {
+      // 编排器的中间波次只给编排器自己用：进度照常显示，但不写总线、不续跑。
+      if (event.internal) return;
       state.queue.push(event);
       void drain();
     });

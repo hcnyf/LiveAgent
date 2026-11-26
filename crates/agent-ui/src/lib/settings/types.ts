@@ -411,6 +411,11 @@ export type SystemSettings = {
    * 关闭后结果仍会写入消息总线，等用户下次发言时由主会话读到。
    */
   autoContinueAfterSubagents?: boolean;
+  /**
+   * 仅派发模式（默认开）：主会话不注册 Write / Edit / Delete，只能读、派发、复核，
+   * 代码改动交给子代理完成。关闭后主会话恢复完整工具集。
+   */
+  delegateOnlyMode?: boolean;
   systemProxy: SystemProxyConfig;
   /** 会话类系统通知的四项偏好（默认全开）。见 lib/system/notifications.ts。 */
   notifications: NotificationSettings;

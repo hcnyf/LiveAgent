@@ -16,8 +16,9 @@ import {
   createBuiltinMetadataMap,
 } from "../tools/builtinTypes";
 import { ToolPathResolver } from "../tools/pathUtils";
-import { startBackgroundBatch } from "./backgroundRuns";
+import { onBackgroundBatchSettled, startBackgroundBatch } from "./backgroundRuns";
 import { buildSubagentCardResult, buildSubagentCardToolCall, renderBatchResultText } from "./cards";
+import { type DispatchPlan, type DispatchTask, normalizeDispatchPlan } from "./dispatchPlan";
 import {
   buildRejectedBatchDetails,
   issue,
@@ -42,6 +43,7 @@ import { createSendMessageTools } from "./sendMessageTool";
 import type { SubagentConversationStore } from "./store";
 import {
   AGENT_TOOL_NAME,
+  DISPATCH_TOOL_NAME,
   MAX_AGENTS,
   type SubagentTemplate,
   type SubagentToolRegistry,
@@ -302,6 +304,7 @@ export function createSubagentTools(params: {
           ]
         : []),
       "Pass one entry per job in `agents`; independent entries run in parallel up to `concurrency`. Reports arrive in a later turn, so if a later job depends on an earlier one, dispatch it after that report has arrived.",
+      "For project-sized work with several role-sized workstreams, prefer the Dispatch tool: submit the whole plan once and let the host order the waves deterministically.",
       "Subagents always run in the background: this tool returns a dispatch receipt immediately and their final reports arrive as a new message in a later turn, so you can keep working or talking to the user. Do not poll or re-call Agent just to wait; continue with independent work, or end your turn and the delivered results will bring you back.",
       "Each agent has a stable `id` inside this conversation. Reuse the same id to resume that agent's private context; use a new id only for a genuinely new persona.",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
@@ -541,6 +544,7 @@ export function createSubagentTools(params: {
             conversationId: backgroundConversationId,
             parentToolCallId: toolCall.id,
             total: agents.length,
+            internal: context?.internalSubagentBatch === true,
           })
         : null;
       const batchSignal = backgroundBatch?.controller.signal ?? signal;
@@ -600,16 +604,278 @@ export function createSubagentTools(params: {
     };
   }
 
+  const dispatchParameters = Type.Object(
+    {
+      tasks: Type.Array(
+        Type.Object(
+          {
+            key: Type.String({
+              minLength: 1,
+              maxLength: 64,
+              description:
+                "Stable task key (letters, digits, dots, dashes, underscores). Referenced by depends_on.",
+            }),
+            title: Type.Optional(
+              Type.String({ maxLength: 120, description: "Short human-readable task name." }),
+            ),
+            prompt: Type.String({
+              minLength: 1,
+              description:
+                "Complete task for the subagent. Restate the scope and constraints; subagents cannot see this conversation.",
+            }),
+            role: Type.Optional(
+              Type.String({
+                description:
+                  "Configured role name or id. Omit to match one by the prompt text and the role strengths.",
+              }),
+            ),
+            mode: Type.Optional(
+              Type.Union([Type.Literal("readonly"), Type.Literal("worktree")], {
+                description:
+                  "worktree (default) gives file+shell tools in an isolated worktree; readonly is inspect-only.",
+              }),
+            ),
+            apply_policy: Type.Optional(
+              Type.Union([Type.Literal("none"), Type.Literal("auto"), Type.Literal("explicit")], {
+                description:
+                  "Merge-back policy. none (default) keeps changes as candidates in the worktree; auto applies the patch; explicit applies only files matching allowed_output_paths.",
+              }),
+            ),
+            allowed_output_paths: Type.Optional(Type.Array(Type.String())),
+            depends_on: Type.Optional(
+              Type.Array(Type.String(), {
+                description: "Task keys that must finish before this task starts.",
+              }),
+            ),
+          },
+          { additionalProperties: false },
+        ),
+        { minItems: 1, maxItems: 16 },
+      ),
+      concurrency: Type.Optional(
+        Type.Integer({
+          minimum: 1,
+          maximum: MAX_AGENTS,
+          description: "Parallel agents per wave. Defaults to the wave size.",
+        }),
+      ),
+    },
+    { additionalProperties: false },
+  );
+
+  const toolDispatch: Tool = {
+    name: DISPATCH_TOOL_NAME,
+    description: [
+      "Submit a delivery plan for project-sized work and let the host run it deterministically.",
+      "Use this instead of answering a multi-part request yourself: split the request into role-sized tasks, then submit the plan once.",
+      "The host validates the plan, resolves roles, orders tasks by depends_on, runs independent tasks in parallel and dependent tasks after their upstream. Intermediate waves do NOT wake this conversation; the final wave's reports arrive as a new message.",
+      "This tool returns immediately, so keep handling other requests while the plan runs. Do not poll or re-dispatch the same work.",
+      "Each task runs as a normal background subagent: restate the full task (subagents cannot see this conversation) and give it a role when one fits.",
+      "Configured roles:",
+      formatRoles(roleEntries),
+    ].join("\n"),
+    parameters: dispatchParameters,
+  };
+
+  const DISPATCH_UPSTREAM_SUMMARY_MAX_CHARS = 2_000;
+
+  const buildWavePrompt = (
+    task: DispatchTask,
+    upstream: ReadonlyMap<string, { summary: string; status: string }>,
+  ) => {
+    if (task.dependsOn.length === 0) return task.prompt;
+    const lines = task.dependsOn.map((key) => {
+      const entry = upstream.get(key);
+      const summary = (entry?.summary ?? "").trim();
+      const clipped =
+        summary.length > DISPATCH_UPSTREAM_SUMMARY_MAX_CHARS
+          ? `${summary.slice(0, DISPATCH_UPSTREAM_SUMMARY_MAX_CHARS)}…`
+          : summary;
+      return `### ${key} (${entry?.status ?? "unknown"})\n${clipped || "(no report)"}`;
+    });
+    return [
+      task.prompt,
+      "",
+      "Upstream task results from this plan (context only; their file changes are NOT in your workspace unless the plan applied them):",
+      ...lines,
+    ].join("\n");
+  };
+
+  const renderDispatchReceipt = (plan: DispatchPlan) => {
+    const lines = [
+      `Dispatch plan accepted: ${plan.tasks.length} task(s) in ${plan.waves.length} wave(s), concurrency=${plan.concurrency}.`,
+    ];
+    plan.waves.forEach((wave, index) => {
+      const label = wave.length > 1 ? " (parallel)" : "";
+      const tasks = wave
+        .map((task) => `${task.key}${task.roleName ? ` [${task.roleName}]` : ""}`)
+        .join(", ");
+      const deps = wave
+        .flatMap((task) => task.dependsOn)
+        .filter((key, position, all) => all.indexOf(key) === position);
+      lines.push(
+        `- wave ${index + 1}${label}: ${tasks}${deps.length > 0 ? ` after ${deps.join(", ")}` : ""}`,
+      );
+    });
+    lines.push(
+      "Running in the background; the final wave's reports arrive as a new message. Keep handling other requests.",
+    );
+    return lines.join("\n");
+  };
+
+  const reportDispatchFailure = async (waveIndex: number, result: ToolResultMessage) => {
+    const text = result.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("\n")
+      .trim();
+    try {
+      await store.appendBusMessage({
+        senderId: "dispatch",
+        senderName: "Dispatch",
+        recipientId: "parent",
+        channel: "direct",
+        subject: "Dispatch plan stopped",
+        bodyMarkdown: `Wave ${waveIndex + 1} could not be dispatched, so the rest of the plan was not started.\n\n${text}`,
+      });
+    } catch (error) {
+      console.warn("failed to report dispatch failure", error);
+    }
+  };
+
+  const runDispatchPlan = async (
+    plan: DispatchPlan,
+    toolCall: ToolCall,
+    signal: AbortSignal | undefined,
+    context: BuiltinToolExecutionContext | undefined,
+  ) => {
+    const upstream = new Map<string, { summary: string; status: string }>();
+    for (let waveIndex = 0; waveIndex < plan.waves.length; waveIndex += 1) {
+      const wave = plan.waves[waveIndex];
+      if (signal?.aborted) return;
+      const isFinal = waveIndex === plan.waves.length - 1;
+      const waveCallId = `${toolCall.id}:wave:${waveIndex + 1}`;
+      const waveCall: ToolCall = {
+        type: "toolCall",
+        id: waveCallId,
+        name: AGENT_TOOL_NAME,
+        arguments: {
+          concurrency: plan.concurrency,
+          agents: wave.map((task) => ({
+            id: task.key,
+            name: task.title.slice(0, 120),
+            role: task.roleId,
+            prompt: buildWavePrompt(task, upstream),
+            mode: task.mode,
+            apply_policy: task.applyPolicy,
+            allowed_output_paths:
+              task.allowedOutputPaths.length > 0 ? task.allowedOutputPaths : undefined,
+            resume: false,
+          })),
+        },
+      };
+      const settled = new Promise<SubagentReportDetails[]>((resolve) => {
+        const unsubscribe = onBackgroundBatchSettled((event) => {
+          if (event.parentToolCallId !== waveCallId) return;
+          unsubscribe();
+          resolve([...event.reports]);
+        });
+      });
+      const result = await executeAgentToolCall(waveCall, signal, {
+        ...(context ?? {}),
+        parentToolCall: waveCall,
+        internalSubagentBatch: !isFinal,
+      });
+      if (result.isError) {
+        await reportDispatchFailure(waveIndex, result);
+        return;
+      }
+      const reports = await settled;
+      wave.forEach((task, index) => {
+        const report = reports[index];
+        if (report) upstream.set(task.key, { summary: report.summary, status: report.status });
+      });
+    }
+  };
+
+  async function executeDispatchToolCall(
+    toolCall: ToolCall,
+    signal?: AbortSignal,
+    context?: BuiltinToolExecutionContext,
+  ): Promise<ToolResultMessage> {
+    if (signal?.aborted) return toolErrorResult(toolCall, "Cancelled");
+    try {
+      await store.ready();
+    } catch (error) {
+      return toolErrorResult(
+        toolCall,
+        normalizeErrorMessage(error, "Dispatch could not load the subagent roster."),
+      );
+    }
+    const parsed = normalizeDispatchPlan(toolCall.arguments, {
+      roles: enabledRoles,
+      forceReadonly: params.forceReadonly,
+    });
+    if (!parsed.ok) {
+      return toolErrorResult(
+        toolCall,
+        `Invalid dispatch plan; fix these and call Dispatch again:\n- ${parsed.issues.join("\n- ")}`,
+      );
+    }
+    const conversationId = params.conversationId?.trim() || store.conversationId;
+    if (!conversationId) {
+      return toolErrorResult(
+        toolCall,
+        "Dispatch requires an attached conversation; use Agent for this turn instead.",
+      );
+    }
+    void runDispatchPlan(parsed.plan, toolCall, signal, context).catch((error) => {
+      console.warn("dispatch plan failed", error);
+    });
+    return {
+      role: "toolResult",
+      toolCallId: toolCall.id,
+      toolName: toolCall.name,
+      content: [{ type: "text", text: renderDispatchReceipt(parsed.plan) }],
+      details: {
+        kind: "subagent_dispatch",
+        status: "running",
+        waves: parsed.plan.waves.map((wave) => wave.map((task) => task.key)),
+        tasks: parsed.plan.tasks.map((task) => ({
+          key: task.key,
+          title: task.title,
+          roleId: task.roleId,
+          mode: task.mode,
+          applyPolicy: task.applyPolicy,
+          dependsOn: task.dependsOn,
+        })),
+      },
+      isError: false,
+      timestamp: Date.now(),
+    };
+  }
+
   return {
     groupId: "subagent",
-    tools: [toolAgent],
-    executeToolCall: executeAgentToolCall,
+    tools: [toolAgent, toolDispatch],
+    executeToolCall: (toolCall, signal, context) =>
+      toolCall.name === DISPATCH_TOOL_NAME
+        ? executeDispatchToolCall(toolCall, signal, context)
+        : executeAgentToolCall(toolCall, signal, context),
     metadataByName: createBuiltinMetadataMap([
       [
         AGENT_TOOL_NAME,
         {
           groupId: "subagent",
           kind: "subagent_batch",
+          isReadOnly: false,
+          displayCategory: "system",
+        },
+      ],
+      [
+        DISPATCH_TOOL_NAME,
+        {
+          groupId: "subagent",
+          kind: "subagent_dispatch",
           isReadOnly: false,
           displayCategory: "system",
         },

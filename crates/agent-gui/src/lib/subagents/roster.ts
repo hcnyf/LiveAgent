@@ -212,7 +212,11 @@ export function buildRosterIdentitySection(params: { identities: SubagentIdentit
  * 再想起有子代理。角色匹配（尤其是"没点名、但任务属于某角色强项"）必须在 system 层
  * 明确写成政策，才稳定生效。文本必须纯函数（同样输入恒等），否则会作废前缀缓存。
  */
-export function buildRolesIdentitySection(params: { roles: readonly SubagentRole[] }) {
+export function buildRolesIdentitySection(params: {
+  roles: readonly SubagentRole[];
+  /** 仅派发模式：主会话没有写文件工具，改代码只能派给角色。 */
+  delegateOnly?: boolean;
+}) {
   const roles = params.roles.filter((role) => role.enabled);
   if (roles.length === 0) return "";
   const lines = roles.map((role) => {
@@ -228,6 +232,11 @@ export function buildRolesIdentitySection(params: { roles: readonly SubagentRole
     return `- ${fields.join(" ")}${description ? ` — ${truncateReminderField(description, 120)}` : ""}`;
   });
   return [
+    ...(params.delegateOnly
+      ? [
+          "Delegate-only mode is ON: Write/Edit/Delete are not available in this session. Every file or code change must be delegated to a role; keep this session ready to receive new requests.",
+        ]
+      : []),
     "Configured subagent roles (delegation policy):",
     ...lines,
     "",

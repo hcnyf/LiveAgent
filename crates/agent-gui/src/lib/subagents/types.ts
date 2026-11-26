@@ -1,6 +1,7 @@
 import type { Tool, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 
 export const AGENT_TOOL_NAME = "Agent";
+export const DISPATCH_TOOL_NAME = "Dispatch";
 export const SEND_MESSAGE_TOOL_NAME = "SendMessage";
 
 export const SUBAGENT_PARENT_ID = "parent";

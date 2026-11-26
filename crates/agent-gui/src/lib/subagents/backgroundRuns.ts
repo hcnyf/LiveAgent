@@ -16,6 +16,8 @@ export type BackgroundBatchView = {
   parentToolCallId: string;
   total: number;
   completed: number;
+  /** 编排器内部波次：进度可见，但结算不外发。 */
+  internal: boolean;
 };
 
 export type BackgroundBatchSettledEvent = {
@@ -23,6 +25,8 @@ export type BackgroundBatchSettledEvent = {
   parentToolCallId: string;
   reports: SubagentReportDetails[];
   cancelled: boolean;
+  /** 编排器内部波次：ChatPage 的自动续跑/总线投递必须跳过。 */
+  internal: boolean;
 };
 
 type BackgroundBatch = {
@@ -88,6 +92,7 @@ export function startBackgroundBatch(params: {
   conversationId: string;
   parentToolCallId: string;
   total: number;
+  internal?: boolean;
 }) {
   if (params.total <= 0) return null;
   const controller = new AbortController();
@@ -97,6 +102,7 @@ export function startBackgroundBatch(params: {
       parentToolCallId: params.parentToolCallId,
       total: params.total,
       completed: 0,
+      internal: params.internal === true,
     },
     controller,
     reports: [],
@@ -119,6 +125,7 @@ export function startBackgroundBatch(params: {
         parentToolCallId: live.view.parentToolCallId,
         reports: live.reports,
         cancelled: live.cancelled || controller.signal.aborted,
+        internal: live.view.internal,
       };
       for (const listener of settledListeners) listener(event);
     } else {

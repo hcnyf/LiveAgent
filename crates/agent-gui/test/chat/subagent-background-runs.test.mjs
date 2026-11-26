@@ -84,6 +84,25 @@ test("a background batch reports progress and settles once", () => {
   unsubscribe();
 });
 
+test("internal batches settle with a flag so the host can skip delivery", () => {
+  resetBackgroundRunsForTests();
+  setBackgroundRunsConversation("conv-1");
+  const batch = startBackgroundBatch({
+    conversationId: "conv-1",
+    parentToolCallId: "call-wave-1",
+    total: 1,
+    internal: true,
+  });
+  assert.ok(batch);
+  const settled = [];
+  const off = onBackgroundBatchSettled((event) => settled.push(event));
+  batch.settle(report("a"));
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].internal, true);
+  off();
+  resetBackgroundRunsForTests();
+});
+
 test("the snapshot only shows the current conversation", () => {
   resetBackgroundRunsForTests();
   startBackgroundBatch({ conversationId: "conv-a", parentToolCallId: "call-a", total: 1 });

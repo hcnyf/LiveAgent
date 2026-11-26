@@ -61,6 +61,9 @@ export const ZH_CN_SETTINGS_TRANSLATIONS = {
   "settings.rolesAutoContinue": "子代理完成后自动继续",
   "settings.rolesAutoContinueHint":
     "后台子代理全部结束时，自动开新一轮让主会话接着处理结果（最多连续 3 轮）。关闭后结果仍会留给下一次发言。",
+  "settings.rolesDelegateOnly": "仅派发模式",
+  "settings.rolesDelegateOnlyHint":
+    "主会话不直接改文件：Write / Edit / Delete 不可用，代码改动只能交给子代理。关闭后主会话恢复完整工具。",
   "settings.rolesEmptyHint":
     "建一个“前端”“后端”这样的角色并配上模型，主会话接活后会自动选人；也可以直接点名。",
   "settings.navSsh": "SSH",

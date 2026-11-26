@@ -1720,6 +1720,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
             agentTemplates: settings.agents,
             agentRulesPrompt: effectiveAgentPrompt,
             subagentRoles: settings.system.subagentRoles,
+            delegateOnlyMode: settings.system.delegateOnlyMode !== false,
             getMcpSettings: getEffectiveMcpSettings,
             getToolPolicies,
             getImageProviders,

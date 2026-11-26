@@ -92,6 +92,11 @@ test("roles section tells the parent when to delegate, with strengths and models
   assert.match(text, /do not copy the rulebook into the task/i);
   // 「我自己更快 / 子代理模型更弱 / 先自己搜一次」都不是跳过匹配角色的理由。
   assert.match(text, /are not reasons to skip a role that fits/i);
+  // 仅派发模式：明确告诉主会话它没有写文件工具。
+  const delegateOnly = buildRolesIdentitySection({ roles: [frontend], delegateOnly: true });
+  assert.match(delegateOnly, /Delegate-only mode is ON/);
+  assert.doesNotMatch(text, /Delegate-only mode is ON/);
+
   // 纯函数：同样输入恒等输出，否则会作废 system prompt 的前缀缓存。
   assert.equal(text, buildRolesIdentitySection({ roles: [frontend, role({ ...backend, enabled: false })] }));
   // 未启用的角色不进政策段。

@@ -58,6 +58,8 @@ const SYSTEM_WORKSPACE_RESOURCE_SETTINGS_KEY: &str = "workspaceResourceSettings"
 const SYSTEM_SUBAGENT_ROLES_KEY: &str = "subagentRoles";
 // 后台子代理完成后是否自动续跑（默认 true）。
 const SYSTEM_AUTO_CONTINUE_AFTER_SUBAGENTS_KEY: &str = "autoContinueAfterSubagents";
+// 仅派发模式（默认 true）：主会话不注册写文件工具，代码改动交给子代理。
+const SYSTEM_DELEGATE_ONLY_MODE_KEY: &str = "delegateOnlyMode";
 const SYSTEM_SYSTEM_PROXY_KEY: &str = "systemProxy";
 // 通知偏好（会话完成/出错/权限请求四个开关）。机器无关偏好，纳入备份可移植白名单。
 const SYSTEM_NOTIFICATIONS_KEY: &str = "notifications";
