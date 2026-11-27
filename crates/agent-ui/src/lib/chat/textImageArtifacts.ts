@@ -28,10 +28,10 @@ const MARKDOWN_IMAGE =
 /** 独立成行、且整行只有一个 URL：先按形态捕获，再判断像不像图片。 */
 const BARE_URL_LINE = /^[ \t]*<?(https?:\/\/[^\s<>"']+)>?[ \t]*$/gim;
 
-const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)$/;
+const IMAGE_EXTENSION = /\.(?:png|apng|jpe?g|jfif|pjpeg|gif|webp|avif|bmp|svg|ico)$/;
 /** 图床常见形态：把格式放在查询里（Unsplash `?fm=jpg`、部分 CDN `?format=webp`）。 */
 const IMAGE_FORMAT_KEYS = ["fm", "format", "ext", "type", "f"] as const;
-const IMAGE_FORMAT_VALUE = /^(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)$/i;
+const IMAGE_FORMAT_VALUE = /^(?:png|apng|jpe?g|jfif|pjpeg|gif|webp|avif|bmp|svg|ico)$/i;
 /** 图片专用的主机前缀（`images.unsplash.com/photo-…` 这种连扩展名都没有）。 */
 const IMAGE_HOST_PREFIX = /^(?:images?|img|photos?|pics?)\./i;
 

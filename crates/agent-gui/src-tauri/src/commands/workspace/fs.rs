@@ -749,8 +749,8 @@ fn infer_image_mime(path: &Path) -> Option<&'static str> {
         .map(|ext| ext.to_ascii_lowercase())
         .as_deref()
     {
-        Some("png") => Some("image/png"),
-        Some("jpg") | Some("jpeg") => Some("image/jpeg"),
+        Some("png") | Some("apng") => Some("image/png"),
+        Some("jpg") | Some("jpeg") | Some("jfif") | Some("pjpeg") => Some("image/jpeg"),
         Some("gif") => Some("image/gif"),
         Some("webp") => Some("image/webp"),
         Some("avif") => Some("image/avif"),
@@ -3376,12 +3376,14 @@ fn image_mime_from_extension(path: &Path) -> &'static str {
         .to_ascii_lowercase()
         .as_str()
     {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
+        "png" | "apng" => "image/png",
+        "jpg" | "jpeg" | "jfif" | "pjpeg" => "image/jpeg",
         "webp" => "image/webp",
         "gif" => "image/gif",
+        "avif" => "image/avif",
         "bmp" => "image/bmp",
         "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
         _ => "application/octet-stream",
     }
 }
@@ -4972,6 +4974,31 @@ mod tests {
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn save_to_workdir_reports_mime_for_every_browser_decodable_format() {
+        // 「保存到工作区」返回的 mimeType 必须和展示链路同一套：漏掉 avif/ico 会让
+        // 存回来的图被标成 application/octet-stream，后续按 mime 分派的地方就认不出图片。
+        for (name, mime) in [
+            ("a.png", "image/png"),
+            ("a.apng", "image/png"),
+            ("a.jpg", "image/jpeg"),
+            ("a.jfif", "image/jpeg"),
+            ("a.pjpeg", "image/jpeg"),
+            ("a.webp", "image/webp"),
+            ("a.gif", "image/gif"),
+            ("a.avif", "image/avif"),
+            ("a.bmp", "image/bmp"),
+            ("a.svg", "image/svg+xml"),
+            ("a.ico", "image/x-icon"),
+        ] {
+            assert_eq!(image_mime_from_extension(Path::new(name)), mime, "{name}");
+        }
+        assert_eq!(
+            image_mime_from_extension(Path::new("a.tiff")),
+            "application/octet-stream"
+        );
+    }
 
     fn unique_test_workdir(name: &str) -> PathBuf {
         let suffix = SystemTime::now()

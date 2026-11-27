@@ -185,8 +185,12 @@ fn infer_image_upload_kind(path: &Path) -> Option<&'static str> {
         .map(|ext| ext.to_ascii_lowercase())
         .as_deref()
     {
-        Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp") | Some("bmp")
-        | Some("svg") | Some("ico") => Some("image"),
+        // 与「浏览器能显示」对齐：avif 从 1.4.3 起在展示链路里已支持，上传也必须认成图片，
+        // 否则拖进来的 avif 会被当成普通文件。jfif/pjpeg 是 jpeg 的历史别名（Windows 常见）。
+        Some("png") | Some("apng") | Some("jpg") | Some("jpeg") | Some("jfif") | Some("pjpeg")
+        | Some("gif") | Some("webp") | Some("avif") | Some("bmp") | Some("svg") | Some("ico") => {
+            Some("image")
+        }
         _ => None,
     }
 }
@@ -198,10 +202,11 @@ fn infer_image_upload_mime(path: &Path) -> Option<&'static str> {
         .map(|ext| ext.to_ascii_lowercase())
         .as_deref()
     {
-        Some("png") => Some("image/png"),
-        Some("jpg") | Some("jpeg") => Some("image/jpeg"),
+        Some("png") | Some("apng") => Some("image/png"),
+        Some("jpg") | Some("jpeg") | Some("jfif") | Some("pjpeg") => Some("image/jpeg"),
         Some("gif") => Some("image/gif"),
         Some("webp") => Some("image/webp"),
+        Some("avif") => Some("image/avif"),
         Some("bmp") => Some("image/bmp"),
         Some("svg") => Some("image/svg+xml"),
         Some("ico") => Some("image/x-icon"),
@@ -3071,6 +3076,38 @@ pub fn system_end_power_activity(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn image_upload_tables_cover_every_browser_decodable_format() {
+        // 拖入/上传与「浏览器能显示」保持一致：avif、apng 与 jpeg 的历史别名
+        // （jfif/pjpeg，Windows 上很常见）都必须认成图片，否则会被当成普通文件。
+        for (name, mime) in [
+            ("a.png", "image/png"),
+            ("a.apng", "image/png"),
+            ("a.jpg", "image/jpeg"),
+            ("a.jpeg", "image/jpeg"),
+            ("a.jfif", "image/jpeg"),
+            ("a.pjpeg", "image/jpeg"),
+            ("a.gif", "image/gif"),
+            ("a.webp", "image/webp"),
+            ("a.avif", "image/avif"),
+            ("a.bmp", "image/bmp"),
+            ("a.svg", "image/svg+xml"),
+            ("a.ico", "image/x-icon"),
+        ] {
+            let path = Path::new(name);
+            assert_eq!(infer_image_upload_kind(path), Some("image"), "{name}");
+            assert_eq!(infer_image_upload_mime(path), Some(mime), "{name}");
+        }
+        // 大小写混写同样认（拖入的 Windows 文件常是 .JPG）。
+        assert_eq!(
+            infer_image_upload_mime(Path::new("A.AVIF")),
+            Some("image/avif")
+        );
+        // 非图片不能被认成图片。
+        assert_eq!(infer_image_upload_kind(Path::new("a.pdf")), None);
+        assert_eq!(infer_image_upload_mime(Path::new("a.pdf")), None);
+    }
 
     #[test]
     fn project_folder_display_path_strips_verbatim_and_uses_forward_slashes() {

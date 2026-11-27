@@ -69,16 +69,22 @@ function imageFileExtension(mimeType: string | undefined) {
     case "image/jpeg":
       return "jpg";
     case "image/png":
+    // APNG 就是 PNG，另存时用 .png 才通用。
+    case "image/apng":
       return "png";
     case "image/gif":
       return "gif";
     case "image/webp":
       return "webp";
+    case "image/avif":
+    case "image/avif-sequence":
+      return "avif";
     case "image/svg+xml":
       return "svg";
     case "image/bmp":
       return "bmp";
     case "image/x-icon":
+    case "image/vnd.microsoft.icon":
       return "ico";
     default:
       return "image";

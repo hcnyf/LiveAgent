@@ -188,6 +188,22 @@ test("chat markdown renders remote images through the host image channel", () =>
   assert.match(image, /if \(!remote && !inline\) return <MarkdownImageFallback \{\.\.\.props\} \/>;/);
 });
 
+test("jpeg and png aliases are recognised alongside the canonical names", () => {
+  // Windows 上 jfif/pjpeg 很常见，apng 也是合法 PNG；这些别名不能漏。
+  for (const ext of ["apng", "jfif", "pjpeg", "avif", "ico"]) {
+    assert.equal(extractTextImageUrls(`https://cdn.example.com/a.${ext}`).length, 1, ext);
+  }
+  assert.equal(extractTextImageUrls("https://cdn.example.com/a?fm=pjpeg").length, 1);
+
+  // 另存到工作区时的文件名扩展名表也要覆盖 avif/apng，否则会存成 `image.image`。
+  const toolImages = readSource(
+    "../../../agent-ui/src/components/chat/assistant-bubble/ToolImages.tsx",
+  );
+  assert.match(toolImages, /case "image\/avif":/);
+  assert.match(toolImages, /case "image\/apng":/);
+  assert.match(toolImages, /case "image\/vnd\.microsoft\.icon":/);
+});
+
 test("both transcript renderers pass the answer layer to the artifact collector", () => {
   const round = readSource(
     "../../../agent-ui/src/components/chat/assistant-bubble/RoundContent.tsx",
