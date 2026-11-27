@@ -53,7 +53,13 @@ const VARY_VALUE: &str = "Origin, Access-Control-Request-Method, Access-Control-
 const VARY: &str = "vary";
 const IMAGE_PROXY_MAX_BYTES: usize = 25 * 1024 * 1024;
 const IMAGE_PROXY_TIMEOUT_SECS: u64 = 20;
-const IMAGE_PROXY_ACCEPT: &str = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8";
+/// 图片外链的 `Accept`。
+///
+/// **不要声明 `image/avif`**：不少 CDN（Unsplash 的 `auto=format` 就是典型）会因此
+/// 返回 avif，而本服务早先的 MIME 白名单只有 png/jpeg/gif/webp/bmp/svg，结果整张图
+/// 变成 502「not a supported image」。偏好 webp/jpeg 既能保证 WebView 解码，也省流量。
+/// （白名单已经补上 avif，但「能少一种上游格式就少一种」仍然成立。）
+const IMAGE_PROXY_ACCEPT: &str = "image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.8";
 const IMAGE_PROXY_ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
 const IMAGE_PROXY_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -288,6 +294,10 @@ fn normalize_image_proxy_mime(value: &str) -> Option<&'static str> {
         "image/bmp" => Some("image/bmp"),
         "image/svg+xml" => Some("image/svg+xml"),
         "image/x-icon" | "image/vnd.microsoft.icon" => Some("image/x-icon"),
+        // avif 是现代 WebView（Chromium 85+）原生支持的格式；上游无视 Accept 直接给
+        // avif 时不能整张图判死。APNG 本质是合法 PNG，按 png 透传最稳。
+        "image/avif" | "image/avif-sequence" => Some("image/avif"),
+        "image/apng" => Some("image/png"),
         _ => None,
     }
 }
@@ -320,6 +330,14 @@ fn infer_image_proxy_mime_from_bytes(bytes: &[u8]) -> Option<&'static str> {
     }
     if looks_like_svg(bytes) {
         return Some("image/svg+xml");
+    }
+    // ISO BMFF（`....ftyp` + avif/avis 品牌）：Content-Type 缺失或被写成
+    // application/octet-stream 时靠魔数认出 avif。
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        match &bytes[8..12] {
+            b"avif" | b"avis" => return Some("image/avif"),
+            _ => {}
+        }
     }
     None
 }
@@ -955,6 +973,49 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("https://example.com/")
         );
+    }
+
+    #[test]
+    fn image_proxy_prefers_formats_the_webview_can_always_decode() {
+        // 回归点：Accept 里声明 avif 会让 Unsplash 这类 CDN（`auto=format`）直接回 avif，
+        // 而当时的 MIME 白名单不认 avif，整张图变成 502「not a supported image」。
+        assert!(!IMAGE_PROXY_ACCEPT.contains("avif"));
+        assert!(IMAGE_PROXY_ACCEPT.contains("image/webp"));
+        assert!(IMAGE_PROXY_ACCEPT.contains("image/jpeg"));
+    }
+
+    #[test]
+    fn image_proxy_mime_table_accepts_avif_and_apng() {
+        assert_eq!(normalize_image_proxy_mime("image/avif"), Some("image/avif"));
+        assert_eq!(
+            normalize_image_proxy_mime("image/avif-sequence"),
+            Some("image/avif")
+        );
+        // APNG 是合法 PNG，按 png 透传。
+        assert_eq!(normalize_image_proxy_mime("image/apng"), Some("image/png"));
+        // 带 charset 之类的参数照旧能认。
+        assert_eq!(
+            normalize_image_proxy_mime("image/webp; charset=binary"),
+            Some("image/webp")
+        );
+        assert_eq!(normalize_image_proxy_mime("text/html"), None);
+    }
+
+    #[test]
+    fn image_proxy_mime_sniffs_avif_from_magic_bytes() {
+        let mut avif = vec![0x00, 0x00, 0x00, 0x20];
+        avif.extend_from_slice(b"ftypavif");
+        avif.extend_from_slice(&[0, 0, 0, 0]);
+        assert_eq!(infer_image_proxy_mime_from_bytes(&avif), Some("image/avif"));
+        assert_eq!(
+            resolve_image_proxy_mime(Some("application/octet-stream"), &avif),
+            Ok("image/avif")
+        );
+        // 非图片的 ftyp（例如 mp4）不能误判成图片。
+        let mut mp4 = vec![0x00, 0x00, 0x00, 0x20];
+        mp4.extend_from_slice(b"ftypisom");
+        mp4.extend_from_slice(&[0, 0, 0, 0]);
+        assert_eq!(infer_image_proxy_mime_from_bytes(&mp4), None);
     }
 
     #[test]

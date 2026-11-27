@@ -611,10 +611,22 @@ function NativeDisplayImageTile(props: {
   /** 该格的展示契约明细（「保存到工作区」按它分派）。 */
   detail: DisplayImageItemDetails;
   onActionError: (message: string) => void;
+  /** 反代地址加载失败时，请求父级把这一格的源换成直连地址。 */
+  onSourceFallback: (src: string) => void;
   readOnly?: boolean;
 }) {
-  const { source, alt, isGallery, isSvgImage, loading, onPreview, slide, detail, onActionError } =
-    props;
+  const {
+    source,
+    alt,
+    isGallery,
+    isSvgImage,
+    loading,
+    onPreview,
+    slide,
+    detail,
+    onActionError,
+    onSourceFallback,
+  } = props;
   const { t } = useLocale();
   const imageRef = useRef<HTMLImageElement | null>(null);
   const [imageStatus, setImageStatus] = useState<ToolImageLoadState>(() =>
@@ -632,6 +644,10 @@ function NativeDisplayImageTile(props: {
       setImageStatus(completedState);
     }
   }, [source.src, source.status]);
+
+  // 反代失败（上游 502 / 防盗链 / 格式不支持）时给直连一次机会：WebView 自己的网络栈
+  // 常常能取到，至少别让用户只看到一张「图片不可用」。只对远端图生效。
+  const directSource = getProxyImageSource(detail);
 
   const canPreview = source.status === "ready" && imageStatus === "loaded";
   const isWaiting = !canPreview;
@@ -671,7 +687,14 @@ function NativeDisplayImageTile(props: {
               : "pointer-events-none absolute inset-0 size-full max-h-none opacity-0",
           )}
           onLoad={() => setImageStatus("loaded")}
-          onError={() => setImageStatus("error")}
+          onError={() => {
+            // 先请求宿主换一次直连地址（父级统一改源，灯箱里的地址也跟着换）。
+            if (directSource && source.src !== directSource) {
+              onSourceFallback(directSource);
+              return;
+            }
+            setImageStatus("error");
+          }}
         />
       ) : null}
       {imageStatus !== "loaded" ? (
@@ -725,12 +748,22 @@ export const NativeDisplayImageBlock = memo(function NativeDisplayImageBlock(pro
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const imageSources = useNativeDisplayImageSources(payload.entries);
+  // 某一格反代地址加载失败后换成直连：源在父级统一生效，灯箱拿到的也是同一个地址。
+  const [fallbackSrcs, setFallbackSrcs] = useState<Record<number, string>>({});
+  const effectiveSources = useMemo(
+    () =>
+      imageSources.map((source, index) => {
+        const fallback = fallbackSrcs[index];
+        return fallback && fallback !== source.src ? { ...source, src: fallback } : source;
+      }),
+    [fallbackSrcs, imageSources],
+  );
   const slides = useMemo<ImagePreviewSlide[]>(
     () =>
       payload.entries.map((entry, index) => {
         const mimeType = entry.image?.mimeType ?? entry.detail.mimeType ?? "";
         return {
-          src: imageSources[index]?.src ?? "",
+          src: effectiveSources[index]?.src ?? "",
           alt: formatDisplayImageLabel(t, payload.entries.length, index),
           title: formatDisplayImageLabel(t, payload.entries.length, index),
           dataBase64: entry.image?.data,
@@ -739,7 +772,7 @@ export const NativeDisplayImageBlock = memo(function NativeDisplayImageBlock(pro
           fileName: displayImageFileName(entry.detail, index, mimeType),
         };
       }),
-    [imageSources, payload.entries, t],
+    [effectiveSources, payload.entries, t],
   );
 
   return (
@@ -755,12 +788,17 @@ export const NativeDisplayImageBlock = memo(function NativeDisplayImageBlock(pro
           return (
             <NativeDisplayImageTile
               key={id}
-              source={imageSources[index] ?? { src: "", status: "loading" }}
+              source={effectiveSources[index] ?? { src: "", status: "loading" }}
               alt={alt}
               isGallery={isGallery}
               isSvgImage={isSvgImage}
               loading={isGallery ? "eager" : "lazy"}
               onPreview={() => setPreviewIndex(index)}
+              onSourceFallback={(src) =>
+                setFallbackSrcs((current) =>
+                  current[index] === src ? current : { ...current, [index]: src },
+                )
+              }
               slide={slide}
               detail={entry.detail}
               onActionError={setActionError}

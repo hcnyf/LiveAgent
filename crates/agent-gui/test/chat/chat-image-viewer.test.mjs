@@ -307,7 +307,10 @@ test("chat attachment sources preserve verified metadata and keep menus scoped t
   assert.doesNotMatch(userImageAttachmentSource, /hover:shadow-ui-userattachmentcards-21/);
   assert.match(toolImages, /dataBase64: image\.data/);
   assert.match(toolImages, /disabled=\{!canPreview\}/);
-  assert.match(toolImages, /src: imageSources\[index\]\?\.src \?\? ""/);
+  assert.match(toolImages, /src: effectiveSources\[index\]\?\.src \?\? ""/);
+  // 反代地址失败时换成直连：源由父级统一改，灯箱拿到的也是同一个地址。
+  assert.match(toolImages, /onSourceFallback\(directSource\)/);
+  assert.match(toolImages, /const \[fallbackSrcs, setFallbackSrcs\] = useState<Record<number, string>>\(\{\}\)/);
   assert.match(toolImages, /"block max-h-128 w-full rounded-md object-contain/);
   assert.match(viewerSource, /@liveagent\/ui\/components\/ui\/dialog/);
   assert.match(viewerSource, /<DialogContent/);

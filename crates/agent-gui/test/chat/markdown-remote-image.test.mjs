@@ -116,6 +116,25 @@ test("escaped ampersands are normalised and the list is capped", () => {
   assert.equal(extractTextImageUrls(many).length, 8);
 });
 
+test("extensionless image links are still recognised", () => {
+  // 回归点：Unsplash 这类 CDN 的图片地址没有扩展名，格式写在查询里
+  // （`?fm=jpg&auto=format`）。只按扩展名判断会把整整一类图漏掉。
+  assert.deepEqual(
+    extractTextImageUrls(
+      "https://images.unsplash.com/photo-1509635022432-0220ac12960b?fm=jpg&q=60&w=3000",
+    ).map((ref) => ref.url),
+    ["https://images.unsplash.com/photo-1509635022432-0220ac12960b?fm=jpg&q=60&w=3000"],
+  );
+  // 连查询都没有，但主机就是图片专用域。
+  assert.equal(
+    extractTextImageUrls("https://images.unsplash.com/photo-1567688993206-43c34131b21f").length,
+    1,
+  );
+  // 普通网页链接不能被当成图片（否则产物行会多出一张「图片不可用」）。
+  assert.deepEqual(extractTextImageUrls("https://example.com/news/2026/11/27"), []);
+  assert.deepEqual(extractTextImageUrls("https://example.com/report?id=42"), []);
+});
+
 test("the answer layer feeds network images into the preview artifacts", () => {
   const items = collectWorkPreviewItems([], [
     textEntry("answer-1", "结果如下：\n\n![图](https://cdn.example.com/result.png)"),

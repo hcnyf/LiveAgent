@@ -25,9 +25,37 @@ const MAX_TEXT_IMAGES = 8;
 const MARKDOWN_IMAGE =
   /!\[([^\]]*)\]\(\s*<?(https?:\/\/[^\s<>()]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/gi;
 
-/** 独立成行、且扩展名就是图片的裸链接（模型常直接甩一行 URL）。 */
-const BARE_IMAGE_LINE =
-  /^[ \t]*<?(https?:\/\/[^\s<>"']+\.(?:png|jpe?g|gif|webp|avif|bmp|svg)(?:\?[^\s<>"']*)?)>?[ \t]*$/gim;
+/** 独立成行、且整行只有一个 URL：先按形态捕获，再判断像不像图片。 */
+const BARE_URL_LINE = /^[ \t]*<?(https?:\/\/[^\s<>"']+)>?[ \t]*$/gim;
+
+const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)$/;
+/** 图床常见形态：把格式放在查询里（Unsplash `?fm=jpg`、部分 CDN `?format=webp`）。 */
+const IMAGE_FORMAT_KEYS = ["fm", "format", "ext", "type", "f"] as const;
+const IMAGE_FORMAT_VALUE = /^(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)$/i;
+/** 图片专用的主机前缀（`images.unsplash.com/photo-…` 这种连扩展名都没有）。 */
+const IMAGE_HOST_PREFIX = /^(?:images?|img|photos?|pics?)\./i;
+
+/**
+ * 一条裸链接是不是图片。
+ *
+ * 判据刻意保守：扩展名、查询里的格式声明、图片专用主机前缀。三者都不占就当作普通
+ * 链接——宁可不显示，也不要把一篇网页当成「加载失败的图片」塞进产物行。
+ */
+export function looksLikeImageUrl(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (IMAGE_EXTENSION.test(parsed.pathname.toLowerCase())) return true;
+  for (const key of IMAGE_FORMAT_KEYS) {
+    const value = parsed.searchParams.get(key)?.trim() ?? "";
+    if (IMAGE_FORMAT_VALUE.test(value)) return true;
+  }
+  return IMAGE_HOST_PREFIX.test(parsed.hostname);
+}
 
 /**
  * 去掉代码块与行内代码：文档里贴的示例 URL 不是"模型给我看的图"，
@@ -73,8 +101,9 @@ export function extractTextImageUrls(text: string): TextImageRef[] {
   for (const match of source.matchAll(MARKDOWN_IMAGE)) {
     push(match[2] ?? "", match[1]);
   }
-  for (const match of source.matchAll(BARE_IMAGE_LINE)) {
-    push(match[1] ?? "");
+  for (const match of source.matchAll(BARE_URL_LINE)) {
+    const candidate = normalizeUrl(match[1] ?? "");
+    if (looksLikeImageUrl(candidate)) push(candidate);
   }
 
   return found;
