@@ -33,6 +33,12 @@ import {
   untrackSubagentRunDetail,
 } from "../lib/subagents/liveRunDetail";
 import {
+  mergeSubagentRunOutcome,
+  readSubagentRunOutcome,
+  type SubagentRunOutcome,
+  subscribeSubagentRunOutcomes,
+} from "../lib/subagents/runOutcomeRegistry";
+import {
   answerAskUserQuestion,
   getAskUserQuestionDeadlineAt,
 } from "../lib/tools/askUserQuestionTools";
@@ -52,6 +58,9 @@ import {
 
 export const deferLargeToolImages = false;
 export const retainRunningToolContent = true;
+
+/** 没有过程数据时的稳定空快照（`useMemo` 依赖它，必须是模块级常量）。 */
+const EMPTY_RUN_DETAIL: SubagentRunDetail = { steps: [] };
 
 export function usePendingToolApproval(
   toolCallId: string,
@@ -103,6 +112,34 @@ export function useSubagentRunDetail(params: {
   // 快照按「父调用 + 序号」取：同一个 agent 被复用也各看各的运行。
   const getSnapshot = useCallback(
     () => getSubagentRunDetailState(parentToolCallId, agentIndex),
+    [agentIndex, parentToolCallId],
+  );
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // 终态是事件，不等下一次轮询：run 一结束就同步叠到展示快照上。
+  const outcome = useSubagentRunOutcome({ parentToolCallId, agentIndex });
+  return useMemo(() => {
+    const detail = mergeSubagentRunOutcome(state.detail, outcome, EMPTY_RUN_DETAIL);
+    return detail === state.detail ? state : { detail, loading: state.loading };
+  }, [outcome, state]);
+}
+
+/**
+ * 某个子代理运行的进程级终态（已完成/失败/取消）。
+ *
+ * 只用于展示层「停下来」：状态、轮次、工具次数、耗时、失败原因。拿不到（运行还没结束、
+ * WebUI 没有这个数据源）时返回 undefined，调用方照旧用 store 的实时数据。
+ */
+export function useSubagentRunOutcome(params: {
+  parentToolCallId: string;
+  agentIndex: number;
+}): SubagentRunOutcome | undefined {
+  const { parentToolCallId, agentIndex } = params;
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeSubagentRunOutcomes(listener),
+    [],
+  );
+  const getSnapshot = useCallback(
+    () => readSubagentRunOutcome(parentToolCallId, agentIndex),
     [agentIndex, parentToolCallId],
   );
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -160,7 +197,21 @@ export function useSubagentTranscript(params: {
     [],
   );
   const getSnapshot = useCallback(() => getSubagentTranscriptState(key), [key]);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // 同上：终态优先，避免侧栏详情停在「执行中」等下一次轮询（轮询可能已经停了）。
+  const outcome = useSubagentRunOutcome({ parentToolCallId, agentIndex });
+  return useMemo(() => {
+    if (!outcome) return state;
+    return {
+      ...state,
+      status: outcome.status,
+      rounds: outcome.rounds,
+      toolCalls: outcome.toolCalls,
+      startedAt: outcome.startedAt ?? state.startedAt,
+      durationMs: outcome.durationMs ?? state.durationMs,
+      error: outcome.error ?? state.error,
+    };
+  }, [outcome, state]);
 }
 
 /**
@@ -213,6 +264,9 @@ export function useBackgroundSubagentTasks(): BackgroundSubagentTask[] {
       const next: BackgroundSubagentTask[] = [];
       for (const run of store.latestRunsByAgent().values()) {
         if (!activeCalls.has(run.parentToolCallId) || run.status !== "running") continue;
+        // store 的摘要按回合边界落盘，可能比真实终态旧；进程级终态已经登记过就跳过，
+        // 否则列表里会留着一条「已完成但仍在跑」的幽灵任务（点了详情也是已完成）。
+        if (readSubagentRunOutcome(run.parentToolCallId, run.agentIndex)) continue;
         const identity = store.getIdentity(run.agentId);
         next.push({
           parentToolCallId: run.parentToolCallId,

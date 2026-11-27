@@ -4,6 +4,7 @@ import {
   type SubagentTranscriptView,
 } from "@liveagent/ui/lib/subagents/transcript";
 import { findSubagentRunSummary, getSubagentRunStore } from "./liveRunDetail";
+import { readSubagentRunOutcome } from "./runOutcomeRegistry";
 
 /**
  * 右侧 dock 的「子代理完整会话」取数。
@@ -59,37 +60,59 @@ async function loadTranscript(params: {
       // hydrate 失败就按空态处理，不打断面板。
     }
     const summary = findSubagentRunSummary(parentToolCallId, agentIndex);
+    const outcome = readSubagentRunOutcome(parentToolCallId, agentIndex);
     if (!summary) {
       // ready 之后仍找不到 = 这次运行不在当前 store 里（已被裁剪，或属于别的会话）。
-      // 收敛成「未知」并停表：不能停在 loading，那会让侧栏一直显示「执行中」。
+      // 有进程级终态就用它兜底；否则收敛成「未知」并停表，不能停在 loading。
       const previous = states.get(key);
-      if (!previous || previous.loading) {
+      if (outcome) {
+        states.set(key, {
+          ...EMPTY_STATE,
+          status: outcome.status,
+          rounds: outcome.rounds,
+          toolCalls: outcome.toolCalls,
+          startedAt: outcome.startedAt,
+          durationMs: outcome.durationMs,
+          error: outcome.error,
+          loading: false,
+        });
+        notify();
+      } else if (!previous || previous.loading) {
         states.set(key, { ...EMPTY_STATE, loading: false });
         notify();
       }
       stopPolling(key);
       return;
     }
-    const state = await store.loadRunState({ runSummary: summary, systemPrompt: "", tools: [] });
-    const messages = state?.segments.flatMap((segment) => segment.messages) ?? [];
+    let messages: unknown = [];
+    try {
+      const state = await store.loadRunState({ runSummary: summary, systemPrompt: "", tools: [] });
+      messages = state?.segments.flatMap((segment) => segment.messages) ?? [];
+    } catch {
+      // 记录还没写完 / 已被裁剪：过程留空即可，状态与统计照旧按终态收敛——
+      // 否则详情会停在「执行中」等下一次轮询，而轮询可能已经停了。
+    }
+    const effectiveStatus = outcome?.status ?? summary.status;
     const next: SubagentTranscriptState = {
       transcript: buildSubagentTranscript(messages),
-      status: summary.status,
+      // 进程级终态优先：摘要可能是结束前的旧状态。
+      status: effectiveStatus,
       prompt: summary.prompt,
       model: summary.model,
       mode: summary.mode,
-      rounds: summary.roundCount,
-      toolCalls: summary.toolCallCount,
-      startedAt: summary.startedAt,
-      durationMs:
-        summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
+      rounds: outcome?.rounds ?? summary.roundCount,
+      toolCalls: outcome?.toolCalls ?? summary.toolCallCount,
+      startedAt: outcome?.startedAt ?? summary.startedAt,
+      durationMs: outcome
+        ? outcome.durationMs
+        : summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
           ? summary.endedAt - summary.startedAt
           : undefined,
-      error: summary.error,
+      error: outcome?.error ?? summary.error,
       loading: false,
     };
     // 运行结束后不再轮询；再开面板时 `track` 会重新取一次。
-    if (!isActiveStatus(summary.status)) stopPolling(key);
+    if (!isActiveStatus(effectiveStatus)) stopPolling(key);
     const previous = states.get(key);
     states.set(key, next);
     if (previous?.transcript !== next.transcript || previous?.status !== next.status) notify();

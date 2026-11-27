@@ -60,6 +60,9 @@ const SYSTEM_SUBAGENT_ROLES_KEY: &str = "subagentRoles";
 const SYSTEM_AUTO_CONTINUE_AFTER_SUBAGENTS_KEY: &str = "autoContinueAfterSubagents";
 // 仅派发模式（默认 true）：主会话不注册写文件工具，代码改动交给子代理。
 const SYSTEM_DELEGATE_ONLY_MODE_KEY: &str = "delegateOnlyMode";
+// 右侧栏关闭最后一个标签后是否自动收起（默认 true）。机器无关的界面偏好，
+// 漏进保存白名单就会在重启后静默回落到前端默认值。
+const SYSTEM_AUTO_COLLAPSE_RIGHT_DOCK_KEY: &str = "autoCollapseRightDock";
 const SYSTEM_SYSTEM_PROXY_KEY: &str = "systemProxy";
 // 通知偏好（会话完成/出错/权限请求四个开关）。机器无关偏好，纳入备份可移植白名单。
 const SYSTEM_NOTIFICATIONS_KEY: &str = "notifications";

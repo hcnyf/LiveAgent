@@ -2,6 +2,7 @@ import {
   buildSubagentRunDetail,
   type SubagentRunDetail,
 } from "@liveagent/ui/lib/subagents/runDetail";
+import { mergeSubagentRunOutcome, readSubagentRunOutcome } from "./runOutcomeRegistry";
 import type { SubagentConversationStore } from "./store";
 import type { SubagentRunSummary } from "./types";
 
@@ -33,6 +34,10 @@ const states = new Map<string, RunDetailState>();
 const listeners = new Set<() => void>();
 const timers = new Map<string, number>();
 const inflight = new Set<string>();
+// 读取中又来了新的刷新请求（典型的是一次 1s 轮询正在等 store.ready()，而子代理同时在
+// 这一刻结束）：不能直接丢掉，否则终态要等下一次轮询甚至要等重挂载。
+const pendingRefresh = new Set<string>();
+const EMPTY_DETAIL: SubagentRunDetail = { steps: [] };
 // 同一个运行会被画布节点、委派卡片、过程面板同时订阅：轮询必须按订阅计数，
 // 否则任意一个卸载就会把别人的定时器一起清掉，表现为「状态不再刷新」。
 const trackers = new Map<string, { total: number; active: number }>();
@@ -50,6 +55,7 @@ export function subagentRunDetailKey(parentToolCallId: string, agentIndex: numbe
 export function setSubagentRunDetailSource(next: (() => SubagentConversationStore | null) | null) {
   source = next;
   for (const key of [...timers.keys()]) stopPolling(key);
+  pendingRefresh.clear();
   for (const key of [...states.keys()]) states.delete(key);
   trackers.clear();
   notify();
@@ -76,7 +82,11 @@ async function loadDetail(
   skipWhenCached = false,
 ) {
   const store = source?.() ?? null;
-  if (!store || inflight.has(key)) return;
+  if (!store) return;
+  if (inflight.has(key)) {
+    if (!skipWhenCached) pendingRefresh.add(key);
+    return;
+  }
   // 历史卡片只取一次；但「上一次采样还是 running」的缓存必须重读一次终态，
   // 否则批次刚结束时（active 从 true 翻成 false）会永远停在运行中，直到重挂载。
   if (skipWhenCached) {
@@ -94,11 +104,28 @@ async function loadDetail(
       // hydrate 失败就退回已有缓存；详情只是附加信息，不该打断会话。
     }
     const summary = store.findRunSummary(parentToolCallId, agentIndex);
+    // 进程级终态：store 可能还在水合/被重置，但 run 结束这件事已经发生。
+    const outcome = readSubagentRunOutcome(parentToolCallId, agentIndex);
     if (!summary) {
-      const previous = states.get(key);
-      if (previous?.loading) {
-        states.set(key, { detail: undefined, loading: false });
+      if (outcome) {
+        states.set(key, {
+          detail: buildSubagentRunDetail([], {
+            status: outcome.status,
+            rounds: outcome.rounds,
+            toolCalls: outcome.toolCalls,
+            startedAt: outcome.startedAt,
+            durationMs: outcome.durationMs,
+            error: outcome.error,
+          }),
+          loading: false,
+        });
         notify();
+      } else {
+        const previous = states.get(key);
+        if (previous?.loading) {
+          states.set(key, { detail: undefined, loading: false });
+          notify();
+        }
       }
       return;
     }
@@ -109,24 +136,38 @@ async function loadDetail(
       tools: [],
     });
     const messages = state?.segments.flatMap((segment) => segment.messages) ?? [];
+    // 优先级：进程级终态 > store 摘要（摘要可能比真实终态旧）。
     const detail = buildSubagentRunDetail(messages, {
-      status: summary.status,
-      rounds: summary.roundCount,
-      toolCalls: summary.toolCallCount,
-      startedAt: summary.startedAt,
-      durationMs:
-        summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
+      status: outcome?.status ?? summary.status,
+      rounds: outcome?.rounds ?? summary.roundCount,
+      toolCalls: outcome?.toolCalls ?? summary.toolCallCount,
+      startedAt: outcome?.startedAt ?? summary.startedAt,
+      durationMs: outcome
+        ? outcome.durationMs
+        : summary.endedAt !== undefined && summary.endedAt >= summary.startedAt
           ? summary.endedAt - summary.startedAt
           : undefined,
-      error: summary.error,
+      error: outcome?.error ?? summary.error,
     });
     const previous = states.get(key);
     states.set(key, { detail, loading: false });
     if (previous?.detail !== detail || previous.loading) notify();
   } catch {
-    // 过程只是附加信息：取不到就保持「暂无过程」，不打扰会话。
+    // 过程只是附加信息：取不到就保持「暂无过程」，不打扰会话。但终态是事实——
+    // 读过程失败（记录还没写完 / schema 不匹配）也必须让卡片停下表。
+    const previous = states.get(key);
+    const detail = mergeSubagentRunOutcome(
+      previous?.detail,
+      readSubagentRunOutcome(parentToolCallId, agentIndex),
+      EMPTY_DETAIL,
+    );
+    if (detail !== previous?.detail) {
+      states.set(key, { detail, loading: false });
+      notify();
+    }
   } finally {
     inflight.delete(key);
+    if (pendingRefresh.delete(key)) void loadDetail(key, parentToolCallId, agentIndex, false);
   }
 }
 

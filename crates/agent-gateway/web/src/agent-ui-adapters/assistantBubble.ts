@@ -74,6 +74,17 @@ export function useSubagentRunDetail(_params: {
 }
 
 /**
+ * WebUI 侧没有进程级终态登记表（子代理都在桌面端跑），恒为 undefined：
+ * 卡片照旧只显示已落定的报告。
+ */
+export function useSubagentRunOutcome(_params: {
+  parentToolCallId: string;
+  agentIndex: number;
+}): undefined {
+  return undefined;
+}
+
+/**
  * WebUI 侧没有 shell 会话通道（`shell_session_wait` 是桌面端 command），所以拿不到
  * 运行中的实时输出——返回 undefined，卡片照旧只显示「运行中」，不退化也不报错。
  */

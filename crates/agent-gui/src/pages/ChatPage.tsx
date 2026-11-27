@@ -4570,6 +4570,12 @@ function ChatPageContent(props: ChatPageProps) {
               }
               onInsertCommitMention={handleRightDockInsertCommitMention}
               onInsertGitFileMention={handleRightDockInsertGitFileMention}
+              onAllTabsClosed={() => {
+                // 关掉最后一个标签就收起侧栏（设置里可关）。空 dock 不会触发，
+                // 由 RightDockPanel 只在「原来有 → 现在没有」这一跳回调。
+                if (settings.system.autoCollapseRightDock === false) return;
+                setRightDockOpen(false);
+              }}
               subagentTabs={subagentDetailTabs.tabs}
               activeSubagentTabId={subagentDetailTabs.activeId}
               onActivateSubagentTab={activateSubagentDetailTab}

@@ -162,6 +162,11 @@ type RightDockPanelProps = {
   gitReviewFocusRequest?: GitReviewFocusRequest | null;
   onGitReviewFocusRequestHandled?: (nonce: number) => void;
   onClose?: () => void;
+  /**
+   * 「原来还有标签、现在一个都不剩」这一跳的回调（宿主据此收起侧栏）。
+   * 空 dock 本身不会触发：用户刚打开侧栏、还没开任何面板时不该自己关掉。
+   */
+  onAllTabsClosed?: () => void;
 };
 
 type RightDockTabsScrollbarState = {
@@ -467,6 +472,7 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
     gitReviewFocusRequest,
     onGitReviewFocusRequestHandled,
     onClose,
+    onAllTabsClosed,
   } = props;
   const { t } = useLocale();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -666,6 +672,18 @@ export const RightDockPanel = memo(function RightDockPanel(props: RightDockPanel
     ],
     [orderedProjectTabs, subagentTabs],
   );
+  // 「关掉最后一个标签就收起侧栏」：只在「原来有 → 现在没有」这一跳触发。用 ref 记
+  // 曾经有标签，是因为空 dock 还有意义（新建面板的入口），不能一渲染空就自动关。
+  const hadDockTabsRef = useRef(false);
+  useEffect(() => {
+    if (dockTabs.length > 0) {
+      hadDockTabsRef.current = true;
+      return;
+    }
+    if (!hadDockTabsRef.current) return;
+    hadDockTabsRef.current = false;
+    if (isOpen) onAllTabsClosed?.();
+  }, [dockTabs.length, isOpen, onAllTabsClosed]);
   const activateDockTab = useCallback(
     (id: string) => {
       clearSubagentSelection();

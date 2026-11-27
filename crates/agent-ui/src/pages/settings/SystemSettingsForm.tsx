@@ -23,6 +23,7 @@ import {
   type SystemProxyType,
   THEME_OPTIONS,
   type Theme,
+  updateAutoCollapseRightDock,
   updateCustomSettings,
   updateSystem,
   type WorkTraceDisclosure,
@@ -603,6 +604,22 @@ export function SystemSettingsForm(props: SettingsSectionProps) {
               triggerClassName="w-64 max-w-full"
               onChange={(defaultTimeZone) =>
                 setSettings((prev) => updateSystem(prev, { defaultTimeZone }))
+              }
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t("settings.autoCollapseRightDock")}
+          description={t("settings.autoCollapseRightDockHint")}
+          control={
+            <AgentActivationSwitch
+              checked={settings.system.autoCollapseRightDock !== false}
+              title={t("settings.autoCollapseRightDock")}
+              onToggle={() =>
+                setSettings((prev) =>
+                  updateAutoCollapseRightDock(prev, prev.system.autoCollapseRightDock === false),
+                )
               }
             />
           }

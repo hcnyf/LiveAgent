@@ -416,6 +416,12 @@ export type SystemSettings = {
    * 复核，代码改动交给子代理完成。
    */
   delegateOnlyMode?: boolean;
+  /**
+   * 右侧栏关闭最后一个标签后自动收起（默认开）。
+   *
+   * 关掉后关标签只留空 dock，侧栏保持展开——空 dock 还能直接点「新建」开新面板。
+   */
+  autoCollapseRightDock?: boolean;
   systemProxy: SystemProxyConfig;
   /** 会话类系统通知的四项偏好（默认全开）。见 lib/system/notifications.ts。 */
   notifications: NotificationSettings;

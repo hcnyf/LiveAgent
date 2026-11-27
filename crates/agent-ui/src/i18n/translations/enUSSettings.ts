@@ -411,6 +411,9 @@ export const EN_US_SETTINGS_TRANSLATIONS = {
   "settings.defaultTimeZoneDesc":
     "Used by the schedule, scheduled tasks and background date math; follows the system by default.",
   "settings.defaultTimeZoneAuto": "Automatic (system: {zone})",
+  "settings.autoCollapseRightDock": "Collapse right dock after the last tab closes",
+  "settings.autoCollapseRightDockHint":
+    "Collapse the right dock when its last tab is closed. Turn off to keep the empty dock open for new panels.",
   "settings.timeZoneSearch": "Search time zones or cities",
   "settings.timeZoneEmpty": "No matching time zones",
   "settings.chinese": "简体中文",

@@ -386,6 +386,9 @@ export const ZH_CN_SETTINGS_TRANSLATIONS = {
   "settings.defaultTimeZone": "默认时区",
   "settings.defaultTimeZoneDesc": "日程、定时任务与后台日期计算统一使用此时区；默认跟随系统。",
   "settings.defaultTimeZoneAuto": "自动（跟随系统：{zone}）",
+  "settings.autoCollapseRightDock": "关闭最后一个标签后收起右侧栏",
+  "settings.autoCollapseRightDockHint":
+    "右侧栏的标签全部关闭时自动收起；关掉后保留空侧栏，方便直接新建面板。",
   "settings.timeZoneSearch": "搜索时区或城市",
   "settings.timeZoneEmpty": "没有匹配的时区",
   "settings.chinese": "简体中文",

@@ -39,6 +39,7 @@ import {
   formatTemplates,
 } from "./roster";
 import { buildSubagentRunId, executeSubagentRun, type SubagentRunEnvironment } from "./run";
+import { publishSubagentRunOutcome } from "./runOutcomeRegistry";
 import type { SubagentScheduler } from "./scheduler";
 import { createSendMessageTools } from "./sendMessageTool";
 import type { SubagentConversationStore } from "./store";
@@ -488,6 +489,18 @@ export function createSubagentTools(params: {
         } catch (error) {
           console.warn("failed to emit subagent card result", error);
         }
+        // 进程级终态登记：不依赖 store 的落盘/水合时序，展示层可以直接采信。
+        const terminalStatus =
+          report.status === "completed" || report.status === "cancelled" ? report.status : "failed";
+        publishSubagentRunOutcome(toolCall.id, index, {
+          status: terminalStatus,
+          rounds: report.rounds,
+          toolCalls: report.toolCalls,
+          startedAt: Date.now() - report.durationMs,
+          durationMs: report.durationMs,
+          summary: report.summary,
+          error: report.error,
+        });
         // 这次运行的状态已经落盘：立刻刷新它的详情，避免卡片/画布在下一轮轮询前
         // 还停在 running（尤其是同批其它 agent 仍在跑时）。
         refreshSubagentRunDetail(toolCall.id, index);
@@ -554,9 +567,40 @@ export function createSubagentTools(params: {
       const batchSignal = backgroundBatch?.controller.signal ?? signal;
       const settle = backgroundBatch?.settle ?? (() => undefined);
       void runWithConcurrency(agents, concurrency, async (resolved, index) => {
-        const report = await runAgentTask(resolved, index, batchSignal);
-        settle(report);
-        return report;
+        try {
+          const report = await runAgentTask(resolved, index, batchSignal);
+          settle(report);
+          return report;
+        } catch (error) {
+          // runAgentTask 自己已兜底；万一有异常漏出来，也必须结算这个 agent——
+          // 批次少结算一个就永远停在「运行中」：结果不回传、卡片不停表、
+          // 「停止后台」也清不掉它。
+          console.warn("background subagent run escaped", error);
+          const crashed: SubagentReportDetails = {
+            id: resolved.spec.id,
+            runId: buildSubagentRunId(toolCall.id, resolved.spec.id, index),
+            name: resolved.existingIdentity?.name ?? resolved.spec.name?.trim() ?? resolved.spec.id,
+            role: resolved.existingIdentity?.role,
+            prompt: resolved.spec.prompt,
+            templateId: resolved.spec.templateId,
+            mode: resolved.spec.mode,
+            status: "failed",
+            summary: "",
+            durationMs: 0,
+            rounds: 0,
+            toolCalls: 0,
+            error: normalizeErrorMessage(error, "Delegated subagent crashed"),
+          };
+          publishSubagentRunOutcome(toolCall.id, index, {
+            status: "failed",
+            rounds: 0,
+            toolCalls: 0,
+            durationMs: 0,
+            error: crashed.error,
+          });
+          settle(crashed);
+          return crashed;
+        }
       }).catch((error) => {
         console.warn("background subagent batch failed", error);
       });

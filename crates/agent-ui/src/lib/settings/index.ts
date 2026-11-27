@@ -1691,6 +1691,13 @@ export function updateAutoContinueAfterSubagents(prev: AppSettings, enabled: boo
   });
 }
 
+export function updateAutoCollapseRightDock(prev: AppSettings, enabled: boolean): AppSettings {
+  return normalizeSettings({
+    ...prev,
+    system: { ...prev.system, autoCollapseRightDock: enabled },
+  });
+}
+
 export function updateSubagentRoles(prev: AppSettings, roles: SubagentRole[]): AppSettings {
   return normalizeSettings({
     ...prev,
@@ -2034,6 +2041,7 @@ export function normalizeSystemSettings(input: unknown): SystemSettings {
     subagentRoles: normalizeSubagentRoles(obj.subagentRoles),
     autoContinueAfterSubagents: obj.autoContinueAfterSubagents !== false,
     delegateOnlyMode: obj.delegateOnlyMode === true,
+    autoCollapseRightDock: obj.autoCollapseRightDock !== false,
     systemProxy: normalizeSystemProxyConfig(obj.systemProxy),
     notifications: normalizeNotificationSettings(obj.notifications),
     autoCompactThresholdPercent: normalizeAutoCompactThresholdPercent(
@@ -2282,6 +2290,7 @@ export function getDefaultSettings(): AppSettings {
       subagentRoles: [],
       autoContinueAfterSubagents: true,
       delegateOnlyMode: false,
+      autoCollapseRightDock: true,
       systemProxy: getDefaultSystemProxyConfig(),
       notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
       autoCompactThresholdPercent: AUTO_COMPACT_THRESHOLD_PERCENT_DEFAULT,
