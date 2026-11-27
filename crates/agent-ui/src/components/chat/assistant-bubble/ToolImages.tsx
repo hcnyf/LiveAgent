@@ -260,7 +260,9 @@ function useNativeDisplayImageSources(entries: NativeDisplayImageEntry[]) {
     void Promise.all(
       pending.map(async ({ index, source }) => {
         try {
-          const preparedSource = await prepareImageProxyUrl(source);
+          // 没有本地反代（WebUI）或反代未就绪时退回直连：让宿主自己的网络栈取图，
+          // 总比直接判定「图片不可用」强；真取不到还有 <img> 的 onError 兜底。
+          const preparedSource = await prepareImageProxyUrl(source).catch(() => source);
           return [
             index,
             preparedSource

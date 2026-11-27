@@ -47,6 +47,7 @@ import {
 import { normalizeLatexDelimiters } from "../lib/normalizeLatexDelimiters";
 import { copyTextToClipboard } from "../lib/shared/clipboard";
 import { cn } from "../lib/shared/utils";
+import { MarkdownImage } from "./markdown/MarkdownImage";
 import { MarkdownMermaidBlock } from "./markdown/MarkdownMermaidBlock";
 import {
   CHAT_MARKDOWN_CLASS,
@@ -296,7 +297,6 @@ const relativeChatFileRehypePlugins = createSanitizedRehypePlugins({
   rewriteFileLinks: true,
 });
 
-type MarkdownImageFallbackProps = ComponentProps<"img"> & ExtraProps;
 type MarkdownAnchorFallbackProps = ComponentProps<"a"> & ExtraProps;
 type MarkdownPreProps = ComponentProps<"pre"> & ExtraProps;
 type StreamdownCodeChildProps = {
@@ -351,29 +351,9 @@ export function MarkdownFileLink(props: MarkdownFileLinkProps) {
   );
 }
 
-function MarkdownImageFallback(props: MarkdownImageFallbackProps) {
-  const { alt, title } = props;
-  const label =
-    typeof alt === "string" && alt.trim()
-      ? alt.trim()
-      : typeof title === "string" && title.trim()
-        ? title.trim()
-        : "";
-  if (!label) return null;
-  return (
-    <span
-      className="text-xs italic text-muted-foreground"
-      data-liveagent-markdown-image="text-fallback"
-      title={label}
-    >
-      {label}
-    </span>
-  );
-}
-
 export const markdownComponents: Components = {
   a: MarkdownExternalLink,
-  img: MarkdownImageFallback,
+  img: MarkdownImage,
   pre: CollapsibleCodePre,
 };
 

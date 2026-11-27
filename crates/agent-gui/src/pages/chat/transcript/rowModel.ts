@@ -272,11 +272,13 @@ function hasChangedFilesCandidate(rounds: readonly ReplyRound[]) {
 }
 
 /**
- * work 层是否有可预览产物（`display_image`）。条件与 work trace 的自动收起对齐
- * （回合落定 + 已有总结文案），保证「思考过程收起」与「产物预览出现」同时发生。
+ * work 层/答案层是否有可预览产物（`display_image` 工具结果，或正文里的网络图）。
+ * 条件与 work trace 的自动收起对齐（回合落定 + 已有总结文案），保证「思考过程收起」
+ * 与「产物预览出现」同时发生。
  */
 function hasPreviewableArtifactCandidate(layout: AssistantTurnLayout, live: boolean) {
-  return !live && layout.answer.length > 0 && collectWorkPreviewItems(layout.work).length > 0;
+  if (live || layout.answer.length === 0) return false;
+  return collectWorkPreviewItems(layout.work, layout.answer).length > 0;
 }
 
 type BlockMeasurement = { estimate: number; renderCost: number };

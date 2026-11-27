@@ -318,8 +318,9 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
   // PreviewArtifactsRow）。运行中不渲染：那时 work trace 是展开的，产物就在里面。
   const settledWithAnswer = !running && layout.answer.length > 0;
   const previewArtifacts = useMemo(
-    () => (settledWithAnswer ? collectWorkPreviewItems(layout.work) : EMPTY_PREVIEW_ITEMS),
-    [settledWithAnswer, layout.work],
+    () =>
+      settledWithAnswer ? collectWorkPreviewItems(layout.work, layout.answer) : EMPTY_PREVIEW_ITEMS,
+    [settledWithAnswer, layout.work, layout.answer],
   );
   // 两次输出之间的过程收成概括条：正文（text）与压缩里程碑留在条外可见，
   // 连续的非正文 entry 归一段。只有一条 entry 的段不包条，短回合渲染不变。

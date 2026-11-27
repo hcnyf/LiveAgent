@@ -54,13 +54,11 @@ const AssistantFooterUnit = memo(function AssistantFooterUnit(props: {
   );
   // 回合落定后思考过程照旧收起；可预览产物（display_image）在答案下方另起一行，
   // 与共享面（RoundContent）同序：产物预览在前、文件改动卡在后。
-  const previewArtifacts = useMemo(
-    () =>
-      unit.hasPreviewableArtifactCandidate
-        ? collectWorkPreviewItems(resolveAssistantTurnLayout(unit.rounds, { live: false }).work)
-        : [],
-    [unit.hasPreviewableArtifactCandidate, unit.rounds],
-  );
+  const previewArtifacts = useMemo(() => {
+    if (!unit.hasPreviewableArtifactCandidate) return [];
+    const layout = resolveAssistantTurnLayout(unit.rounds, { live: false });
+    return collectWorkPreviewItems(layout.work, layout.answer);
+  }, [unit.hasPreviewableArtifactCandidate, unit.rounds]);
   const usageEntries = useMemo(
     () =>
       showUsage

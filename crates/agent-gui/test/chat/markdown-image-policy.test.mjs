@@ -120,24 +120,34 @@ const loader = createTsModuleLoader({
 
 const markdownModule = loader.loadModule("@liveagent/ui/components/Markdown.tsx");
 const agentRunnerModule = loader.loadModule("src/lib/chat/runner/agentRunner.ts");
+const imageFallbackModule = loader.loadModule(
+  "@liveagent/ui/components/markdown/MarkdownImageFallback.tsx",
+);
 
-test("markdown image syntax falls back to alt text instead of rendering a real image", () => {
-  const node = markdownModule.markdownComponents.img({
+test("markdown images render remote urls and keep a text fallback for other sources", () => {
+  // 组件表交给远程图渲染器：`http(s)` 的正文图片不再一律降级成一行文字。
+  const markdownSource = fs.readFileSync(
+    new URL("../../../agent-ui/src/components/Markdown.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(markdownSource, /img: MarkdownImage,/);
+
+  // 没有可信地址时（相对路径、非 http(s)、加载失败）仍然退回文字。
+  const node = imageFallbackModule.MarkdownImageFallback({
     alt: "东门老街",
     title: "深圳夜景",
   });
-
   assert.ok(node);
   assert.equal(node.type, "span");
   assert.equal(node.props["data-liveagent-markdown-image"], "text-fallback");
   assert.equal(node.props.title, "东门老街");
   assert.equal(node.props.children, "东门老街");
 
-  const titleOnly = markdownModule.markdownComponents.img({ title: "南头古城" });
+  const titleOnly = imageFallbackModule.MarkdownImageFallback({ title: "南头古城" });
   assert.ok(titleOnly);
   assert.equal(titleOnly.props.children, "南头古城");
 
-  const empty = markdownModule.markdownComponents.img({});
+  const empty = imageFallbackModule.MarkdownImageFallback({});
   assert.equal(empty, null);
 });
 

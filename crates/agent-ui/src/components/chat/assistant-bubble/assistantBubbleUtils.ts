@@ -14,6 +14,7 @@ import {
 import { type ChatFileLink, parseChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
 import { type CompactionSeam, getCompactionSeam } from "@liveagent/ui/lib/chat/replyContinuity";
 import { isTaskToolBlock } from "@liveagent/ui/lib/chat/taskProgress";
+import { extractTextImageUrls } from "@liveagent/ui/lib/chat/textImageArtifacts";
 import { readToolApprovalPending } from "@liveagent/ui/lib/chat/toolApprovalArgs";
 import type {
   SubagentCardDetails,
@@ -1131,9 +1132,14 @@ export function getBuiltinResultKind(result?: ToolResultMessage) {
  * 这些区块原先只活在 work trace 里：回合结束收起后连图片预览灯箱一起被卸载。
  * 现在由 `PreviewArtifactsRow` 在答案下方独立一行重新呈现，所以这里只负责**收集**，
  * 不再用它去门控 work trace 的自动收起（那样会让思考过程永远不收起）。
+ *
+ * `answerEntries`：答案层里模型直接写的网络图（`![x](https://…)`）。它们没有任何
+ * 工具结果承载，只能从正文里认出来再合成为 `display_image`，否则回合结束后
+ * 产物行就"什么都没产出"。
  */
 export function collectWorkPreviewItems(
   entries: readonly AssistantTurnLayoutEntry[],
+  answerEntries: readonly AssistantTurnLayoutEntry[] = [],
 ): ToolTraceItem[] {
   const toolItems: ToolTraceItem[] = [];
   const pushTool = (item: ToolTraceItem) => {
@@ -1150,12 +1156,85 @@ export function collectWorkPreviewItems(
     return !isHiddenDisplayImage(item.toolResult);
   });
   const kept = filterPreviewArtifacts(items);
-  if (kept.length === items.length) return kept;
+  const textImages = buildTextImageArtifacts([...entries, ...answerEntries], kept);
+  const artifacts = [...kept];
+  if (kept.length !== items.length) {
+    // 被挡掉的是内部截图：如果这一轮在同目录写过 SVG 源文件，用写入内容补一行，
+    // 否则用户会看到「什么都没产出」——而实际上源文件已经改好了。
+    const dropped = items.filter((item) => !kept.includes(item));
+    artifacts.push(...buildSvgSourceArtifacts(toolItems, dropped));
+  }
+  if (textImages.length === 0) return artifacts;
+  return [...artifacts, ...textImages];
+}
 
-  // 被挡掉的是内部截图：如果这一轮在同目录写过 SVG 源文件，用写入内容补一行，
-  // 否则用户会看到「什么都没产出」——而实际上源文件已经改好了。
-  const dropped = items.filter((item) => !kept.includes(item));
-  return [...kept, ...buildSvgSourceArtifacts(toolItems, dropped)];
+/** 正文里的网络图：合成成 `display_image`（proxy 模式），复用产物行的远程图渲染。 */
+function buildTextImageArtifacts(
+  entries: readonly AssistantTurnLayoutEntry[],
+  existing: readonly ToolTraceItem[],
+): ToolTraceItem[] {
+  const seen = collectImageUrls(existing);
+  const artifacts: ToolTraceItem[] = [];
+  for (const entry of entries) {
+    if (entry.block.kind !== "text") continue;
+    for (const image of extractTextImageUrls(entry.block.text)) {
+      if (seen.has(image.url)) continue;
+      seen.add(image.url);
+      artifacts.push(createTextImageArtifact(image.url, artifacts.length));
+    }
+  }
+  return artifacts;
+}
+
+/** 已有产物里的远端图片 URL（避免模型既写了 markdown 又调了 `Image(url)` 时重复两张）。 */
+function collectImageUrls(items: readonly ToolTraceItem[]): Set<string> {
+  const urls = new Set<string>();
+  for (const item of items) {
+    const details = item.toolResult?.details as { kind?: unknown; images?: unknown } | undefined;
+    if (!details || details.kind !== "display_image" || !Array.isArray(details.images)) continue;
+    for (const image of details.images) {
+      if (!image || typeof image !== "object") continue;
+      const record = image as { path?: unknown; sourceUrl?: unknown };
+      const raw =
+        typeof record.sourceUrl === "string"
+          ? record.sourceUrl
+          : typeof record.path === "string"
+            ? record.path
+            : "";
+      const url = raw.trim();
+      if (/^https?:\/\//i.test(url)) urls.add(url);
+    }
+  }
+  return urls;
+}
+
+/**
+ * 由正文里的一个图片 URL 合成 `display_image` 结果。
+ *
+ * 与 `Image(url)` 的产物同形：`renderMode: "proxy"` 让下游走本地反代（带 Referer、
+ * 走系统代理、有大小上限），WebUI 没有反代时会退回直连。
+ */
+function createTextImageArtifact(url: string, index: number): ToolTraceItem {
+  const id = `text-image:${index}`;
+  return {
+    toolCall: { type: "toolCall", id, name: "Image", arguments: { url } },
+    toolResult: {
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "Image",
+      isError: false,
+      content: [{ type: "text", text: url }],
+      details: {
+        kind: "display_image",
+        loadMode: "proxy",
+        path: url,
+        sourceType: "url",
+        renderMode: "proxy",
+        sourceUrl: url,
+        images: [{ path: url, sourceType: "url", renderMode: "proxy", sourceUrl: url }],
+      },
+    } as ToolResultMessage,
+  };
 }
 
 /** 同回合内写过、且与「被挡掉的内部截图」同目录的 SVG 源文件，按写入内容补成产物。 */
