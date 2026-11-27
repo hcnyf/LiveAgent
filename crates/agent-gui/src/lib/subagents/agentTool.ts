@@ -27,6 +27,7 @@ import {
   toolErrorResult,
 } from "./errors";
 import { type SubagentWorktreeIpc, tauriSubagentWorktreeIpc } from "./ipc/worktree";
+import { refreshSubagentRunDetail } from "./liveRunDetail";
 import { selectReadOnlyTools } from "./policy";
 import {
   buildRoleEntries,
@@ -487,6 +488,9 @@ export function createSubagentTools(params: {
         } catch (error) {
           console.warn("failed to emit subagent card result", error);
         }
+        // 这次运行的状态已经落盘：立刻刷新它的详情，避免卡片/画布在下一轮轮询前
+        // 还停在 running（尤其是同批其它 agent 仍在跑时）。
+        refreshSubagentRunDetail(toolCall.id, index);
         return report;
       };
 

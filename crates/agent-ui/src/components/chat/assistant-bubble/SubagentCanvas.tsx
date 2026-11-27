@@ -299,7 +299,15 @@ function SubagentNode(props: {
     active: running,
   });
   const now = useNow(running);
-  const status = normalizeStatus(detail?.status, running ? "running" : node.status);
+  // 终态优先：节点快照（卡片结果）已经落定时，别让过期的 running 详情盖住它。
+  const detailStatus = normalizeStatus(detail?.status, running ? "running" : node.status);
+  const nodeStatus = normalizeStatus(node.status, running ? "running" : "running");
+  const status =
+    detailStatus === "completed" || detailStatus === "failed" || detailStatus === "cancelled"
+      ? detailStatus
+      : nodeStatus === "completed" || nodeStatus === "failed" || nodeStatus === "cancelled"
+        ? nodeStatus
+        : detailStatus;
   const rounds = detail?.rounds ?? node.rounds;
   const toolCalls = detail?.toolCalls ?? node.toolCalls;
   const elapsedMs =

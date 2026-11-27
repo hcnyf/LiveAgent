@@ -935,6 +935,7 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "projectTools.bgTaskClearFinished": "Clear finished",
   "projectTools.bgTaskEmpty": "No background tasks",
   "projectTools.bgTaskSubagents": "Background subagents: {count} running",
+  "projectTools.bgTaskSubagentsLoading": "Loading running state…",
   "projectTools.bgTaskStopSubagents": "Stop subagents",
   "projectTools.bgTaskAgentOffline":
     "Desktop agent offline: showing the last known state; actions are unavailable",

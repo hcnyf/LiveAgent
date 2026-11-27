@@ -199,6 +199,12 @@ export function untrackSubagentRunDetail(
   if (tracker.active === 0) stopPolling(key);
 }
 
+/** 子代理刚结束时立刻刷新它自己的运行态：状态/耗时/轮次不等下一次轮询。 */
+export function refreshSubagentRunDetail(parentToolCallId: string, agentIndex: number) {
+  const key = subagentRunDetailKey(parentToolCallId, agentIndex);
+  void loadDetail(key, parentToolCallId, agentIndex, false);
+}
+
 /** 当前会话的子代理 store（随会话切换由宿主注册）；详情面板复用它读完整消息。 */
 export function getSubagentRunStore(): SubagentConversationStore | null {
   return source?.() ?? null;

@@ -3,6 +3,7 @@ import { readAskUserQuestionDeadlineAt } from "@liveagent/ui/lib/chat/askUserQue
 import type { PlanDecisionAnswer } from "@liveagent/ui/lib/chat/planMode";
 import { readPlanApprovedMarker, readPlanPendingMarker } from "@liveagent/ui/lib/chat/planMode";
 import { readToolApprovalPending } from "@liveagent/ui/lib/chat/toolApprovalArgs";
+import type { BackgroundSubagentTask } from "@liveagent/ui/lib/subagents/backgroundTasks";
 import type { SubagentDetailTarget } from "@liveagent/ui/lib/subagents/detailTarget";
 import type { SubagentRunDetail } from "@liveagent/ui/lib/subagents/runDetail";
 import {
@@ -99,6 +100,13 @@ export function useBackgroundSubagents() {
   };
 }
 
+const EMPTY_BACKGROUND_SUBAGENT_TASKS: BackgroundSubagentTask[] = [];
+
+/** WebUI 拿不到子代理运行态：后台任务列表保持空，但类型与桌面端一致。 */
+export function useBackgroundSubagentTasks(): BackgroundSubagentTask[] {
+  return EMPTY_BACKGROUND_SUBAGENT_TASKS;
+}
+
 export function useSubagentDetailTabs() {
   return EMPTY_SUBAGENT_DETAIL_TABS;
 }
@@ -107,6 +115,7 @@ export const subagentDetailActions = {
   activate: (_id: string) => {},
   close: (_id: string) => {},
   reset: () => {},
+  open: (_target: SubagentDetailTarget) => {},
 };
 
 const EMPTY_SUBAGENT_DETAIL_TABS = { tabs: [], activeId: null } as const;

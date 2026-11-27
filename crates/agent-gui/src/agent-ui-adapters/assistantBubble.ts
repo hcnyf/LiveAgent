@@ -1,8 +1,9 @@
 import type { AskUserQuestionAnswer } from "@liveagent/ui/lib/chat/askUserQuestion";
 import type { PlanDecisionAnswer } from "@liveagent/ui/lib/chat/planMode";
+import type { BackgroundSubagentTask } from "@liveagent/ui/lib/subagents/backgroundTasks";
 import type { SubagentDetailTarget } from "@liveagent/ui/lib/subagents/detailTarget";
 import type { SubagentRunDetail } from "@liveagent/ui/lib/subagents/runDetail";
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   cancelBackgroundRuns,
   getBackgroundRunningCount,
@@ -26,6 +27,7 @@ import {
 } from "../lib/subagents/detailTranscript";
 import {
   getSubagentRunDetailState,
+  getSubagentRunStore,
   subscribeSubagentRunDetail,
   trackSubagentRunDetail,
   untrackSubagentRunDetail,
@@ -138,6 +140,7 @@ export const subagentDetailActions = {
   activate: activateSubagentDetailTab,
   close: closeSubagentDetailTab,
   reset: resetSubagentDetailTabs,
+  open: (target: SubagentDetailTarget) => openSubagentDetailTab(target),
 };
 
 /** dock 详情页的完整会话数据；tab 打开时挂载、关闭时释放轮询。 */
@@ -183,4 +186,73 @@ export function useBackgroundSubagents() {
     runningParentToolCallIds,
     stopAll: () => cancelBackgroundRuns(),
   };
+}
+
+/**
+ * 「后台任务」面板的可点击列表：正在跑的后台子代理（名字/角色/任务）。
+ *
+ * 批次登记表只记数量；具体是谁在跑在子代理 store 里（每轮边界落盘）。store 是
+ * 内存态且 hydrate 可能晚于首次渲染，所以批次存在时每秒重算一次，成本可忽略。
+ */
+export function useBackgroundSubagentTasks(): BackgroundSubagentTask[] {
+  const batches = useSyncExternalStore(
+    subscribeBackgroundRuns,
+    getBackgroundRunsSnapshot,
+    getBackgroundRunsSnapshot,
+  );
+  const [tasks, setTasks] = useState<BackgroundSubagentTask[]>([]);
+  useEffect(() => {
+    const compute = () => {
+      if (batches.length === 0) {
+        setTasks((current) => (current.length === 0 ? current : []));
+        return;
+      }
+      const store = getSubagentRunStore();
+      if (!store) return;
+      const activeCalls = new Set(batches.map((batch) => batch.parentToolCallId));
+      const next: BackgroundSubagentTask[] = [];
+      for (const run of store.latestRunsByAgent().values()) {
+        if (!activeCalls.has(run.parentToolCallId) || run.status !== "running") continue;
+        const identity = store.getIdentity(run.agentId);
+        next.push({
+          parentToolCallId: run.parentToolCallId,
+          agentIndex: run.agentIndex,
+          index: run.agentIndex + 1,
+          agentId: run.agentId,
+          name: identity?.name?.trim() || run.agentId,
+          role: identity?.role?.trim() || undefined,
+          prompt: run.prompt,
+          startedAt: run.startedAt,
+        });
+      }
+      next.sort(
+        (a, b) =>
+          (a.startedAt ?? 0) - (b.startedAt ?? 0) ||
+          a.parentToolCallId.localeCompare(b.parentToolCallId) ||
+          a.agentIndex - b.agentIndex,
+      );
+      setTasks((current) => (sameTasks(current, next) ? current : next));
+    };
+    compute();
+    if (batches.length === 0) return;
+    const timer = window.setInterval(compute, 1_000);
+    return () => window.clearInterval(timer);
+  }, [batches]);
+  return tasks;
+}
+
+function sameTasks(a: readonly BackgroundSubagentTask[], b: readonly BackgroundSubagentTask[]) {
+  if (a.length !== b.length) return false;
+  return a.every((task, index) => {
+    const other = b[index];
+    return (
+      other &&
+      task.parentToolCallId === other.parentToolCallId &&
+      task.agentIndex === other.agentIndex &&
+      task.name === other.name &&
+      task.role === other.role &&
+      task.prompt === other.prompt &&
+      task.startedAt === other.startedAt
+    );
+  });
 }

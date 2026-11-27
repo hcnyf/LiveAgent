@@ -31,6 +31,12 @@ function useTicker(active: boolean) {
  * 所以这里叠一层实时数据：有运行态就用运行态，没有才退回快照——否则后台跑着的时候
  * 卡片上的状态与统计永远是派发那一刻的值。
  */
+const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
+
+function isTerminalStatus(status: string | undefined): status is string {
+  return Boolean(status && TERMINAL_STATUSES.has(status));
+}
+
 export function SubagentCardMetaTags(props: {
   agent: SubagentReportDetails;
   details: SubagentCardDetails;
@@ -46,7 +52,14 @@ export function SubagentCardMetaTags(props: {
     active: batchRunning,
   });
 
-  const status = detail?.status ?? agent.status;
+  // 终态优先：卡片快照（emitToolResult）一旦落定，就别让过期的 running 详情盖住它。
+  const detailStatus = detail?.status;
+  const snapshotStatus = agent.status;
+  const status = isTerminalStatus(detailStatus)
+    ? detailStatus
+    : isTerminalStatus(snapshotStatus)
+      ? snapshotStatus
+      : (detailStatus ?? snapshotStatus);
   const running = status === "running";
   const now = useTicker(running);
   const rounds = detail?.rounds ?? agent.rounds;

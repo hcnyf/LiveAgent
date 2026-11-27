@@ -879,6 +879,7 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "projectTools.bgTaskClearFinished": "清除全部已结束",
   "projectTools.bgTaskEmpty": "暂无后台任务",
   "projectTools.bgTaskSubagents": "后台子代理：{count} 个运行中",
+  "projectTools.bgTaskSubagentsLoading": "正在读取运行态…",
   "projectTools.bgTaskStopSubagents": "停止子代理",
   "projectTools.bgTaskAgentOffline": "桌面端离线：仅显示最后已知状态，操作暂不可用",
   "projectTools.resizePanel": "调整项目工具栏宽度",

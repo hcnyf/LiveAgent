@@ -6,6 +6,7 @@ import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 const loader = createTsModuleLoader();
 const {
   getSubagentRunDetailState,
+  refreshSubagentRunDetail,
   setSubagentRunDetailSource,
   trackSubagentRunDetail,
   untrackSubagentRunDetail,
@@ -232,6 +233,71 @@ test("a cached running detail is refreshed once the batch settles", async () => 
   delete globalThis.window;
 });
 
+test("a finished agent refreshes immediately instead of waiting for the next poll", async () => {
+  // 回归点：同批另一个 agent 还在跑时，先完成的那个不能一直显示执行中。
+  const intervals = new Set();
+  let nextId = 1;
+  globalThis.window = {
+    setInterval: () => {
+      const id = nextId;
+      nextId += 1;
+      intervals.add(id);
+      return id;
+    },
+    clearInterval: (id) => {
+      intervals.delete(id);
+    },
+  };
+  const run = runSummary({ status: "running", endedAt: undefined });
+  const store = {
+    ready: async () => {},
+    latestRunsByAgent: () => new Map([["scout-1", run]]),
+    findRunSummary: () => run,
+    loadRunState: async () => ({ segments: [] }),
+  };
+  setSubagentRunDetailSource(() => store);
+  trackSubagentRunDetail({
+    agentId: "scout-1",
+    parentToolCallId: "call-1",
+    agentIndex: 0,
+    active: true,
+  });
+  await wait(20);
+  assert.equal(getSubagentRunDetailState("call-1", 0).detail?.status, "running");
+
+  // 这个 agent 结束：store 摘要变成 completed，宿主在 run 结束时主动刷新。
+  run.status = "completed";
+  refreshSubagentRunDetail("call-1", 0);
+  await wait(20);
+  assert.equal(getSubagentRunDetailState("call-1", 0).detail?.status, "completed");
+
+  untrackSubagentRunDetail("call-1", 0, true);
+  setSubagentRunDetailSource(null);
+  delete globalThis.window;
+});
+
+test("a terminal snapshot wins over a stale running detail", () => {
+  const card = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/SubagentCardMetaTags.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(card, /isTerminalStatus\(detailStatus\)/);
+  assert.match(card, /isTerminalStatus\(snapshotStatus\)/);
+
+  const canvas = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/SubagentCanvas.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(canvas, /detailStatus === "completed"/);
+  assert.match(canvas, /nodeStatus === "completed"/);
+});
+
 test("background results are delivered one at a time, never dropped", () => {
   const page = readFileSync(new URL("../../src/pages/ChatPage.tsx", import.meta.url), "utf8");
   // 串行队列：监听器只入队，真正的发送在 drain 里 await。
@@ -323,7 +389,9 @@ test("the delegation card overlays live status on its snapshot", () => {
     "utf8",
   );
   // 快照只做兜底：状态/轮次/工具次数/耗时都以运行态为准。
-  assert.match(card, /detail\?\.status \?\? agent\.status/);
+  // 状态用「终态优先」合成：详情过期时由卡片快照兜底。
+  assert.match(card, /isTerminalStatus\(detailStatus\)/);
+  assert.match(card, /isTerminalStatus\(snapshotStatus\)/);
   assert.match(card, /detail\?\.rounds \?\? agent\.rounds/);
   assert.match(card, /detail\?\.toolCalls \?\? agent\.toolCalls/);
   assert.match(card, /detail\?\.durationMs \?\? agent\.durationMs/);

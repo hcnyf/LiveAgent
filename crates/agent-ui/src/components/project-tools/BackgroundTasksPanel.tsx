@@ -1,7 +1,13 @@
-import { useBackgroundSubagents } from "@liveagent/adapters/assistantBubble";
+import {
+  subagentDetailActions,
+  useBackgroundSubagents,
+  useBackgroundSubagentTasks,
+} from "@liveagent/adapters/assistantBubble";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   FileText,
   Loader2,
@@ -440,6 +446,8 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
   // 子代理的后台批次不归 managed-process 管，但这个面板是用户找「后台任务」的入口，
   // 至少要把运行中的子代理数量与停止入口摆在这里。
   const background = useBackgroundSubagents();
+  const subagentTasks = useBackgroundSubagentTasks();
+  const [subagentsOpen, setSubagentsOpen] = useState(true);
   const [now, setNow] = useState(() => Date.now());
   const [logProcess, setLogProcess] = useState<ManagedProcessRecord | null>(null);
   const hasRunning = state.processes.some((process) => process.running);
@@ -500,21 +508,76 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
         </div>
       ) : null}
       {background.running > 0 ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {t("projectTools.bgTaskSubagents").replace("{count}", String(background.running))}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={ROW_ACTION_CLASS}
-            disabled={actionsDisabled}
-            onClick={background.stopAll}
-          >
-            <Square className="size-3" />
-            {t("projectTools.bgTaskStopSubagents")}
-          </Button>
+        <div className="shrink-0 border-b border-border/60">
+          <div className="flex items-center gap-2 px-3 py-2">
+            <button
+              type="button"
+              aria-expanded={subagentsOpen}
+              onClick={() => setSubagentsOpen((current) => !current)}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left"
+            >
+              {subagentsOpen ? (
+                <ChevronDown className="size-3 shrink-0 text-muted-foreground/70" />
+              ) : (
+                <ChevronRight className="size-3 shrink-0 text-muted-foreground/70" />
+              )}
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {t("projectTools.bgTaskSubagents").replace("{count}", String(background.running))}
+              </span>
+            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ROW_ACTION_CLASS}
+              disabled={actionsDisabled}
+              onClick={background.stopAll}
+            >
+              <Square className="size-3" />
+              {t("projectTools.bgTaskStopSubagents")}
+            </Button>
+          </div>
+          {subagentsOpen ? (
+            <ul className="max-h-56 overflow-y-auto px-1.5 pb-1.5" data-subagent-task-list="">
+              {subagentTasks.length === 0 ? (
+                <li className="px-2 py-1.5 text-tiny text-muted-foreground/60">
+                  {t("projectTools.bgTaskSubagentsLoading")}
+                </li>
+              ) : (
+                subagentTasks.map((task) => (
+                  <li key={`${task.parentToolCallId}#${task.agentIndex}`}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        subagentDetailActions.open({
+                          agentId: task.agentId,
+                          parentToolCallId: task.parentToolCallId,
+                          agentIndex: task.agentIndex,
+                          index: task.index,
+                          name: task.name,
+                          prompt: task.prompt ?? "",
+                        })
+                      }
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-foreground/[0.04]"
+                    >
+                      <span className="shrink-0 font-mono text-tiny text-muted-foreground/60">
+                        #{task.index}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs text-foreground/85">
+                        {task.name}
+                      </span>
+                      {task.role ? (
+                        <span className="shrink-0 text-tiny text-muted-foreground/60">
+                          {task.role}
+                        </span>
+                      ) : null}
+                      <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground/60" />
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          ) : null}
         </div>
       ) : null}
 
