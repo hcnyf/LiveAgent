@@ -15,9 +15,27 @@ import type { SubagentRole } from "@liveagent/ui/lib/settings";
 export type RoleMatch = {
   role: SubagentRole;
   score: number;
-  /** 命中的强项标签，用于在卡片/状态里解释为什么选它。 */
+  /** 命中的强项标签（或描述关键词），用于在卡片/状态里解释为什么选它。 */
   matchedStrengths: string[];
 };
+
+/**
+ * 把角色描述拆成可用作匹配信号的短语。
+ *
+ * 为什么需要第二路信号：强项是用户手填的标签（"网络搜索/搜图"），而任务提示词是自然
+ * 语言（"核实双色球开奖时间"），两者常常一个字都不重合，于是"没人接活"。描述里往往
+ * 写着更具体的范围（"查询天气、找店、找图"），拆成短语当弱信号能补上这段差距。
+ *
+ * 只取 2–12 字的片段：太短（"的"）会误命中，太长（整句）几乎不可能被包含。
+ */
+export function roleDescriptionKeywords(description: string): string[] {
+  if (!description.trim()) return [];
+  const parts = description
+    .split(/[、，,。.；;：:!！?？/|·\s()（）【】[\]"'“”]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 2 && part.length <= 12);
+  return [...new Set(parts)];
+}
 
 /** 按 id 或显示名解析角色（大小写不敏感，只认启用的）。 */
 export function resolveRoleRef(
@@ -34,8 +52,8 @@ export function resolveRoleRef(
 /**
  * 按强项给任务打分，返回唯一最高分的角色。
  *
- * 计分：名字被点名 +10；每个命中的强项 +3。并列最高分视为"分不清"，返回 undefined
- * ——宁可让主会话自己干，也不要在两个角色之间瞎猜。
+ * 计分：名字被点名 +10；每个命中的强项 +3；每个命中的描述关键词 +1（弱信号）。
+ * 并列最高分视为"分不清"，返回 undefined——宁可让主会话自己干，也不要在两个角色之间瞎猜。
  */
 export function routeRoleByStrengths(
   roles: readonly SubagentRole[] | undefined,
@@ -56,6 +74,16 @@ export function routeRoleByStrengths(
       if (text.includes(tag)) {
         score += 3;
         matchedStrengths.push(strength);
+      }
+    }
+    for (const keyword of roleDescriptionKeywords(role.description)) {
+      // 强项已经命中过同一个词就不重复计分（描述里常把强项再写一遍）。
+      if (matchedStrengths.some((hit) => hit.trim().toLowerCase() === keyword.toLowerCase())) {
+        continue;
+      }
+      if (text.includes(keyword.toLowerCase())) {
+        score += 1;
+        matchedStrengths.push(keyword);
       }
     }
     const name = role.name.trim().toLowerCase();

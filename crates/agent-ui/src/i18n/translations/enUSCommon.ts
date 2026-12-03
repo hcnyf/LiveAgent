@@ -764,6 +764,9 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.tool.subagentProcessEmpty": "No run steps available yet",
   "chat.tool.subagentProcessNoTools": "(no tool calls in this step)",
   "chat.tool.subagentGroup": "Subagent call",
+  "chat.tool.subagentRoleUnmatched": "role not matched — session model",
+  "chat.tool.subagentRoleUnmatchedHint":
+    "The role label did not match any configured role, so this run used the session prompt and model. Fix the role name or pass the role id.",
   "chat.tool.subagentGroupCount": "{count}",
   "chat.subagentBackgroundDoneTitle": "[System] Background subagents finished",
   "chat.subagentResultsTitle": "Background subagent results",

@@ -19,8 +19,12 @@ export type ResolvedSubagentSpec = {
   spec: SubagentSpec;
   existingIdentity?: SubagentIdentity;
   template?: SubagentTemplate;
-  /** 解析到的配置角色（显式点名或强项兜底）。 */
+  /** 解析到的配置角色（显式点名 / 名字命中 / 身份继承 / 强项兜底）。 */
   role?: SubagentRole;
+  /** 角色来自哪一级解析，用于排障与卡片提示。 */
+  roleSource?: "explicit" | "name" | "identity" | "strengths";
+  /** 模型给了角色标签却没匹配到任何配置角色（卡片要说明"跟随主会话模型"）。 */
+  roleUnmatched?: boolean;
   /** 强项兜底命中时带上匹配详情，卡片据此解释“为什么是它”。 */
   roleMatch?: RoleMatch;
 };
@@ -280,16 +284,39 @@ export function parseSubagentBatch(
       }
     }
 
-    // 角色解析：显式点名 → 配置角色；没点名的新 agent → 按强项兜底。
-    // 复用已有身份时不自动改派（续跑被静默换人比"强项没匹配上"更难查）。
-    const explicitRole = resolveRoleRef(options.roles, role);
-    const resolvedRole = existingIdentity
-      ? explicitRole
-        ? { role: explicitRole }
-        : undefined
-      : resolveSubagentRole({ roles: options.roles, roleRef: role, prompt });
+    // 角色解析优先级：显式点名 > name 命中 > 既有身份上的角色 > 强项兜底（仅新身份）。
+    //
+    // 为什么补 name 与 identity 两级：模型经常在续派/并行时不写 role，只写 name
+    // （甚至只复用 id），而身份里明明记着角色。旧实现一律当"没点名"，于是角色的提示词、
+    // 强项与**模型**全部丢失，卡片却仍显示角色名（来自 name/身份）——看起来"角色对了、
+    // 模型不对"，实测就是这么发生的。
+    //
+    // 仍然保留一条约束：复用已有身份时不做强项兜底（续跑被静默换人比"没匹配上"更难查）。
+    const configuredRoles = options.roles ?? [];
+    const explicitRole = resolveRoleRef(configuredRoles, role);
+    const nameRole = explicitRole ? undefined : resolveRoleRef(configuredRoles, name);
+    const identityRole =
+      explicitRole || nameRole
+        ? undefined
+        : resolveRoleRef(configuredRoles, existingIdentity?.role);
+    const autoRole =
+      existingIdentity || explicitRole || nameRole || identityRole
+        ? undefined
+        : resolveSubagentRole({ roles: configuredRoles, roleRef: role, prompt });
+    const resolvedRole = explicitRole
+      ? { role: explicitRole, source: "explicit" as const }
+      : nameRole
+        ? { role: nameRole, source: "name" as const }
+        : identityRole
+          ? { role: identityRole, source: "identity" as const }
+          : autoRole
+            ? { role: autoRole.role, source: "strengths" as const, match: autoRole.match }
+            : undefined;
     const effectiveRole = resolvedRole?.role;
+    const roleSource = resolvedRole?.source;
     const roleMatch = resolvedRole && "match" in resolvedRole ? resolvedRole.match : undefined;
+    // 只有在"确实配了角色表"时才提示未匹配：没配置角色的用户写自由文本 role 是正常用法。
+    const roleUnmatched = Boolean(role?.trim() && !effectiveRole && configuredRoles.length > 0);
 
     const rawMode = optionalString(entry.mode);
     let mode: SubagentMode;
@@ -390,6 +417,8 @@ export function parseSubagentBatch(
       existingIdentity,
       template,
       role: effectiveRole,
+      roleSource,
+      roleUnmatched,
       roleMatch,
     });
   }

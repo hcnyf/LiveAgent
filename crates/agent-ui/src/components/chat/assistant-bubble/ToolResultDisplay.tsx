@@ -10,6 +10,7 @@ import {
   ToolSurfaceLabel,
 } from "@liveagent/ui/components/chat/ToolSurfaces";
 import { Markdown } from "@liveagent/ui/components/Markdown";
+import { useLocale } from "@liveagent/ui/i18n/index";
 import {
   type BrowserResultDetails,
   type DeleteResultDetails,
@@ -524,9 +525,9 @@ export function ToolResultDisplay({
   result: ToolResultMessage;
   readOnly?: boolean;
 }) {
+  const { t } = useLocale();
   const kind = getBuiltinResultKind(result);
-  const text = extractResultText(result);
-  // `display: false` 的 Image 结果只在模型侧可见，UI 不画图（正文摘要仍保留）。
+  const text = extractResultText(result); // `display: false` 的 Image 结果只在模型侧可见，UI 不画图（正文摘要仍保留）。
   const images = isHiddenDisplayImage(result) ? [] : getToolResultImages(result);
   const isShellSessionTool =
     item.toolCall.name === "Bash" ||
@@ -1059,8 +1060,19 @@ export function ToolResultDisplay({
               {agentDisplayName}
             </div>
             {agent.role ? (
-              <div className="text-xs font-medium leading-1p55 text-foreground/78">
-                <span className="text-muted-foreground">role</span> {agent.role}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium leading-1p55 text-foreground/78">
+                <span>
+                  <span className="text-muted-foreground">role</span> {agent.role}
+                </span>
+                {agent.roleUnmatched ? (
+                  <span
+                    className="rounded bg-amber-500/15 px-1.5 py-0.5 text-tiny font-normal text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"
+                    data-subagent-role-unmatched=""
+                    title={t("chat.tool.subagentRoleUnmatchedHint")}
+                  >
+                    {t("chat.tool.subagentRoleUnmatched")}
+                  </span>
+                ) : null}
               </div>
             ) : null}
             {agentTask ? (

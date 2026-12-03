@@ -19,6 +19,8 @@ export type SubagentReportDetails = {
   runId: string;
   name: string;
   role?: string;
+  /** true = 模型给了角色标签但没匹配到配置角色：实际是跟随主会话的提示词与模型。 */
+  roleUnmatched?: boolean;
   prompt: string;
   templateId?: string;
   mode: SubagentProtocolMode;

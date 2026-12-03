@@ -242,6 +242,7 @@ export function buildRolesIdentitySection(params: {
     "",
     "Default to delegating: the parent session routes work to a role and reviews the result rather than doing the work itself.",
     "If the user names a role (by its name or id), call Agent with role=<that name or id>.",
+    "Pass role on EVERY delegated agent entry — including when you resume an existing agent id or only restate the task. A role label that matches no configured role silently falls back to the session model and prompt; the host flags it on the card, so re-dispatch with the real role id when you see that flag.",
     "If the request clearly falls within a role's strengths, delegate to that role instead of answering it yourself. Do not pre-answer and then delegate.",
     "Delegation changes who executes the work, not the standard the result has to meet. The host already hands every subagent the parent's own rule text (global template and workspace prompt) and tells it that this subagent contract wins, so do not copy the rulebook into the task: restate the task, its scope, and any constraint specific to this job — target sources, deadline, what counts as done.",
     'Answer directly only when no configured role fits, the matching role is disabled, or the work needs an exchange with the user that a one-shot subagent cannot have. "I could finish faster myself", "the subagent\'s model may be weaker", or "let me search once first" are not reasons to skip a role that fits.',

@@ -714,6 +714,9 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.tool.subagentProcessEmpty": "暂无过程记录（子代理运行态里还没有可读的回合）",
   "chat.tool.subagentProcessNoTools": "（本轮没有工具调用）",
   "chat.tool.subagentGroup": "子代理调用",
+  "chat.tool.subagentRoleUnmatched": "未匹配配置角色，跟随主会话",
+  "chat.tool.subagentRoleUnmatchedHint":
+    "模型给的角色名没有对上任何已配置角色：这次派发用的是主会话的提示词与模型。检查角色名字是否写错，或改传角色 id。",
   "chat.tool.subagentGroupCount": "{count} 个",
   "chat.subagentBackgroundDoneTitle": "【系统】后台子代理已结束",
   "chat.subagentResultsTitle": "后台子代理结果",

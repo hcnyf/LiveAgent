@@ -83,6 +83,8 @@ export type SubagentRunRequest = {
   template?: SubagentTemplate;
   /** 配置角色：提示词与模型来自角色表。 */
   role?: SubagentRole;
+  /** 模型给了角色标签但没匹配到配置角色（报告里要标出来，别让人以为角色生效了）。 */
+  roleUnmatched?: boolean;
   parentToolCallId: string;
   index: number;
   total: number;
@@ -256,6 +258,8 @@ export async function executeSubagentRun(
     runId,
     name: identity.name,
     role: identity.role,
+    // 角色标签没匹配到配置角色：卡片据此提示「跟随主会话模型」，避免再次被名字骗过去。
+    roleUnmatched: request.roleUnmatched === true ? true : undefined,
     prompt: spec.prompt,
     templateId: spec.templateId,
     // 隔离模式不可用时会降级成只读：报告里的 mode 必须是「实际怎么跑的」，
