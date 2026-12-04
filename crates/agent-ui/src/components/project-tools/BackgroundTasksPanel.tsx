@@ -495,7 +495,9 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    // select-text：桌面外壳全局关了文本选择，这个面板里的命令、PID、路径、子代理名
+    // 都是要能选中复制的诊断信息，所以整块重新打开。
+    <div className="flex h-full min-h-0 select-text flex-col">
       {actionsDisabled ? (
         <div
           className={cn(
@@ -546,9 +548,25 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
               ) : (
                 subagentTasks.map((task) => (
                   <li key={`${task.parentToolCallId}#${task.agentIndex}`}>
-                    <button
-                      type="button"
-                      onClick={() =>
+                    {/* 不能用 <button>：浏览器 UA 样式让按钮里的文字永远选不中，
+                        而这行正好是要复制的「谁在跑什么」。用 role=button 保留键盘可达，
+                        并在拖选文本时不触发打开详情。 */}
+                    {/* biome-ignore lint/a11y/useSemanticElements: 这里必须避开 <button>，否则行内文字无法选中复制 */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      data-subagent-task-row=""
+                      onClick={(event) => {
+                        // 只有「选中的就是这一行」时才拦：页面别处的选区不该让点击失灵。
+                        const selection = window.getSelection();
+                        if (
+                          selection &&
+                          !selection.isCollapsed &&
+                          selection.anchorNode &&
+                          event.currentTarget.contains(selection.anchorNode)
+                        ) {
+                          return;
+                        }
                         subagentDetailActions.open({
                           agentId: task.agentId,
                           parentToolCallId: task.parentToolCallId,
@@ -556,9 +574,21 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
                           index: task.index,
                           name: task.name,
                           prompt: task.prompt ?? "",
-                        })
-                      }
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-foreground/[0.04]"
+                        });
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        subagentDetailActions.open({
+                          agentId: task.agentId,
+                          parentToolCallId: task.parentToolCallId,
+                          agentIndex: task.agentIndex,
+                          index: task.index,
+                          name: task.name,
+                          prompt: task.prompt ?? "",
+                        });
+                      }}
+                      className="flex w-full cursor-pointer select-text items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
                       <span className="shrink-0 font-mono text-tiny text-muted-foreground/60">
                         #{task.index}
@@ -572,7 +602,7 @@ export const BackgroundTasksPanel = memo(function BackgroundTasksPanel(
                         </span>
                       ) : null}
                       <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground/60" />
-                    </button>
+                    </div>
                   </li>
                 ))
               )}
