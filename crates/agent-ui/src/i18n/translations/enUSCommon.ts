@@ -563,8 +563,9 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.queue.fileCount": "{count} attachments",
   // Prompt clarify panel (opened from the composer toolbar button)
   "chat.clarify.title": "Clarify prompt",
-  "chat.clarify.buttonDisabled": "Type a draft prompt first",
+  "chat.clarify.buttonDisabled": "Type a draft, or finish one conversation turn first",
   "chat.clarify.draftLabel": "Draft",
+  "chat.clarify.fromContext": "From the previous turn",
   "chat.clarify.tabFallback": "Question",
   "chat.clarify.roundLabel": "Round {round}",
   "chat.clarify.progress": "{answered}/{total} answered",

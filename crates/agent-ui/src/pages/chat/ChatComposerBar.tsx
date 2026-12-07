@@ -363,6 +363,13 @@ export type ChatComposerBarProps = {
   runClarifyTurn?: RunClarifyTurn;
   /** 澄清系统提示词附带的轻量工作区信息。 */
   clarifyContext?: ClarifyContext;
+  /**
+   * 输入框为空时，用「上一轮对话」当澄清上下文（返回空串 = 没有可用上下文）。
+   * 宿主读转录：只有它知道上一轮聊了什么。
+   */
+  readClarifyBackground?: () => string;
+  /** 是否存在可用的上一轮上下文：驱动按钮可用态，避免渲染期反复提取全文。 */
+  clarifyBackgroundAvailable?: boolean;
   onHeightChange?: (height: number) => void;
   /**
    * 预留线之上被队列面板、任务进度药丸额外占据的高度（见
@@ -463,6 +470,8 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     onRemoveQueuedTurn,
     runClarifyTurn,
     clarifyContext,
+    readClarifyBackground,
+    clarifyBackgroundAvailable = false,
     onHeightChange,
     onFloatingOverhangChange,
     onCenterOffsetChange,
@@ -928,8 +937,9 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     { onFinal: applyClarifyFinal },
   );
   const clarifyEnabled = Boolean(runClarifyTurn) && hasModels;
-  // composerHasClarifiableText 在空态翻转时已被同步置 false，无需再叠 composerIsEmpty。
-  const clarifyButtonDisabled = !clarifyEnabled || !composerHasClarifiableText;
+  // 空输入框也能用：只要上一轮对话拿得到上下文，就不必先写草稿。
+  const clarifyButtonDisabled =
+    !clarifyEnabled || (!composerHasClarifiableText && !clarifyBackgroundAvailable);
   const handleClarifyToggle = useCallback(() => {
     if (!clarifyEnabled) return;
     if (clarifyOpen) {
@@ -939,15 +949,24 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     }
     const composer = composerRef.current;
     const draftText = composer?.getDraft().textWithoutLargePastes.trim() || "";
-    if (!draftText) {
-      // 谓词失准的兜底（程序化改稿不发 input 事件）：点击时才发现无可澄清
-      // 文本就把按钮翻成禁用并露出禁用 title，不静默吞掉这次点击。
+    // 没有草稿就退回「上一轮对话」：它才是这时候唯一能澄清的输入。
+    const background = draftText ? "" : (readClarifyBackground?.() ?? "").trim();
+    if (!draftText && !background) {
+      // 谓词失准的兜底（程序化改稿不发 input 事件 / 上一轮没有文本回复）：
+      // 点击时才发现无从澄清就把按钮翻成禁用并露出禁用 title，不静默吞掉这次点击。
       setComposerHasClarifiableText(false);
       return;
     }
     setClarifyOpen(true);
-    clarifySession.start(draftText);
-  }, [clarifyEnabled, clarifyOpen, composerRef, clarifySession.start, clarifySession.close]);
+    clarifySession.start(draftText, background ? { background } : undefined);
+  }, [
+    clarifyEnabled,
+    clarifyOpen,
+    composerRef,
+    readClarifyBackground,
+    clarifySession.start,
+    clarifySession.close,
+  ]);
 
   // 切会话时丢弃进行中的澄清（组件按 conversationId 重挂载，保险起见也显式关）。
   // biome-ignore lint/correctness/useExhaustiveDependencies(conversationId): conversationId 是触发信号：effect 体不读它，但会话切换正是靠它重跑以丢弃进行中的澄清。

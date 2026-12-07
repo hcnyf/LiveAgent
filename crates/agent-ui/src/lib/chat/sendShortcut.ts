@@ -20,6 +20,10 @@ export function shouldSendOnEnter(
   event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean },
   shortcut: SendShortcut,
 ): boolean {
+  // Shift / Alt+Enter 一直是换行。
   if (event.shiftKey || event.altKey) return false;
-  return shortcut === "enter" || event.ctrlKey || event.metaKey;
+  // Ctrl / Cmd+Enter 也是换行——除非用户把发送键改成了 Ctrl+Enter。
+  // （旧实现里 "enter" 模式把 Ctrl+Enter 当发送，和「只按回车发送」的直觉冲突。）
+  if (event.ctrlKey || event.metaKey) return shortcut === "ctrlEnter";
+  return shortcut === "enter";
 }

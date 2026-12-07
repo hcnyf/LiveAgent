@@ -207,6 +207,7 @@ import { createTauriTunnelClient } from "../lib/tunnels/tauriTunnelClient";
 import { tauriWorkspaceActivityClient } from "../lib/workspace-activity/tauriWorkspaceActivityClient";
 import type { ChatPageProps } from "./chat/chatPageTypes";
 import { asErrorMessage } from "./chat/chatPageUtils";
+import { useReadClarifyBackground } from "./chat/composer/useClarifyBackground";
 import { useComposerHistoryPrompts } from "./chat/composer/useComposerHistoryPrompts";
 import type {
   ConversationControllerActions,
@@ -526,6 +527,8 @@ function ChatPageContent(props: ChatPageProps) {
     [conversationState],
   );
   const loadComposerHistoryPrompts = useComposerHistoryPrompts(transcriptItems);
+  // 「输入框为空也能澄清」：宿主从转录里取上一轮对话（点击时才读，渲染期零成本）。
+  const readClarifyBackground = useReadClarifyBackground(transcriptItems);
   const {
     activeConversationView,
     setActiveConversationView,
@@ -2629,6 +2632,8 @@ function ChatPageContent(props: ChatPageProps) {
           ? getConversationClarifyRunner(currentConversationId)
           : undefined,
         clarifyContext: { workdir: displayedConversationWorkdir },
+        readClarifyBackground,
+        clarifyBackgroundAvailable: hasConversationReply,
         onRemovePendingUpload: removePendingUpload,
         onRunQueuedTurnNow: runQueuedTurnNow,
         onMoveQueuedTurnUp: moveQueuedTurnUp,
@@ -2662,6 +2667,7 @@ function ChatPageContent(props: ChatPageProps) {
       handleSend,
       handleSttError,
       handleWorktreeRemoved,
+      hasConversationReply,
       hasModels,
       importReadableFiles,
       isAgentDevExecutionMode,
@@ -2681,6 +2687,7 @@ function ChatPageContent(props: ChatPageProps) {
       onOpenSettings,
       pickReadableFiles,
       pickWorkspaceFolder,
+      readClarifyBackground,
       removePendingUpload,
       removeQueuedTurn,
       renderedConversationView,

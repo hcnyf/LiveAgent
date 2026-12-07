@@ -498,6 +498,13 @@ export function ClarifyPanel(props: ClarifyPanelProps) {
                 {state.draftText}
               </span>
             </div>
+          ) : state.fromContext ? (
+            // 空输入框模式：没有草稿可展示，明确告诉用户澄清的输入是上一轮对话。
+            <div className="rounded-xl bg-primary/10 px-2.5 py-1.5">
+              <span className="text-tiny font-medium uppercase tracking-wide text-muted-foreground/70">
+                {t("chat.clarify.fromContext")}
+              </span>
+            </div>
           ) : null}
 
           {state.rounds.map((round, roundIndex) =>

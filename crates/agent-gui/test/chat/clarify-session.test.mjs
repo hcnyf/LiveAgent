@@ -366,3 +366,40 @@ test("throwing onFinal does not clobber the committed done state", async () => {
   assert.equal(s.status, "done");
   assert.equal(s.error, null);
 });
+
+test("an empty draft seeds the session from the previous turn", async () => {
+  const seenInputs = [];
+  const runTurn = async (messages) => {
+    seenInputs.push(messages);
+    return FINAL;
+  };
+  const session = mod.createClarifySessionCore(runTurn, { onFinal: () => {} });
+  await session.start("", {
+    background: "<user>\n上一句\n</user>\n\n<assistant>\n上一答\n</assistant>",
+  });
+
+  const state = session.getState();
+  assert.equal(state.draftText, "", "panel keeps the real draft (empty)");
+  assert.equal(state.fromContext, true);
+  assert.equal(state.status, "done");
+
+  const sent = seenInputs[0];
+  const userMessage = sent.find((message) => message.role === "user");
+  // 种子消息带标记 + 上下文原文，系统提示词据此知道「没有草稿」。
+  assert.match(userMessage.content, /^\[CLARIFY_CONTEXT\]/);
+  assert.match(userMessage.content, /上一答/);
+  assert.match(sent[0].content, /Empty-draft mode/);
+});
+
+test("a real draft keeps the original shape (no context marker)", async () => {
+  const seenInputs = [];
+  const runTurn = async (messages) => {
+    seenInputs.push(messages);
+    return FINAL;
+  };
+  const session = mod.createClarifySessionCore(runTurn, { onFinal: () => {} });
+  await session.start("把这段草稿写清楚");
+  assert.equal(session.getState().fromContext, false);
+  const userMessage = seenInputs[0].find((message) => message.role === "user");
+  assert.equal(userMessage.content, "把这段草稿写清楚");
+});

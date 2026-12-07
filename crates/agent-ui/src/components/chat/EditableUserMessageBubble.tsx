@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "../../i18n";
+import { readSendShortcut, shouldSendOnEnter } from "../../lib/chat/sendShortcut";
 import {
   type PendingUploadedFile,
   splitUserAttachmentsForDisplay,
@@ -135,7 +136,15 @@ export const EditableUserMessageBubble = memo(function EditableUserMessageBubble
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             onCancel();
+            return;
           }
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          // 与输入框同一套发送键：Enter 发送（或设置里的 Ctrl+Enter），
+          // Shift / Ctrl / Cmd+Enter 一律换行——交给 textarea 的默认行为。
+          if (!shouldSendOnEnter(event, readSendShortcut())) return;
+          event.preventDefault();
+          if (!canSubmit) return;
+          onSubmit(draftText.trim(), draftAttachments);
         }}
       />
       <div className="mt-2 flex justify-end gap-2">

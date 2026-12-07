@@ -517,8 +517,9 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.queue.fileCount": "{count} 个附件",
   // 提示词澄清面板（输入框旁的按钮唤起）
   "chat.clarify.title": "澄清提示词",
-  "chat.clarify.buttonDisabled": "请先输入提示词草稿",
+  "chat.clarify.buttonDisabled": "请先输入草稿，或先完成一轮对话",
   "chat.clarify.draftLabel": "草稿",
+  "chat.clarify.fromContext": "根据上一轮对话",
   "chat.clarify.tabFallback": "问题",
   "chat.clarify.roundLabel": "第 {round} 轮澄清",
   "chat.clarify.progress": "已回答 {answered}/{total}",

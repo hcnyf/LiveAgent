@@ -1659,7 +1659,10 @@ export const MentionComposer = memo(
             setHighlightIdx((p) => (p - 1 + suggestions.length) % suggestions.length);
             return;
           }
-          if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+          if (
+            e.key === "Tab" ||
+            (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey)
+          ) {
             e.preventDefault();
             if (suggestions[highlightIdx]) {
               selectSuggestion(suggestions[highlightIdx]);

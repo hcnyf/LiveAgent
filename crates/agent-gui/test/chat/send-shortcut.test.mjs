@@ -48,12 +48,15 @@ test.beforeEach(() => {
   lineBreaks = 0;
   window.localStorage.clear();
 });
-test("default Enter sends and Shift+Enter inserts a line break", async () => {
+test("default Enter sends while Shift+Enter and Ctrl/Cmd+Enter insert a line break", async () => {
   assert.equal(readSendShortcut(), "enter");
   await enter();
   await enter({ shiftKey: true });
+  // 回归点：旧实现把 Ctrl/Cmd+Enter 也当发送，和「只按回车发送」的直觉冲突。
+  await enter({ ctrlKey: true });
+  await enter({ metaKey: true });
   assert.equal(sends, 1);
-  assert.equal(lineBreaks, 1);
+  assert.equal(lineBreaks, 3);
 });
 test("Ctrl+Enter preference changes the mounted editor immediately and supports Command+Enter", async () => {
   writeSendShortcut("ctrlEnter");

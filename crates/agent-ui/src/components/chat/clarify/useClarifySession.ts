@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   buildClarifyAnswersMessage,
+  buildClarifyBackgroundSeed,
   buildClarifyMessages,
   CLARIFY_FORCE_FINAL_INSTRUCTION,
   CLARIFY_MAX_ROUNDS,
@@ -32,6 +33,8 @@ export type ClarifySessionState = {
   error: string | null;
   roundCount: number;
   finalText: string | null;
+  /** true = 本次会话从「上一轮对话」接续（输入框为空模式），draftText 可能为空。 */
+  fromContext: boolean;
 };
 
 export const EMPTY_CLARIFY_SESSION_STATE: ClarifySessionState = {
@@ -42,13 +45,18 @@ export const EMPTY_CLARIFY_SESSION_STATE: ClarifySessionState = {
   error: null,
   roundCount: 0,
   finalText: null,
+  fromContext: false,
 };
 
 export type ClarifySessionCore = {
   getState(): ClarifySessionState;
   /** 外部（React useSyncExternalStore）订阅状态变化；返回退订函数。 */
   subscribe(listener: () => void): () => void;
-  start(draftText: string): Promise<void>;
+  /**
+   * 开始一次澄清会话。
+   * `options.background`：输入框为空时用「上一轮对话」接续，而不是从草稿开始。
+   */
+  start(draftText: string, options?: { background?: string }): Promise<void>;
   /** 提交当前轮全部应答；模型据此决定追问下一轮或直接产出终稿。 */
   submitAnswers(answers: ClarifyAnswer[]): Promise<void>;
   /** 就按已有回答（含当前轮的部分选择）直接生成终稿，不再等待剩余问题。 */
@@ -183,12 +191,21 @@ export function createClarifySessionCore(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    start(draftText) {
+    start(draftText, options) {
       // 新会话重置消息与轮次；代际递增与在途请求中止统一由 ask() 负责。
-      sessionMessages = [{ role: "user", content: draftText }];
+      // 输入框为空时用上一轮对话接续：种子消息里带上 [CLARIFY_CONTEXT] 标记，
+      // 系统提示词据此把「没有草稿」与「有草稿」区分开。
+      const background = options?.background?.trim() ?? "";
+      sessionMessages = [
+        { role: "user", content: buildClarifyBackgroundSeed({ draftText, background }) },
+      ];
       rounds = [];
       roundCount = 0;
-      setState({ ...EMPTY_CLARIFY_SESSION_STATE, draftText });
+      setState({
+        ...EMPTY_CLARIFY_SESSION_STATE,
+        draftText,
+        fromContext: background.length > 0,
+      });
       return ask();
     },
     submitAnswers(answers) {
@@ -248,7 +265,7 @@ export function useClarifySession(
   callbacks: { onFinal: (text: string) => void },
 ): {
   state: ClarifySessionState;
-  start: (draftText: string) => void;
+  start: (draftText: string, options?: { background?: string }) => void;
   submitAnswers: (answers: ClarifyAnswer[]) => void;
   generateNow: (answers?: ClarifyAnswer[]) => void;
   retry: () => void;
@@ -278,7 +295,10 @@ export function useClarifySession(
   const state = useSyncExternalStore(subscribe, core.getState);
 
   // 动作返回 void：错误已由 core 落进 state.error，Promise 无需调用方续接。
-  const start = useCallback((draftText: string) => void core.start(draftText), [core]);
+  const start = useCallback(
+    (draftText: string, options?: { background?: string }) => void core.start(draftText, options),
+    [core],
+  );
   const submitAnswers = useCallback(
     (answers: ClarifyAnswer[]) => void core.submitAnswers(answers),
     [core],

@@ -13,6 +13,11 @@ import type {
 export const CLARIFY_QUESTIONS_MARKER = "[CLARIFY_QUESTIONS]";
 export const CLARIFY_FINAL_MARKER = "[CLARIFY_FINAL]";
 export const CLARIFY_ANSWERS_MARKER = "[CLARIFY_ANSWERS]";
+/**
+ * 「输入框为空」模式的开头标记：会话不是从草稿开始，而是从上一轮对话接续。
+ * 系统提示词据此区分两种输入，避免把上下文说明本身写进终稿。
+ */
+export const CLARIFY_BACKGROUND_MARKER = "[CLARIFY_CONTEXT]";
 
 /** 超过硬上限后前端强制注入终稿指令，防止 LLM 无限追问（设计文档「错误处理」）。 */
 export const CLARIFY_MAX_ROUNDS = 3;
@@ -194,6 +199,8 @@ export function buildClarifySystemPrompt(context?: ClarifyContext): string {
     "",
     `FORM 2 - final prompt. First line is exactly "${CLARIFY_FINAL_MARKER}", followed by the full optimized prompt as plain text (no JSON, no surrounding explanations). It must be a single ready-to-send message in the user's language, incorporating the draft and every answer given so far.`,
     "",
+    `Empty-draft mode: when the user message starts with "${CLARIFY_BACKGROUND_MARKER}", there is no draft - it carries the tail of the ongoing conversation instead. Infer what I most plausibly want to do NEXT from that conversation, ask only what you genuinely need, and produce the final prompt for that next step. Never copy the note or the transcript verbatim into the final prompt.`,
+    "",
     "Rules:",
     '- Focus on: purpose (what outcome they want), constraints (tech/scope/style), and success criteria (what "done" looks like).',
     "- Never re-ask what the draft or earlier answers already make clear.",
@@ -206,6 +213,34 @@ export function buildClarifySystemPrompt(context?: ClarifyContext): string {
 
 /** 「直接生成」/轮数超限时注入的用户指令：绕过剩余提问直接出终稿。 */
 export const CLARIFY_FORCE_FINAL_INSTRUCTION = `请直接输出最终优化后的提示词：回复以 ${CLARIFY_FINAL_MARKER} 开头，不要再提问。`;
+
+/**
+ * 空输入框模式的种子消息：把「上一轮对话」当上下文交给澄清模型，由它推断用户接下来
+ * 最可能想做什么，问完再给出可直接发送的提示词。
+ *
+ * 为什么要包一层说明而不是直接把对话当草稿：澄清协议的输入语义是「用户写了一句粗糙的
+ * 草稿」，直接塞对话会让模型把整段历史当成要改写的内容；显式标注后，提示词里已经写了
+ * 「不要把这段说明或对话原文抄进终稿」。
+ */
+export function buildClarifyBackgroundSeed(params: {
+  draftText: string;
+  background: string;
+}): string {
+  const draft = params.draftText.trim();
+  const background = params.background.trim();
+  if (!background) return draft;
+  return [
+    CLARIFY_BACKGROUND_MARKER,
+    "The input box is empty. Instead of a draft, here is the tail of the conversation so far.",
+    "<conversation>",
+    background,
+    "</conversation>",
+    draft ? `Draft typed so far: ${draft}` : "",
+    "Infer what I most plausibly want to do next from this conversation, ask only what you genuinely need, then produce the ready-to-send prompt for that next step. Never quote this note or the transcript back into the final prompt.",
+  ]
+    .filter((line) => line.length > 0)
+    .join("\n");
+}
 
 /** 完整 LLM 输入：system 前置 + 会话消息。 */
 export function buildClarifyMessages(
