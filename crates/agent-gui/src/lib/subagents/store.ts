@@ -81,6 +81,17 @@ export type SubagentConversationStore = {
   getLatestRun: (agentId: string) => SubagentRunSummary | undefined;
   upsertIdentity: (identity: SubagentIdentity) => Promise<SubagentIdentity>;
   saveRunState: (input: SubagentPersistRunInput) => Promise<void>;
+  /**
+   * 运行期轻量进度：只刷 counters 与时间戳，不重写整段消息。
+   * 面板在「整轮还没结束」时也能看到轮次/工具数，不至于停在 0 像卡死。
+   */
+  touchRunProgress: (input: {
+    id: string;
+    parentToolCallId: string;
+    agentIndex: number;
+    rounds: number;
+    toolCalls: number;
+  }) => Promise<void>;
   loadRunState: (input: {
     runSummary: SubagentRunSummary;
     systemPrompt: string;
@@ -296,6 +307,25 @@ export function createSubagentConversationStore(params: {
       rememberRunSummary(summary);
       cacheHydrated(input.agentId, input.id, input.state.segments);
       await ipc.saveRun(saveInput);
+    },
+
+    async touchRunProgress(input) {
+      const key = runCallKey(input.parentToolCallId, input.agentIndex);
+      const existing = runsByCall.get(key);
+      if (existing) {
+        // 只增不减：进度更新不可能让 counters 倒退（迟到的旧快照不能覆盖新值）。
+        rememberRunSummary({
+          ...existing,
+          roundCount: Math.max(existing.roundCount, input.rounds),
+          toolCallCount: Math.max(existing.toolCallCount, input.toolCalls),
+          updatedAt: Date.now(),
+        });
+      }
+      await ipc.updateRunProgress({
+        id: input.id,
+        roundCount: input.rounds,
+        toolCallCount: input.toolCalls,
+      });
     },
 
     async loadRunState({ runSummary, systemPrompt, tools }) {

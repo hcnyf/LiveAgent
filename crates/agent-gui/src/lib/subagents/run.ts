@@ -10,6 +10,7 @@ import {
 } from "../chat/conversation/conversationState";
 import { createTurnCancellationFromSignal } from "../chat/conversation/turnCancellation";
 import { runAssistantWithTools } from "../chat/runner/agentRunner";
+import { runWithOverflowRecovery } from "../providers/runtime/overflowRecovery";
 import type { ProviderRuntimeConfig } from "../providers/runtime/types";
 import type { RuntimePlatform } from "../runtimePlatform";
 import type { ProviderId } from "../settings";
@@ -92,6 +93,9 @@ export type SubagentRunRequest = {
   inheritedRules?: string;
   signal?: AbortSignal;
 };
+
+/** 运行期进度落盘的最小间隔：够让面板 2s 内看到轮次/工具数，又不至于写库过密。 */
+const PROGRESS_PERSIST_MIN_INTERVAL_MS = 2_000;
 
 export function buildSubagentRunId(parentToolCallId: string, agentId: string, index: number) {
   const call = sanitizeLabelPart(parentToolCallId, "call");
@@ -229,9 +233,13 @@ export async function executeSubagentRun(
   const schedulePersist = (
     status: SubagentRunStatus,
     view: ConversationViewState,
-    options?: { summary?: string; error?: string; endedAt?: number },
+    options?: { summary?: string; error?: string; endedAt?: number; force?: boolean },
   ) => {
-    if (status === "running" && view.meta.totalMessageCount === lastPersistedMessageCount) {
+    if (
+      !options?.force &&
+      status === "running" &&
+      view.meta.totalMessageCount === lastPersistedMessageCount
+    ) {
       return;
     }
     lastPersistedMessageCount = view.meta.totalMessageCount;
@@ -243,6 +251,32 @@ export async function executeSubagentRun(
       }),
     );
   };
+  /**
+   * 进度落盘：工具一开跑，counters 就变了，但整段持久化要等本轮结束——那段空窗里
+   * 面板一直显示「0 轮 / 0 工具」，看起来像卡死。这里按「计数变化」补写一次最近
+   * 落定的状态（只改 counters 与时间戳，消息内容不变）。
+   */
+  let lastProgressPersistedAt = 0;
+  const persistProgress = () => {
+    if (!persistenceEnabled) return;
+    // 时间节流（2s）：工具密集时不能每个工具都刷一次。
+    const now = Date.now();
+    if (now - lastProgressPersistedAt < PROGRESS_PERSIST_MIN_INTERVAL_MS) return;
+    lastProgressPersistedAt = now;
+    // 只更新 counters（轻量 IPC），不重写整段消息。
+    void env.store
+      .touchRunProgress({
+        id: runId,
+        parentToolCallId: request.parentToolCallId,
+        agentIndex: request.index,
+        rounds,
+        toolCalls,
+      })
+      .catch(() => {
+        // 进度只是展示增强：写不进去不影响运行，下一次轮次边界仍会整段落盘。
+      });
+  };
+
   const flushPersists = async () => {
     while (trackedPersists.length > 0) {
       const pending = trackedPersists.splice(0);
@@ -593,81 +627,103 @@ export async function executeSubagentRun(
     schedulePersist("running", baseState);
 
     // ---- execute ------------------------------------------------------------
-    const result = await runAssistantWithTools({
-      providerId: env.providerId,
-      model: env.model,
-      runtime: env.runtime,
-      runtimePlatform: env.runtimePlatform,
-      context: buildChildRequestContext(baseState),
-      workdir: childWorkdir,
-      additionalRoots: env.additionalRoots,
-      sessionId: subagentSessionId,
-      nativeWebSearch: env.runtime.nativeWebSearchEnabled !== false,
-      tools: childTools,
-      subagentScheduler: env.scheduler,
-      executeToolCall: (childToolCall, childSignal) => {
-        if (!childToolNames.has(childToolCall.name)) {
-          return Promise.resolve(
-            toolErrorResult(
-              childToolCall,
-              `Tool ${childToolCall.name} is not available to delegated subagents in mode=${effectiveMode}.`,
-            ),
-          );
-        }
-        return childExecute(childToolCall, childSignal);
-      },
-      onRequestPrepared: (recipe) => compaction.noteRequest(recipe),
-      onTurnStart: (round) => {
-        rounds = Math.max(rounds, round);
-      },
-      onTextDelta: () => {},
-      onToolExecutionStart: () => {
-        toolCalls += 1;
-      },
-      onBeforeNextTurn: async ({ emittedMessages, runtimeContext, willContinue }) => {
-        const view = appendMessagesToConversation(baseState, emittedMessages);
-        lastView = view;
-        if (!willContinue) {
-          schedulePersist("running", view);
-          return null;
-        }
-        const busUpdateMessage = buildMessageBusUpdateMessage(await renderBusSnapshot());
+    const runAssistantOnce = (state: ConversationViewState) =>
+      runAssistantWithTools({
+        providerId: env.providerId,
+        model: env.model,
+        runtime: env.runtime,
+        runtimePlatform: env.runtimePlatform,
+        context: buildChildRequestContext(state),
+        workdir: childWorkdir,
+        additionalRoots: env.additionalRoots,
+        sessionId: subagentSessionId,
+        nativeWebSearch: env.runtime.nativeWebSearchEnabled !== false,
+        tools: childTools,
+        subagentScheduler: env.scheduler,
+        executeToolCall: (childToolCall, childSignal) => {
+          if (!childToolNames.has(childToolCall.name)) {
+            return Promise.resolve(
+              toolErrorResult(
+                childToolCall,
+                `Tool ${childToolCall.name} is not available to delegated subagents in mode=${effectiveMode}.`,
+              ),
+            );
+          }
+          return childExecute(childToolCall, childSignal);
+        },
+        onRequestPrepared: (recipe) => compaction.noteRequest(recipe),
+        onTurnStart: (round) => {
+          rounds = Math.max(rounds, round);
+          persistProgress();
+        },
+        onTextDelta: () => {},
+        onToolExecutionStart: () => {
+          toolCalls += 1;
+          persistProgress();
+        },
+        onBeforeNextTurn: async ({ emittedMessages, runtimeContext, willContinue }) => {
+          const view = appendMessagesToConversation(baseState, emittedMessages);
+          lastView = view;
+          if (!willContinue) {
+            schedulePersist("running", view);
+            return null;
+          }
+          const busUpdateMessage = buildMessageBusUpdateMessage(await renderBusSnapshot());
 
-        // controller 内部消化非中止失败；用户中止会原样抛出。
-        const compacted = await compaction.compact({
-          trigger: "post-tool",
-          state: view,
-          buildContext: buildChildRequestContext,
-          forkMessages: runtimeContext.messages,
-        });
+          // controller 内部消化非中止失败；用户中止会原样抛出。
+          const compacted = await compaction.compact({
+            trigger: "post-tool",
+            state: view,
+            buildContext: buildChildRequestContext,
+            forkMessages: runtimeContext.messages,
+          });
 
-        if (compacted.outcome !== "compacted") {
-          schedulePersist("running", view);
-          if (!busUpdateMessage) return null;
-          const context = buildChildRequestContext(view);
+          if (compacted.outcome !== "compacted") {
+            schedulePersist("running", view);
+            if (!busUpdateMessage) return null;
+            const context = buildChildRequestContext(view);
+            return {
+              context: { ...context, messages: [...context.messages, busUpdateMessage] },
+              emittedMessages: [...emittedMessages, busUpdateMessage],
+            };
+          }
+
+          const nextState = compacted.state;
+          compactions = compaction.stats.compactionsApplied;
+          baseState = nextState;
+          lastView = nextState;
+          schedulePersist("running", nextState);
+          // 带 bus 刷新时从状态重建：压缩后 segment 为空，bus 消息成为首条 user、bridge
+          // 合入它——不出现连续两条 user，且与下一轮从 view 重建的请求字节一致。
           return {
-            context: { ...context, messages: [...context.messages, busUpdateMessage] },
-            emittedMessages: [...emittedMessages, busUpdateMessage],
+            context: buildChildRequestContext(
+              busUpdateMessage
+                ? appendMessagesToConversation(nextState, [busUpdateMessage])
+                : nextState,
+            ),
+            emittedMessages: busUpdateMessage ? [busUpdateMessage] : [],
           };
-        }
+        },
+        signal,
+      });
 
-        const nextState = compacted.state;
+    // 反应式溢出恢复：与主会话同口径——同样的输入重发必然再溢出，压缩不成就原样抛出。
+    // 子代理此前完全没有这条路径，于是恢复型任务动辄以「超出长度」直接失败。
+    const result = await runWithOverflowRecovery({
+      run: () => runAssistantOnce(baseState),
+      compactForOverflow: async () => {
+        const compactedForOverflow = await compaction.compact({
+          trigger: "overflow",
+          state: baseState,
+          buildContext: buildChildRequestContext,
+        });
+        if (compactedForOverflow.outcome !== "compacted") return false;
         compactions = compaction.stats.compactionsApplied;
-        baseState = nextState;
-        lastView = nextState;
-        schedulePersist("running", nextState);
-        // 带 bus 刷新时从状态重建：压缩后 segment 为空，bus 消息成为首条 user、bridge
-        // 合入它——不出现连续两条 user，且与下一轮从 view 重建的请求字节一致。
-        return {
-          context: buildChildRequestContext(
-            busUpdateMessage
-              ? appendMessagesToConversation(nextState, [busUpdateMessage])
-              : nextState,
-          ),
-          emittedMessages: busUpdateMessage ? [busUpdateMessage] : [],
-        };
+        baseState = compactedForOverflow.state;
+        lastView = baseState;
+        schedulePersist("running", baseState, { force: true });
+        return true;
       },
-      signal,
     });
 
     const finalState = appendMessagesToConversation(baseState, result.emittedMessages);

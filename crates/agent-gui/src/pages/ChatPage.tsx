@@ -304,6 +304,12 @@ const RestorableConversationPaneHost = lazy(async () => ({
   default: (await import("./chat/surfaces/ConversationPaneHost")).RestorableConversationPaneHost,
 }));
 
+/**
+ * 等待「主会话本轮收尾」的上限。旧值是 8s，而长回答很常见就超过 8s——一到点结果就被
+ * 推进消息总线，界面上既没有结果卡片也没有续跑轮，用户只能看到「结果被吞了」。
+ */
+const SUBAGENT_RESULT_TURN_WAIT_MS = 10 * 60_000;
+
 /** dock 里渲染子代理详情：模块级函数，保持 RightDockPanel 的 memo 不被每次渲染击穿。 */
 function renderSubagentTranscriptTab(tab: SubagentDetailTabView) {
   return <SubagentTranscriptPanel tab={tab} />;
@@ -745,10 +751,22 @@ function ChatPageContent(props: ChatPageProps) {
         await deliverViaBus(event);
         return;
       }
-      // 上一轮还没收尾就先等（最多 8s）；等不到或连续被拒就退回消息总线，结果不能丢。
-      const deadline = Date.now() + 8_000;
-      while (isConversationRunning(event.conversationId) && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
+      // 上一轮还没收尾就等着，直到本轮真正结束；只有用户切走或撞到硬上限才退回总线。
+      const deadline = Date.now() + SUBAGENT_RESULT_TURN_WAIT_MS;
+      while (
+        isConversationRunning(event.conversationId) &&
+        currentConversationIdRef.current === event.conversationId &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      if (currentConversationIdRef.current !== event.conversationId) {
+        // 用户切走了：结果写进总线并挂起，切回这个会话时由切换 effect 重新入队。
+        await deliverViaBus(event);
+        const pending = state.deferred.get(event.conversationId) ?? [];
+        pending.push(event);
+        state.deferred.set(event.conversationId, pending);
+        return;
       }
       if (isConversationRunning(event.conversationId) || autoContinueChainRef.current >= 3) {
         await deliverViaBus(event);

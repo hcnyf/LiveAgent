@@ -42,6 +42,13 @@ export type SubagentRunSaveInput = {
   segments: SubagentRunSegmentSaveInput[];
 };
 
+/** 运行期轻量进度：只更新 counters 与时间戳，不重写整段消息。 */
+export type SubagentRunProgressInput = {
+  id: string;
+  roundCount: number;
+  toolCallCount: number;
+};
+
 export type SubagentRunSegmentRecord = SubagentRunSegmentSaveInput & {
   createdAt: number;
   updatedAt: number;
@@ -108,6 +115,8 @@ export type SubagentStoreIpc = {
   upsertIdentity: (input: SubagentIdentityUpsertInput) => Promise<SubagentIdentity>;
   listIdentities: (input: SubagentIdentityListInput) => Promise<SubagentIdentity[]>;
   saveRun: (input: SubagentRunSaveInput) => Promise<void>;
+  /** 轻量进度：工具开跑/新轮次时刷 counters，避免面板在整轮期间停在 0。 */
+  updateRunProgress: (input: SubagentRunProgressInput) => Promise<void>;
   listRuns: (input: SubagentRunListInput) => Promise<SubagentRunSummary[]>;
   loadRun: (id: string) => Promise<SubagentRunStateRecord | null>;
   pruneRuns: (input: SubagentRunPruneInput) => Promise<SubagentPruneResult>;
@@ -139,6 +148,9 @@ export function createTauriSubagentStoreIpc(): SubagentStoreIpc {
       enqueueRunWrite(input.run.id, async () => {
         await invoke("subagent_run_save", { input });
       }),
+    updateRunProgress: async (input) => {
+      await invoke("subagent_run_progress", { input });
+    },
     listRuns: async (input) =>
       (await invoke<SubagentRunSummary[]>("subagent_run_list", { input })).map(stripNulls),
     loadRun: async (id) => {

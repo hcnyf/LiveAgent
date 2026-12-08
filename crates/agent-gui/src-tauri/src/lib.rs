@@ -79,6 +79,7 @@ macro_rules! app_invoke_handler {
             commands::subagent_store::subagent_identity_upsert,
             commands::subagent_store::subagent_identity_list,
             commands::subagent_store::subagent_run_save,
+            commands::subagent_store::subagent_run_progress,
             commands::subagent_store::subagent_run_list,
             commands::subagent_store::subagent_run_load,
             commands::subagent_store::subagent_run_prune,

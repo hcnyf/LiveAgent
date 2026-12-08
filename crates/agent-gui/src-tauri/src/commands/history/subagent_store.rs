@@ -216,6 +216,14 @@ pub struct SubagentRunLoadInput {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SubagentRunProgressInput {
+    pub id: String,
+    pub round_count: i64,
+    pub tool_call_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SubagentRunPruneInput {
     pub parent_conversation_id: String,
     pub keep_parent_tool_call_ids: Vec<String>,
@@ -765,6 +773,37 @@ pub(crate) fn save_subagent_run_sync(
     sync_run_segments(&tx, input.run.id.trim(), &input.segments, now)?;
     tx.commit()
         .map_err(|e| format!("failed to commit subagent run save transaction: {e}"))?;
+    Ok(())
+}
+
+/// 运行期轻量进度：只改 counters 与 updated_at，绝不重写分段。
+///
+/// 为什么单独一条命令：整段 `saveRun` 会重写全部消息（几十到几百 KB），而「第几轮 /
+/// 第几个工具」每 2 秒就可能变一次；用整段写入刷进度既浪费又容易和终态写入抢时序。
+pub(crate) fn update_subagent_run_progress_sync(
+    conn: &Connection,
+    input: &SubagentRunProgressInput,
+) -> Result<(), String> {
+    let id = input.id.trim();
+    if id.is_empty() {
+        return Err("subagent run id must not be empty".to_string());
+    }
+    conn.execute(
+        "
+        UPDATE subagentRun
+        SET round_count = ?2,
+            tool_call_count = ?3,
+            updated_at = ?4
+        WHERE id = ?1
+        ",
+        params![
+            id,
+            input.round_count.max(0),
+            input.tool_call_count.max(0),
+            now_ms()
+        ],
+    )
+    .map_err(|e| format!("failed to update subagent run progress: {e}"))?;
     Ok(())
 }
 
@@ -1539,6 +1578,16 @@ pub async fn subagent_run_save(input: SubagentRunSaveInput) -> Result<(), String
 }
 
 #[tauri::command]
+pub async fn subagent_run_progress(input: SubagentRunProgressInput) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = open_db()?;
+        update_subagent_run_progress_sync(&conn, &input)
+    })
+    .await
+    .map_err(|e| format!("subagent_run_progress join failed: {e}"))?
+}
+
+#[tauri::command]
 pub async fn subagent_run_list(
     input: SubagentRunListInput,
 ) -> Result<Vec<SubagentRunRecord>, String> {
@@ -2252,6 +2301,58 @@ mod tests {
             result.removed_identity_count, 0,
             "identity with a remaining run must survive even if its creating call was pruned"
         );
+    }
+
+    #[test]
+    fn run_progress_updates_counters_without_touching_segments() {
+        let mut conn = open_test_db();
+        save_subagent_run_sync(&mut conn, &sample_save_input("run-progress", "call-p"))
+            .expect("save run");
+        let before: (i64, i64, i64) = conn
+            .query_row(
+                "SELECT round_count, tool_call_count, total_message_count FROM subagentRun WHERE id = 'run-progress'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read run before progress");
+        assert_eq!(before.0, 0);
+        assert_eq!(before.1, 0);
+
+        update_subagent_run_progress_sync(
+            &conn,
+            &SubagentRunProgressInput {
+                id: "run-progress".to_string(),
+                round_count: 3,
+                tool_call_count: 7,
+            },
+        )
+        .expect("update progress");
+
+        let after: (i64, i64, i64) = conn
+            .query_row(
+                "SELECT round_count, tool_call_count, total_message_count FROM subagentRun WHERE id = 'run-progress'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read run after progress");
+        assert_eq!(after.0, 3);
+        assert_eq!(after.1, 7);
+        // 消息统计不受影响：进度只刷 counters，绝不重写分段。
+        assert_eq!(after.2, before.2);
+    }
+
+    #[test]
+    fn run_progress_rejects_empty_ids_and_clamps_negative_counts() {
+        let conn = open_test_db();
+        assert!(update_subagent_run_progress_sync(
+            &conn,
+            &SubagentRunProgressInput {
+                id: "   ".to_string(),
+                round_count: 1,
+                tool_call_count: 1,
+            },
+        )
+        .is_err());
     }
 
     #[test]

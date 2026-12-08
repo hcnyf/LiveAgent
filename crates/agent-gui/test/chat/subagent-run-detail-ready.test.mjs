@@ -307,8 +307,14 @@ test("background results are delivered one at a time, never dropped", () => {
   // 发送被拒不能静默丢弃：先重试，仍然失败才退回消息总线。
   assert.match(page, /attempt < 3 && !sent/);
   assert.match(page, /if \(!sent\) await deliverViaBus\(event\)/);
-  // 上一轮还在跑就先等，再决定续跑还是总线。
-  assert.match(page, /while \(isConversationRunning\(event\.conversationId\)/);
+  // 上一轮还在跑就等它真正结束（不是 8s 后就把结果推进总线），再决定续跑还是总线。
+  assert.match(page, /while \(\s*isConversationRunning\(event\.conversationId\)/);
+  assert.match(page, /SUBAGENT_RESULT_TURN_WAIT_MS/);
+  // 用户切走：写总线 + 挂起，切回来再入队。
+  assert.match(
+    page,
+    /currentConversationIdRef\.current !== event\.conversationId[\s\S]{0,240}state\.deferred\.set\(event\.conversationId/,
+  );
   // 不属于当前会话的结果先挂起：用户切回来时重新入队并开一轮，卡片才会出现。
   assert.match(page, /state\.deferred\.set\(event\.conversationId/);
   assert.match(page, /state\.deferred\.get\(currentConversationId\)/);

@@ -86,6 +86,7 @@ export function createFakeStoreIpc(options = {}) {
   const messages = [];
   const issuedSaves = [];
   const appliedSaves = [];
+  const issuedProgress = [];
   const loadRunIds = [];
   const pruneCalls = [];
   const runWriteQueues = new Map();
@@ -99,6 +100,7 @@ export function createFakeStoreIpc(options = {}) {
     messages,
     issuedSaves,
     appliedSaves,
+    issuedProgress,
     loadRunIds,
     pruneCalls,
     get upsertIdentityCount() {
@@ -169,6 +171,20 @@ export function createFakeStoreIpc(options = {}) {
         });
       runWriteQueues.set(input.run.id, next);
       return next;
+    },
+
+    updateRunProgress(input) {
+      issuedProgress.push(structuredClone(input));
+      const stored = runs.get(input.id);
+      if (stored) {
+        // 与真实命令同语义：只改 counters，不碰分段。
+        stored.run.roundCount = Math.max(stored.run.roundCount ?? 0, input.roundCount ?? 0);
+        stored.run.toolCallCount = Math.max(
+          stored.run.toolCallCount ?? 0,
+          input.toolCallCount ?? 0,
+        );
+      }
+      return Promise.resolve();
     },
 
     async listRuns({ parentConversationId }) {
