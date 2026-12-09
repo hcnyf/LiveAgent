@@ -104,6 +104,9 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
       thinkingOpen={row.live ? entry.thinkingOpen : false}
       isLatestThinking={entry.key === activeThinkingKey}
       traceKey={entry.key}
+      // entry.key 里的轮序号每条回复都从 r1 重新数，光靠它会跨回合/跨会话撞键，
+      // 把上一轮遗留的计时起点算进这一段思考。行键含回答唯一前缀，用它做命名空间。
+      traceKeyPrefix={row.key}
       showTurnStatus={
         row.live && unit.kind === "work-trace" && entry.key === unit.latestToolGroupKey
       }

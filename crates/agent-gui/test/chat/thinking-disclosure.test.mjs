@@ -235,3 +235,34 @@ test("a stale key from an unsettled previous turn restarts instead of inheriting
   assert.equal(resolveThinkingDurationMs(key, true, 200_500, 12), null);
   assert.equal(resolveThinkingDurationMs(key, false, 201_000, 12), 500);
 });
+
+test("a settled value never impersonates a later segment that only mounts inactive", () => {
+  const key = "settled-reuse:r1:thinking-1";
+  assert.equal(resolveThinkingDurationMs(key, true, 1_000, 10), null);
+  assert.equal(resolveThinkingDurationMs(key, true, 1_500, 40), null);
+  assert.equal(resolveThinkingDurationMs(key, false, 2_000, 40), 500);
+  // 同一段被虚拟化卸载后重新挂载：文本长度没变 → 仍然读得到已结算的用时。
+  assert.equal(resolveThinkingDurationMs(key, false, 900_000, 40), 500);
+  // 复用同一个键的下一代只以 inactive 身份出现，文本长度不同 → 不能返回旧用时。
+  assert.equal(resolveThinkingDurationMs(key, false, 900_500, 240), null);
+});
+
+test("a longer first chunk from a reused key cannot inherit the previous turn's start", () => {
+  const key = "grown:r1:thinking-1";
+  assert.equal(resolveThinkingDurationMs(key, true, 1_000, 6), null);
+  // 上一代被卸载、没结算（起点 1s，只出过 6 个字符）；这一代首块就有 600 字符，
+  // 于是「文本变短」判据失效，只能靠间隔判据换代。
+  assert.equal(resolveThinkingDurationMs(key, true, 603_000, 600), null);
+  assert.equal(resolveThinkingDurationMs(key, true, 604_000, 700), null);
+  assert.equal(resolveThinkingDurationMs(key, false, 604_500, 700), 1_000);
+});
+
+test("a pause inside one segment keeps counting from the original start", () => {
+  const key = "pause:r1:thinking-1";
+  assert.equal(resolveThinkingDurationMs(key, true, 1_000, 20), null);
+  // 工具执行 2 分钟后同一段继续出字（不足换代门槛）→ 起点不重置。
+  assert.equal(resolveThinkingDurationMs(key, true, 121_000, 20), null);
+  assert.equal(resolveThinkingDurationMs(key, true, 121_500, 500), null);
+  assert.equal(resolveThinkingDurationMs(key, false, 122_000, 500), 120_500);
+});
+

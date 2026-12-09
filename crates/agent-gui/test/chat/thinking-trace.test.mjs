@@ -39,6 +39,24 @@ test("reasoning renders as expandable disclosures instead of vanishing status te
   assert.match(disclosureSource, /chat\.thinkingProcess/);
 });
 
+test("thinking duration keys are namespaced per reply so turns cannot share a clock", () => {
+  // entry.key 只由「轮序号 + block id」组成，每条回复都从 r1 重新编号 → 计时状态
+  // 会跨回合、跨会话撞键（上一轮遗留的起点被这一轮沿用，于是很快结束的思考显示
+  // 10/19 分钟）。宿主必须给计时键加回合唯一前缀。
+  assert.match(roundContentSource, /traceKeyPrefix\?: string/);
+  assert.match(
+    roundContentSource,
+    /traceKey=\{traceKeyPrefix \? `\$\{traceKeyPrefix\}:\$\{entry\.key\}` : entry\.key\}/,
+  );
+  assert.match(guiBubbleSource, /traceKeyPrefix=\{row\.key\}/);
+  // 工作项走 RoundBlockContent 的单块路径：前缀必须参与拼 key，否则 GUI 这条
+  // 真正的故障路径上 traceKey 会盖掉前缀。
+  assert.match(
+    roundContentSource,
+    /traceKeyPrefix \? `\$\{traceKeyPrefix\}:\$\{traceKey \?\? block\.key\}` : \(traceKey \?\? block\.key\)/,
+  );
+});
+
 test("collapsing the live work trace re-homes the active block below the header", () => {
   assert.match(workTraceSource, /collapsedTail\?: ReactNode/);
   assert.match(workTraceSource, /running && hasDetails && !expanded && collapsedTail/);

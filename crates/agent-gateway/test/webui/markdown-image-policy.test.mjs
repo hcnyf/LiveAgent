@@ -36,9 +36,15 @@ const loader = createWebModuleLoader({
 });
 
 const markdownModule = loader.loadModule("@liveagent/ui/components/Markdown.tsx");
+const imageFallbackModule = loader.loadModule(
+  "@liveagent/ui/components/markdown/MarkdownImageFallback.tsx",
+);
 
 test("webui markdown image syntax also falls back to alt text", () => {
-  const node = markdownModule.markdownComponents.img({
+  // `markdownComponents.img` 现在是远程图渲染器（带 hook，不能当纯函数调用）；
+  // 没有可信地址时的文字降级由 MarkdownImageFallback 承担。
+  assert.equal(typeof markdownModule.markdownComponents.img, "function");
+  const node = imageFallbackModule.MarkdownImageFallback({
     alt: "东门老街",
     title: "深圳夜景",
   });
@@ -49,6 +55,6 @@ test("webui markdown image syntax also falls back to alt text", () => {
   assert.equal(node.props.title, "东门老街");
   assert.equal(node.props.children, "东门老街");
 
-  const empty = markdownModule.markdownComponents.img({});
+  const empty = imageFallbackModule.MarkdownImageFallback({});
   assert.equal(empty, null);
 });

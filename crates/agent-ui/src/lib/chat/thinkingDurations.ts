@@ -12,18 +12,31 @@
 //    **最后一次活跃**而不是结算那一刻。
 // 2. 组件被虚拟化卸载后，可能在很久之后才以 inactive 身份重新挂载；旧实现用
 //    「此刻」减起点，同样得到几十分钟。取最后活跃时间后这个偏差消失。
+//
+// 3. 键会跨代复用（见下面的 STALE_RUN_GAP_MS 注释）。宿主应当给键加回合前缀
+//    （RoundContent 的 traceKeyPrefix）；这里的判定是给「拿不到回合唯一键」的
+//    调用方的兜底，保证旧一代的状态不会冒充新一代的用时。
 
 const MAX_TRACKED_SEGMENTS = 512;
 
 /** 键上次活跃超过这个时长又被激活 = 新的一轮复用了同一个键，重新起表。 */
 const STALE_RUN_GAP_MS = 45_000;
 
+/**
+ * 「文本变长但仍算换代」的间隔门槛：同一段推理在工具执行后继续出字只隔几十秒，
+ * 而换代的键至少来自上一回合，间隔远大于此。取 5 分钟避免把长停顿误判成换代。
+ */
+const REUSE_GROWTH_GAP_MS = 5 * 60_000;
+
+/** 已结算的用时 + 结算时的文本长度（用来确认读的还是同一段推理）。 */
+type SettledDuration = { ms: number; activity?: number };
+
 const startedAt = new Map<string, number>();
 const lastActivityAt = new Map<string, number>();
 const lastActivityValue = new Map<string, number>();
-const settledDurations = new Map<string, number>();
+const settledDurations = new Map<string, SettledDuration>();
 
-function trimOldest(map: Map<string, number>) {
+function trimOldest<V>(map: Map<string, V>) {
   while (map.size > MAX_TRACKED_SEGMENTS) {
     const oldest = map.keys().next().value;
     if (oldest === undefined) return;
@@ -47,22 +60,27 @@ export function resolveThinkingDurationMs(
   activity?: number,
 ): number | null {
   if (active) {
-    // 键会被**跨轮复用**：回合键按轮计数，于是每一轮的第一段思考都叫同一个名字
-    // （如 `r1:thinking-1`）。若该键上一轮已经结算过，必须先丢掉那个陈旧值再重新
-    // 起表——否则这一轮的首次思考不会重新计时，结算时会直接把上一轮测出来的用时
-    // 当成这一轮的（表现为每轮首次思考固定显示同一个错误时长）。
+    // 键会被**跨代复用**：回合键按轮计数，于是每一轮的第一段思考都叫同一个名字
+    // （如 `r1:thinking-1`）。若该键上一代已经结算过，必须先丢掉那个陈旧值再重新
+    // 起表——否则这一代的首次思考不会重新计时，结算时会直接把上一代测出来的用时
+    // 当成这一代的（表现为每轮首次思考固定显示同一个错误时长）。
     settledDurations.delete(key);
 
     const started = startedAt.get(key);
     const last = lastActivityAt.get(key);
     const lastValue = lastActivityValue.get(key);
-    // 同键的上一轮若被虚拟化卸载、从未结算，这里必须重新起表，否则会把上一轮的
-    // 起点算进来（23/43 分钟那种）。带 activity 时用「文本变短了」判断新的一轮
-    // ——推理文本在单轮里只增长；不带 activity 的旧调用退回时间间隔判断。
+    const staleGap = last !== undefined && now - last > STALE_RUN_GAP_MS;
+    const growthGap = last !== undefined && now - last > REUSE_GROWTH_GAP_MS;
+    // 同键的上一代若被虚拟化卸载、从未结算，这里必须重新起表，否则会把上一代的
+    // 起点算进来（23/43 分钟那种）。两种证据：
+    // - 文本变短了：推理文本在一段里只增长，变短只可能是新一代（首块更短）；
+    // - 文本变长但中间隔了很久（>5 分钟）：新一代的首块恰好比上一代长。正在流式
+    //   出字的同一段不会隔这么久，所以不会被打断。
+    // 不带 activity 的旧调用退回时间间隔判断。
     const restartedRun =
       activity !== undefined
-        ? lastValue !== undefined && activity < lastValue
-        : started !== undefined && last !== undefined && now - last > STALE_RUN_GAP_MS;
+        ? lastValue !== undefined && (activity < lastValue || (activity > lastValue && growthGap))
+        : started !== undefined && staleGap;
     if (started === undefined || restartedRun) {
       startedAt.set(key, now);
       trimOldest(startedAt);
@@ -96,8 +114,15 @@ export function resolveThinkingDurationMs(
     startedAt.delete(key);
     lastActivityAt.delete(key);
     lastActivityValue.delete(key);
-    settledDurations.set(key, Math.max(0, endedAt - start));
+    settledDurations.set(key, { ms: Math.max(0, endedAt - start), activity });
     trimOldest(settledDurations);
   }
-  return settledDurations.get(key) ?? null;
+  const settled = settledDurations.get(key);
+  if (!settled) return null;
+  // 键复用的第二种表现：新一代只以 inactive 身份出现（根本没被观测到出字）。
+  // 旧结算值属于上一代，不能被当成这一代的用时（否则一个刚出现的思考块会直接
+  // 顶着上一代测出来的 10/19 分钟）。文本长度是结算那一刻的快照，同一段反复
+  // 重读时它不会变，于是拿它当身份校验：长度不符 = 不是同一段。
+  if (activity === undefined) return settled.ms;
+  return settled.activity === activity ? settled.ms : null;
 }

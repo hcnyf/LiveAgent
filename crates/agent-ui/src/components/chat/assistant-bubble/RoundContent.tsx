@@ -60,6 +60,13 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
   isLatestThinking: boolean;
   /** Transcript-stable entry key; block ids alone repeat across rounds. */
   traceKey?: string;
+  /**
+   * 回合唯一前缀（宿主的 assistant 行键）：entry.key 只由「轮序号 + block id」组成，
+   * 每条回复都会重新从 `r1:thinking-1` 开始编号，于是不同回合、不同会话会把同一段
+   * 思考的计时键撞在一起（上一轮遗留的起点被这一轮沿用 → 显示 10/19 分钟那种）。
+   * 传入后计时键变成 `<prefix>:<entry.key>`，回合/会话之间不再互相污染。
+   */
+  traceKeyPrefix?: string;
   showTurnStatus?: boolean;
   /** 这一段之后模型还没有写出东西（活回合的尾巴）；工具批次据此默认展开。 */
   activeWorkTail?: boolean;
@@ -86,6 +93,7 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
     thinkingOpen,
     isLatestThinking,
     traceKey,
+    traceKeyPrefix,
     showTurnStatus = false,
     activeWorkTail = false,
     isCurrentWorkEntry = false,
@@ -104,7 +112,9 @@ export const RoundBlockContent = memo(function RoundBlockContent(props: {
     content = redactToolContent ? null : (
       <ThinkingDisclosure
         text={block.text}
-        trackKey={traceKey ?? block.key}
+        trackKey={
+          traceKeyPrefix ? `${traceKeyPrefix}:${traceKey ?? block.key}` : (traceKey ?? block.key)
+        }
         active={Boolean(isLive && thinkingOpen && isLatestThinking)}
         renderMode={renderMode}
         readOnly={readOnly}
@@ -257,6 +267,8 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
   durationMs?: number;
   startedAtMs?: number;
   renderMode?: "streaming" | "static";
+  /** 回合唯一前缀（回合 id / 回答 id）：计时键据此跨回合隔离，见 traceKeyPrefix。 */
+  traceKeyPrefix?: string;
   readOnly?: boolean;
   redactToolContent?: boolean;
   workdir?: string;
@@ -271,6 +283,7 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
     durationMs,
     startedAtMs,
     renderMode = isStreaming ? "streaming" : "static",
+    traceKeyPrefix,
     readOnly = false,
     redactToolContent = false,
     workdir,
@@ -351,7 +364,7 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
       runningToolCallIds={entry.runningToolCallIds}
       thinkingOpen={insideWorkTrace && running ? entry.thinkingOpen : false}
       isLatestThinking={entry.key === activeThinkingKey}
-      traceKey={entry.key}
+      traceKey={traceKeyPrefix ? `${traceKeyPrefix}:${entry.key}` : entry.key}
       showTurnStatus={insideWorkTrace && running && entry.key === latestToolGroupKey}
       activeWorkTail={activeWorkTailKeys.has(entry.key)}
       isCurrentWorkEntry={entry.key === currentWorkEntryKey}
@@ -432,6 +445,8 @@ export const RoundContent = memo(function RoundContent(props: {
   toolStatus?: string | null;
   toolStatusVariant?: "default" | "compaction";
   durationMs?: number;
+  /** 回合唯一前缀（回答 id）：计时键的命名空间，见 AssistantTurnContent。 */
+  traceKeyPrefix?: string;
   runningToolCallIds?: string[];
   thinkingOpen?: boolean;
   renderMode?: "streaming" | "static";
@@ -448,6 +463,7 @@ export const RoundContent = memo(function RoundContent(props: {
     toolStatus,
     toolStatusVariant,
     durationMs,
+    traceKeyPrefix,
     runningToolCallIds,
     thinkingOpen,
     renderMode,
@@ -476,6 +492,7 @@ export const RoundContent = memo(function RoundContent(props: {
       toolStatusVariant={toolStatusVariant}
       durationMs={durationMs}
       renderMode={renderMode}
+      traceKeyPrefix={traceKeyPrefix}
       readOnly={readOnly}
       redactToolContent={redactToolContent}
       workdir={workdir}

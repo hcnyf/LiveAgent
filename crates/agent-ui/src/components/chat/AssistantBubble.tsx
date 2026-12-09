@@ -35,6 +35,8 @@ export const AssistantBubble = memo(function AssistantBubble(props: {
   durationMs?: number;
   /** 运行中回合的起点（epoch ms），见 AssistantWorkTrace.startedAtMs。 */
   startedAtMs?: number;
+  /** 回合唯一前缀（回答 id）：思考计时键的命名空间，见 AssistantTurnContent。 */
+  traceKeyPrefix?: string;
   readOnly?: boolean;
   redactToolContent?: boolean;
   workdir?: string;
@@ -49,6 +51,7 @@ export const AssistantBubble = memo(function AssistantBubble(props: {
     toolStatusVariant,
     durationMs,
     startedAtMs,
+    traceKeyPrefix,
     readOnly = false,
     redactToolContent = false,
     workdir,
@@ -73,6 +76,7 @@ export const AssistantBubble = memo(function AssistantBubble(props: {
           toolStatusVariant={toolStatusVariant}
           durationMs={durationMs}
           startedAtMs={startedAtMs}
+          traceKeyPrefix={traceKeyPrefix}
           readOnly={readOnly}
           redactToolContent={redactToolContent}
           workdir={workdir}

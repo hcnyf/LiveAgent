@@ -1000,6 +1000,7 @@ const GatewayTranscriptListRegion = memo(function GatewayTranscriptListRegion(pr
                   startedAtMs={
                     isLatestLiveStreaming ? findLiveTurnStartTimestamp(rows, rowIndex) : undefined
                   }
+                  traceKeyPrefix={row.key}
                   readOnly={readOnly}
                   redactToolContent={redactToolContent}
                   workdir={workspaceRoot}
