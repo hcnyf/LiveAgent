@@ -87,8 +87,11 @@ import type {
   McpSettings,
   McpTransport,
   MemorySettings,
+  ModelAutoLimit,
+  ModelAutoLimits,
   ModelInputModalitiesOverride,
   ModelInputModality,
+  ModelLimitField,
   ModelLimitsSource,
   NotificationSettings,
   ProjectPromptStrategy,
@@ -1072,7 +1075,9 @@ export function getProviderModelDefaults(
   providerId: ProviderId,
   modelId?: string,
   baseUrl?: string,
-): Pick<ProviderModelConfig, "contextWindow" | "maxOutputToken"> & { source: ModelLimitsSource } {
+): Pick<ProviderModelConfig, "contextWindow" | "maxOutputToken"> & {
+  source: "catalog" | "fallback";
+} {
   const known = getKnownModelLimits(providerId, modelId, baseUrl);
   if (known) return { ...known, source: "catalog" };
 
@@ -1129,6 +1134,112 @@ function normalizeLimitsSource(value: unknown): ModelLimitsSource | undefined {
     : undefined;
 }
 
+export const MODEL_LIMIT_FIELDS: readonly ModelLimitField[] = ["contextWindow", "maxOutputToken"];
+
+const MODEL_LIMIT_FIELD_SOURCE_KEYS = {
+  contextWindow: "contextWindowSource",
+  maxOutputToken: "maxOutputTokenSource",
+} as const satisfies Record<ModelLimitField, keyof ProviderModelConfig>;
+
+// 两字段来源不同、且都不是 user 时，聚合取可信度最低者：fallback 是估算，
+// provider 是某次接口声明，catalog 是目录命中。
+const LIMITS_SOURCE_CONSERVATISM: Record<Exclude<ModelLimitsSource, "user">, number> = {
+  catalog: 0,
+  provider: 1,
+  fallback: 2,
+};
+
+/** 逐字段来源 → 聚合 limitsSource：任一 user 即 user；同源取该值；混合取最保守。 */
+export function aggregateModelLimitsSource(
+  contextWindowSource: ModelLimitsSource | undefined,
+  maxOutputTokenSource: ModelLimitsSource | undefined,
+): ModelLimitsSource | undefined {
+  if (contextWindowSource === "user" || maxOutputTokenSource === "user") return "user";
+  if (!contextWindowSource || !maxOutputTokenSource) {
+    return contextWindowSource ?? maxOutputTokenSource;
+  }
+  return LIMITS_SOURCE_CONSERVATISM[contextWindowSource] >=
+    LIMITS_SOURCE_CONSERVATISM[maxOutputTokenSource]
+    ? contextWindowSource
+    : maxOutputTokenSource;
+}
+
+/**
+ * 读取单个限额字段的来源。逐字段来源缺失（两字段同源或旧记录）时从聚合值
+ * 推导：catalog/provider/fallback 两字段同值，user 两字段都 user。
+ */
+export function getModelLimitFieldSource(
+  model: Pick<ProviderModelConfig, "limitsSource" | "contextWindowSource" | "maxOutputTokenSource">,
+  field: ModelLimitField,
+): ModelLimitsSource | undefined {
+  return model[MODEL_LIMIT_FIELD_SOURCE_KEYS[field]] ?? model.limitsSource;
+}
+
+/**
+ * 写回两字段来源：聚合值总是写；逐字段来源只在两者不同时写（同源时聚合值
+ * 已能无损推导，省掉冗余字段，旧记录形状不变）。
+ */
+export function withModelLimitFieldSources(
+  model: ProviderModelConfig,
+  contextWindowSource: ModelLimitsSource | undefined,
+  maxOutputTokenSource: ModelLimitsSource | undefined,
+): ProviderModelConfig {
+  const next: ProviderModelConfig = { ...model };
+  const aggregate = aggregateModelLimitsSource(contextWindowSource, maxOutputTokenSource);
+  if (aggregate) next.limitsSource = aggregate;
+  else delete next.limitsSource;
+  if (contextWindowSource && maxOutputTokenSource && contextWindowSource !== maxOutputTokenSource) {
+    next.contextWindowSource = contextWindowSource;
+    next.maxOutputTokenSource = maxOutputTokenSource;
+  } else {
+    delete next.contextWindowSource;
+    delete next.maxOutputTokenSource;
+  }
+  return next;
+}
+
+/**
+ * 为缺少「恢复自动」缓存的模型补齐 autoLimits（供应商弹窗里新增/刷新进来的
+ * 模型）。非 user 字段的自动值就是它当前命中的那一层，直接取当前值；只有
+ * user 字段才需要查一次解析链（目录 → 跨供应商 → 兜底）。补齐发生在模型进入
+ * 弹窗状态时，「恢复自动」点击本身只读缓存。
+ */
+export function ensureModelAutoLimits(
+  model: ProviderModelConfig,
+  providerId: ProviderId,
+): ProviderModelConfig {
+  if (model.autoLimits?.contextWindow && model.autoLimits.maxOutputToken) return model;
+  let defaults: ReturnType<typeof getProviderModelDefaults> | undefined;
+  const autoLimits: ModelAutoLimits = { ...model.autoLimits };
+  for (const field of MODEL_LIMIT_FIELDS) {
+    if (autoLimits[field]) continue;
+    const source = getModelLimitFieldSource(model, field);
+    if (source && source !== "user") {
+      autoLimits[field] = { value: model[field], source };
+      continue;
+    }
+    defaults ??= getProviderModelDefaults(providerId, model.id);
+    autoLimits[field] = { value: defaults[field], source: defaults.source };
+  }
+  return { ...model, autoLimits };
+}
+
+/** autoLimits 只活在内存里：离开供应商弹窗（保存）前剥掉，绝不落库。 */
+export function stripModelAutoLimits(model: ProviderModelConfig): ProviderModelConfig {
+  if (!("autoLimits" in model)) return model;
+  const next = { ...model };
+  delete next.autoLimits;
+  return next;
+}
+
+export type NormalizeProviderModelConfigOptions = {
+  /**
+   * 同时算出仅内存的 autoLimits（「恢复自动」缓存）。只给供应商弹窗用；
+   * 设置加载/同步路径不带，保证该字段不会进入持久化数据。
+   */
+  includeAutoLimits?: boolean;
+};
+
 export function normalizeProviderModelConfig(
   input: unknown,
   providerId: ProviderId,
@@ -1138,10 +1249,13 @@ export function normalizeProviderModelConfig(
    * 与测试无需改动。
    */
   kind: ProviderKind = "chat",
+  options: NormalizeProviderModelConfigOptions = {},
 ): ProviderModelConfig | null {
   if (typeof input === "string") {
     const id = input.trim();
-    return id ? createProviderModelConfig(providerId, id) : null;
+    if (!id) return null;
+    const created = createProviderModelConfig(providerId, id);
+    return options.includeAutoLimits ? ensureModelAutoLimits(created, providerId) : created;
   }
 
   const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -1164,30 +1278,31 @@ export function normalizeProviderModelConfig(
   const catalogDefaults = getProviderModelDefaults(providerId, id);
 
   let limits: ModelLimits;
-  let limitsSource: ModelLimitsSource;
+  let fieldSources: Record<ModelLimitField, ModelLimitsSource>;
 
   if (providerDeclared) {
     limits = providerDeclared;
-    limitsSource = "provider";
+    fieldSources = { contextWindow: "provider", maxOutputToken: "provider" };
   } else {
     const storedSource = normalizeLimitsSource(obj.limitsSource);
-    // 退化限额（输出吃满窗口）可能来自坏目录数据落库期或手工配置，读侧统一
-    // 修复；规则与目录生成期同源（normalizeModelLimits），对所有来源一视同仁。
-    const storedLimits = normalizeModelLimits({
+    const storedContextWindowSource = normalizeLimitsSource(obj.contextWindowSource);
+    const storedMaxOutputTokenSource = normalizeLimitsSource(obj.maxOutputTokenSource);
+    const rawStoredLimits = {
       contextWindow: normalizePositiveInteger(obj.contextWindow, catalogDefaults.contextWindow),
       maxOutputToken: normalizePositiveInteger(
         obj.maxOutputToken ?? obj.maxTokens,
         catalogDefaults.maxOutputToken,
       ),
-    });
+    };
+    const storedLimits = normalizeModelLimits(rawStoredLimits);
     const hasStoredNumbers =
       obj.contextWindow != null || obj.maxOutputToken != null || obj.maxTokens != null;
     const fallbackPair = getProviderFallbackLimits(providerId);
 
-    // 存量（无 limitsSource 字段）一次性推断：落库值等于当前目录解析结果→
+    // 存量（无任何来源字段）一次性推断：落库值等于当前目录解析结果→
     // catalog；等于当前供应商兜底常量→fallback（多为跨供应商回查上线前落
-    // 库的坏默认值，下方 catalog/fallback 分支会立即重解析修复）；其余→
-    // user（无法证明不是用户手改的，保守当作用户配置）。
+    // 库的坏默认值，下方按字段重解析会立即修复）；其余→user（无法证明不是
+    // 用户手改的，保守当作用户配置）。推断按整对比较，结果同时作用于两字段。
     const resolvedSource: ModelLimitsSource =
       storedSource ??
       (!hasStoredNumbers
@@ -1200,20 +1315,47 @@ export function normalizeProviderModelConfig(
             ? "fallback"
             : "user");
 
-    if (resolvedSource === "catalog" || resolvedSource === "fallback") {
-      // 加载时按当前目录/兜底重新解析，让目录更新自动传导。
-      limits = {
-        contextWindow: catalogDefaults.contextWindow,
-        maxOutputToken: catalogDefaults.maxOutputToken,
-      };
-      limitsSource = catalogDefaults.source;
-    } else {
-      // provider：供应商实时数据只在“刷新模型列表”那次抓取时存在，加载阶段
-      // 没有这份数据可用，保持落库值。user：永不自动覆盖。两者都原样保留。
-      limits = storedLimits;
-      limitsSource = resolvedSource;
-    }
+    // 按字段决定是否重解析：catalog/fallback 字段按当前目录/兜底重新解析，
+    // 让目录更新自动传导；provider 字段（供应商实时数据只在“刷新模型列表”
+    // 那次抓取时存在，加载阶段没有）与 user 字段（永不自动覆盖）保留落库值。
+    const resolveField = (
+      field: ModelLimitField,
+      storedFieldSource: ModelLimitsSource | undefined,
+    ): [number, ModelLimitsSource] => {
+      const source = storedFieldSource ?? resolvedSource;
+      if (source === "catalog" || source === "fallback") {
+        return [catalogDefaults[field], catalogDefaults.source];
+      }
+      return [rawStoredLimits[field], source];
+    };
+    const [contextWindow, contextWindowSource] = resolveField(
+      "contextWindow",
+      storedContextWindowSource,
+    );
+    const [maxOutputToken, maxOutputTokenSource] = resolveField(
+      "maxOutputToken",
+      storedMaxOutputTokenSource,
+    );
+    // 退化限额（输出吃满窗口）可能来自坏目录数据落库期、手工配置或字段混源
+    // 拼出的组合，读侧统一修复；规则与目录生成期同源（normalizeModelLimits），
+    // 对所有来源一视同仁（目录值本身已满足该规则，重解析的整对不受影响）。
+    limits = normalizeModelLimits({ contextWindow, maxOutputToken });
+    fieldSources = { contextWindow: contextWindowSource, maxOutputToken: maxOutputTokenSource };
   }
+
+  // 「恢复自动」缓存：复用本次已解析的 catalogDefaults，点击时只读不算。
+  // provider 字段的自动值就是落库的供应商声明值；catalog/fallback/user 字段
+  // 取本次加载的目录/兜底解析结果（user 即「忽略用户覆盖后的解析链结果」）。
+  const autoLimitFor = (field: ModelLimitField): ModelAutoLimit =>
+    fieldSources[field] === "provider"
+      ? { value: limits[field], source: "provider" }
+      : { value: catalogDefaults[field], source: catalogDefaults.source };
+  const autoLimits: ModelAutoLimits | undefined = options.includeAutoLimits
+    ? {
+        contextWindow: autoLimitFor("contextWindow"),
+        maxOutputToken: autoLimitFor("maxOutputToken"),
+      }
+    : undefined;
 
   const promptCacheHintMode =
     providerId === "codex" ? normalizePromptCacheHintMode(obj.promptCacheHintMode) : undefined;
@@ -1239,7 +1381,17 @@ export function normalizeProviderModelConfig(
     ...(ownedBy ? { ownedBy } : {}),
     contextWindow: limits.contextWindow,
     maxOutputToken: limits.maxOutputToken,
-    limitsSource,
+    limitsSource:
+      aggregateModelLimitsSource(fieldSources.contextWindow, fieldSources.maxOutputToken) ??
+      catalogDefaults.source,
+    // 逐字段来源只在两字段不同源时写出（同源时由 limitsSource 无损推导）。
+    ...(fieldSources.contextWindow !== fieldSources.maxOutputToken
+      ? {
+          contextWindowSource: fieldSources.contextWindow,
+          maxOutputTokenSource: fieldSources.maxOutputToken,
+        }
+      : {}),
+    ...(autoLimits ? { autoLimits } : {}),
     ...(promptCacheHintMode ? { promptCacheHintMode } : {}),
     // 用户手动的输入模态声明（勾选集合：文本/图片/PDF）；经
     // normalizeInputModalities 归一化后透传（可能过滤非法值/补齐 text/
@@ -1324,6 +1476,7 @@ export function normalizeProviderModelConfigs(
   input: unknown,
   providerId: ProviderId,
   kind: ProviderKind = "chat",
+  options: NormalizeProviderModelConfigOptions = {},
 ): ProviderModelConfig[] {
   if (!Array.isArray(input)) return [];
 
@@ -1331,7 +1484,7 @@ export function normalizeProviderModelConfigs(
   const seen = new Set<string>();
 
   for (const item of input) {
-    const normalized = normalizeProviderModelConfig(item, providerId, kind);
+    const normalized = normalizeProviderModelConfig(item, providerId, kind, options);
     if (!normalized || seen.has(normalized.id)) continue;
     seen.add(normalized.id);
     out.push(normalized);

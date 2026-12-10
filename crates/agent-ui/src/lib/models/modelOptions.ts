@@ -33,6 +33,7 @@ export type ModelOptionsSettings<TProviderType extends string = string> = {
       displayName?: string;
       contextWindow: number;
       limitsSource?: string;
+      contextWindowSource?: string;
       inputModalities?: readonly string[];
     }[];
   }[];
@@ -126,7 +127,8 @@ export function buildModelOptions<TProviderType extends string>(
         reasoning: Boolean(catalog?.thinking),
         vision: (configured?.inputModalities ?? catalog?.inputModalities)?.includes("image"),
         contextWindow:
-          configured?.limitsSource === "fallback"
+          // 只看上下文字段自己的来源（混源时聚合值不代表该字段）。
+          (configured?.contextWindowSource ?? configured?.limitsSource) === "fallback"
             ? catalog?.contextWindow
             : (configured?.contextWindow ?? catalog?.contextWindow),
       });

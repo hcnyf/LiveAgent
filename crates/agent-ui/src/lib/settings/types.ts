@@ -549,6 +549,22 @@ export type PromptCacheHintMode = "auto" | "openai-key" | "openrouter-session" |
  */
 export type ModelLimitsSource = "catalog" | "provider" | "fallback" | "user";
 
+/** 两个限额字段；来源按字段独立记录（见 ProviderModelConfig.contextWindowSource）。 */
+export type ModelLimitField = "contextWindow" | "maxOutputToken";
+
+/** 忽略用户覆盖后，解析链对某个字段给出的值与命中层。 */
+export type ModelAutoLimit = {
+  value: number;
+  source: Exclude<ModelLimitsSource, "user">;
+};
+
+/**
+ * 「恢复自动」读取的缓存：归一化/编辑阶段就算好，点击时只读不算，
+ * 既不重跑目录匹配，也不发网络请求。仅存在于内存（供应商弹窗状态），
+ * 保存前由 stripModelAutoLimits 剥掉，永不落库。
+ */
+export type ModelAutoLimits = Partial<Record<ModelLimitField, ModelAutoLimit>>;
+
 /** 模型输入模态的合法值全集（运行时校验与类型的单一来源）。 */
 export const MODEL_INPUT_MODALITIES = ["text", "image", "pdf"] as const;
 
@@ -573,7 +589,20 @@ export type ProviderModelConfig = {
   ownedBy?: string;
   contextWindow: number;
   maxOutputToken: number;
+  /**
+   * 两字段来源的聚合值，供 mergeFetchedModels / modelOptions 等既有消费点使用：
+   * 任一字段 user → user；两字段同源 → 该来源；混合时取可信度最低者
+   * （catalog > provider > fallback）。
+   */
   limitsSource?: ModelLimitsSource;
+  /**
+   * 逐字段来源。只在两字段来源不同时落库；缺失时从 limitsSource 推导
+   * （旧记录 user 即两字段都 user）。读取统一走 getModelLimitFieldSource。
+   */
+  contextWindowSource?: ModelLimitsSource;
+  maxOutputTokenSource?: ModelLimitsSource;
+  /** 仅内存的「恢复自动」缓存，见 ModelAutoLimits；不得持久化。 */
+  autoLimits?: ModelAutoLimits;
   /** OpenAI 兼容端点的缓存提示协议；缺失时继承供应商设置。 */
   promptCacheHintMode?: PromptCacheHintMode;
   /**

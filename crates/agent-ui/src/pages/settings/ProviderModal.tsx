@@ -2,7 +2,9 @@ import { testProviderUsage, type UsageData } from "@liveagent/app/lib/providers/
 import {
   type CodexRequestFormat,
   type CustomProvider,
+  ensureModelAutoLimits,
   getDefaultUsageQueryConfig,
+  type ModelLimitField,
   normalizeProviderModelConfigs,
   PROVIDER_RETRY_DEFAULT_MAX_RETRIES,
   PROVIDER_RETRY_MAX_RETRIES_LIMITS,
@@ -12,6 +14,7 @@ import {
   type ProviderModelConfig,
   type ProviderRetryPolicy,
   type ReasoningLevel,
+  stripModelAutoLimits,
 } from "@liveagent/app/lib/settings";
 import { useConfirmDialog } from "@liveagent/ui/components/ui/confirm-dialog";
 import { useLocale } from "@liveagent/ui/i18n/index";
@@ -37,6 +40,7 @@ import {
 import {
   applyModelDefaultThinkingLevel,
   applyModelInputModalitiesSelection,
+  applyModelLimitAuto,
   applyModelsActiveState,
   applyModelThinkingLevelToggle,
   applyProviderModelDraft,
@@ -47,6 +51,7 @@ import {
   createUsageQueryDraft,
   detectCodingPlanProvider,
   fetchModelsFromApi,
+  getEditingModelLimitFieldSource,
   getModelInputModalitiesSelection,
   getModelThinkingLevelsSelection,
   getPersistedUsageQueryProviderId,
@@ -185,7 +190,12 @@ function useProviderModalController({
     // **必须带上 providerKind**：生图参数（imageSize/imageQuality/imageCount）只在
     // kind === "image" 时被归一化保留，漏传会以 "chat" 默认值静默清空它们——
     // 于是"打开生图供应商再保存"就把尺寸/质量/张数抹掉了（与 `kind` 同一个白名单陷阱）。
-    normalizeProviderModelConfigs(initialData?.models ?? [], providerType, providerKind),
+    //
+    // includeAutoLimits：顺带缓存每个字段的「恢复自动」值（仅内存，保存前剥掉），
+    // 点击恢复时只读缓存，不重跑目录匹配。
+    normalizeProviderModelConfigs(initialData?.models ?? [], providerType, providerKind, {
+      includeAutoLimits: true,
+    }),
   );
   const [modelOrder, setModelOrder] = useState<string[] | undefined>(() =>
     initialData?.modelOrder ? [...initialData.modelOrder] : undefined,
@@ -479,7 +489,9 @@ function useProviderModalController({
     modelSortTimerRef.current = setTimeout(settleNewModels, NEW_MODEL_SORT_DELAY_MS);
   }
 
-  function commitModelsWithNewRows(nextModels: ProviderModelConfig[]) {
+  function commitModelsWithNewRows(incomingModels: ProviderModelConfig[]) {
+    // 刷新/新增进来的模型补齐「恢复自动」缓存；已有缓存的原样保留。
+    const nextModels = incomingModels.map((model) => ensureModelAutoLimits(model, providerType));
     const newModelIds = findNewModelIds(modelsRef.current, nextModels);
     if (newModelIds.length === 0) {
       setModels(nextModels);
@@ -590,6 +602,31 @@ function useProviderModalController({
     : "auto";
   const canSaveEditingModel =
     editingModelContextWindow !== null && editingModelMaxOutputToken !== null;
+  // 逐字段生效来源：输入框改动未保存也算 user（决定徽标与「恢复自动」按钮）。
+  const editingModelContextWindowSource = editingModel
+    ? getEditingModelLimitFieldSource(
+        editingModel.model,
+        "contextWindow",
+        editingModelContextWindow,
+      )
+    : undefined;
+  const editingModelMaxOutputTokenSource = editingModel
+    ? getEditingModelLimitFieldSource(
+        editingModel.model,
+        "maxOutputToken",
+        editingModelMaxOutputToken,
+      )
+    : undefined;
+
+  // 「恢复自动」：只读 autoLimits 缓存，单字段回落，另一字段的输入保持不动。
+  function restoreEditingModelLimitAuto(field: ModelLimitField) {
+    setEditingModel((prev) => {
+      if (!prev) return prev;
+      const model = applyModelLimitAuto(prev.model, field);
+      if (model === prev.model) return prev;
+      return { ...prev, model, [field]: String(model[field]) };
+    });
+  }
 
   function setEditingModelInputModalities(selection: ModelInputModalitiesSelection) {
     setEditingModel((prev) =>
@@ -779,6 +816,7 @@ function useProviderModalController({
       setCustomUsageQueryConfirmed(true);
     }
     const nextApiKey = apiKeyIsRedactedDisplay ? "" : apiKey.trim();
+    const persistedModels = nextModels.map(stripModelAutoLimits);
     onSave({
       name: name.trim(),
       type: providerType,
@@ -792,7 +830,7 @@ function useProviderModalController({
         apiKeyIsRedactedDisplay ||
         (isGatewayWebui && initialData?.apiKeyConfigured === true),
       customHeaders,
-      models: nextModels,
+      models: persistedModels,
       modelOrder,
       activeModels: Array.from(activeModels),
       requestFormat:
@@ -970,10 +1008,12 @@ function useProviderModalController({
     customHeaders,
     editingModel,
     editingModelContextWindow,
+    editingModelContextWindowSource,
     editingModelDefaultThinkingLevel,
     editingModelHasCustomThinkingLevels,
     editingModelInputModalities,
     editingModelMaxOutputToken,
+    editingModelMaxOutputTokenSource,
     editingModelThinkingLevels,
     editingModelUnsupportedThinkingLevels,
     fetchError,
@@ -1020,6 +1060,7 @@ function useProviderModalController({
     removeModel,
     requestClose,
     requestFormat,
+    restoreEditingModelLimitAuto,
     saveInlineModelSettings,
     setActivePanel,
     setAddingModel,

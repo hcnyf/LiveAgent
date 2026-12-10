@@ -5,11 +5,13 @@ import {
   DEFAULT_IMAGE_COUNT,
   defaultImageQuality,
   defaultImageSize,
+  getModelLimitFieldSource,
   IMAGE_COUNT_MAX,
   IMAGE_COUNT_MIN,
   imageQualityOptions,
   imageSizeOptions,
   isImageGenerationProviderId,
+  type ModelLimitsSource,
   normalizeImageCount,
   PROMPT_CACHE_HINT_MODES,
   type PromptCacheHintMode,
@@ -31,6 +33,7 @@ import {
   List,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   Trash2,
@@ -95,6 +98,7 @@ import {
   applyUsageQueryModePreset,
   formatTokenCount,
   hasModelInputModalitiesItem,
+  MODEL_LIMITS_SOURCE_BADGE_KEYS,
   setUsageQueryScript,
   USAGE_QUERY_CODING_PLAN_PROVIDERS,
 } from "@liveagent/ui/pages/settings/providerUtils";
@@ -147,6 +151,53 @@ const IMAGE_QUALITY_LABEL_KEYS: Record<string, string> = {
   "2K": "settings.imageQuality.2k",
 };
 
+/** 限额来源徽标：目录 / 供应商 / 估算值 / 手动，小字号浅底圆角。 */
+function ModelLimitSourceBadge({
+  source,
+  t,
+  className,
+}: {
+  source: ModelLimitsSource | undefined;
+  t: (key: string) => string;
+  className?: string;
+}) {
+  if (!source) return null;
+  return (
+    <span
+      className={cn(
+        "rounded-full border border-border/70 bg-muted/60 px-1.5 py-0.5",
+        "text-tiny font-medium leading-none text-muted-foreground",
+        className,
+      )}
+    >
+      {t(MODEL_LIMITS_SOURCE_BADGE_KEYS[source])}
+    </span>
+  );
+}
+
+/** 「恢复自动」：只在该字段是手动覆盖时渲染，点击只读内存缓存。 */
+function ModelLimitRestoreAutoButton({
+  t,
+  onClick,
+}: {
+  t: (key: string) => string;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-8 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+      title={t("settings.restoreAutoLimitHint")}
+      onClick={onClick}
+    >
+      <RotateCcw className="size-3.5" />
+      {t("settings.restoreAutoLimit")}
+    </Button>
+  );
+}
+
 /** 未知取值原样显示：宁可露出上游原值，也不要显示一个空白的下拉项。 */
 function imageQualityLabel(t: (key: string) => string, quality: string): string {
   const key = IMAGE_QUALITY_LABEL_KEYS[quality];
@@ -174,9 +225,11 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
     customHeaders,
     editingModel,
     editingModelContextWindow,
+    editingModelContextWindowSource,
     editingModelDefaultThinkingLevel,
     editingModelInputModalities,
     editingModelMaxOutputToken,
+    editingModelMaxOutputTokenSource,
     editingModelThinkingLevels,
     editingModelUnsupportedThinkingLevels,
     fetchError,
@@ -224,6 +277,7 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
     clearVisibleModels,
     requestClose,
     requestFormat,
+    restoreEditingModelLimitAuto,
     saveInlineModelSettings,
     setActivePanel,
     setAddingModel,
@@ -674,6 +728,14 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                         const modalityIcons = MODEL_MODALITY_ICONS.filter(({ modality }) =>
                           inputModalities?.includes(modality),
                         );
+                        const contextWindowSource = getModelLimitFieldSource(
+                          model,
+                          "contextWindow",
+                        );
+                        const maxOutputTokenSource = getModelLimitFieldSource(
+                          model,
+                          "maxOutputToken",
+                        );
                         return (
                           <div
                             className={cn(
@@ -739,20 +801,36 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                                     ))}
                                   </span>
                                 ) : null}
-                                <span>
-                                  {formatTokenCount(model.contextWindow)} ctx ·{" "}
-                                  {formatTokenCount(model.maxOutputToken)} out
-                                </span>
-                                {model.limitsSource === "fallback" ? (
-                                  <span
-                                    className={cn(
-                                      "ml-1.5 rounded-full border border-border/70 bg-muted/60 px-1.5 py-0.5",
-                                      "text-tiny font-medium leading-none text-muted-foreground",
-                                    )}
-                                  >
-                                    {t("settings.estimatedLimitsBadge")}
-                                  </span>
-                                ) : null}
+                                {/* 徽标按字段反映实际命中层：两字段同源时合并成一个。 */}
+                                {contextWindowSource === maxOutputTokenSource ? (
+                                  <>
+                                    <span>
+                                      {formatTokenCount(model.contextWindow)} ctx ·{" "}
+                                      {formatTokenCount(model.maxOutputToken)} out
+                                    </span>
+                                    <ModelLimitSourceBadge
+                                      source={contextWindowSource}
+                                      t={t}
+                                      className="ml-1.5"
+                                    />
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>{formatTokenCount(model.contextWindow)} ctx</span>
+                                    <ModelLimitSourceBadge
+                                      source={contextWindowSource}
+                                      t={t}
+                                      className="ml-1"
+                                    />
+                                    <span className="mx-1">·</span>
+                                    <span>{formatTokenCount(model.maxOutputToken)} out</span>
+                                    <ModelLimitSourceBadge
+                                      source={maxOutputTokenSource}
+                                      t={t}
+                                      className="ml-1"
+                                    />
+                                  </>
+                                )}
                               </div>
 
                               <Button
@@ -795,9 +873,12 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 gap-4">
                         <FormField>
-                          <FormFieldLabel htmlFor="model-context-window">
-                            {t("settings.contextWindow")}
-                          </FormFieldLabel>
+                          <div className="flex items-center gap-1.5">
+                            <FormFieldLabel htmlFor="model-context-window">
+                              {t("settings.contextWindow")}
+                            </FormFieldLabel>
+                            <ModelLimitSourceBadge source={editingModelContextWindowSource} t={t} />
+                          </div>
                           <ModelLimitPresetRow
                             presets={CONTEXT_WINDOW_PRESETS}
                             label={t("settings.contextWindowPresets")}
@@ -807,29 +888,44 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                               )
                             }
                           />
-                          <Input
-                            variant="plain"
-                            id="model-context-window"
-                            inputMode="numeric"
-                            aria-invalid={editingModelContextWindow === null ? true : undefined}
-                            className={cn(
-                              "h-8 shadow-none",
-                              editingModelContextWindow === null &&
-                                "ring-1 ring-inset ring-destructive focus-visible:ring-destructive",
-                            )}
-                            value={editingModel.contextWindow}
-                            onChange={(event) => {
-                              const value = event.currentTarget.value;
-                              setEditingModel((prev) =>
-                                prev ? { ...prev, contextWindow: value } : prev,
-                              );
-                            }}
-                          />
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              variant="plain"
+                              id="model-context-window"
+                              inputMode="numeric"
+                              aria-invalid={editingModelContextWindow === null ? true : undefined}
+                              className={cn(
+                                "h-8 min-w-0 flex-1 shadow-none",
+                                editingModelContextWindow === null &&
+                                  "ring-1 ring-inset ring-destructive focus-visible:ring-destructive",
+                              )}
+                              value={editingModel.contextWindow}
+                              onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                setEditingModel((prev) =>
+                                  prev ? { ...prev, contextWindow: value } : prev,
+                                );
+                              }}
+                            />
+                            {editingModelContextWindowSource === "user" &&
+                            editingModel.model.autoLimits?.contextWindow ? (
+                              <ModelLimitRestoreAutoButton
+                                t={t}
+                                onClick={() => restoreEditingModelLimitAuto("contextWindow")}
+                              />
+                            ) : null}
+                          </div>
                         </FormField>
                         <FormField>
-                          <FormFieldLabel htmlFor="model-max-output">
-                            {t("settings.maxOutputToken")}
-                          </FormFieldLabel>
+                          <div className="flex items-center gap-1.5">
+                            <FormFieldLabel htmlFor="model-max-output">
+                              {t("settings.maxOutputToken")}
+                            </FormFieldLabel>
+                            <ModelLimitSourceBadge
+                              source={editingModelMaxOutputTokenSource}
+                              t={t}
+                            />
+                          </div>
                           <ModelLimitPresetRow
                             presets={MAX_OUTPUT_TOKEN_PRESETS}
                             label={t("settings.maxOutputTokenPresets")}
@@ -839,24 +935,33 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                               )
                             }
                           />
-                          <Input
-                            variant="plain"
-                            id="model-max-output"
-                            inputMode="numeric"
-                            aria-invalid={editingModelMaxOutputToken === null ? true : undefined}
-                            className={cn(
-                              "h-8 shadow-none",
-                              editingModelMaxOutputToken === null &&
-                                "ring-1 ring-inset ring-destructive focus-visible:ring-destructive",
-                            )}
-                            value={editingModel.maxOutputToken}
-                            onChange={(event) => {
-                              const value = event.currentTarget.value;
-                              setEditingModel((prev) =>
-                                prev ? { ...prev, maxOutputToken: value } : prev,
-                              );
-                            }}
-                          />
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              variant="plain"
+                              id="model-max-output"
+                              inputMode="numeric"
+                              aria-invalid={editingModelMaxOutputToken === null ? true : undefined}
+                              className={cn(
+                                "h-8 min-w-0 flex-1 shadow-none",
+                                editingModelMaxOutputToken === null &&
+                                  "ring-1 ring-inset ring-destructive focus-visible:ring-destructive",
+                              )}
+                              value={editingModel.maxOutputToken}
+                              onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                setEditingModel((prev) =>
+                                  prev ? { ...prev, maxOutputToken: value } : prev,
+                                );
+                              }}
+                            />
+                            {editingModelMaxOutputTokenSource === "user" &&
+                            editingModel.model.autoLimits?.maxOutputToken ? (
+                              <ModelLimitRestoreAutoButton
+                                t={t}
+                                onClick={() => restoreEditingModelLimitAuto("maxOutputToken")}
+                              />
+                            ) : null}
+                          </div>
                         </FormField>
                         {canOverrideModelInputModalities ? (
                           <FormField>

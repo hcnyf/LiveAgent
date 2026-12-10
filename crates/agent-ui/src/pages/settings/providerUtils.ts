@@ -1,6 +1,11 @@
 import {
   createProviderModelConfig,
+  ensureModelAutoLimits,
+  getModelLimitFieldSource,
+  MODEL_LIMIT_FIELDS,
   type ModelInputModalitiesOverride,
+  type ModelLimitField,
+  type ModelLimitsSource,
   normalizeInputModalities,
   normalizeProviderModelConfigs,
   normalizeThinkingLevels,
@@ -14,6 +19,7 @@ import {
   type UsageQueryCodingPlanProvider,
   type UsageQueryConfig,
   type UsageQueryMode,
+  withModelLimitFieldSources,
 } from "@liveagent/app/lib/settings";
 import { invoke } from "@liveagent/app/shims/tauriCore";
 import { resolveModelThinking } from "../../lib/models/modelThinking";
@@ -32,6 +38,46 @@ export { isGatewayWebuiRuntime };
 
 const REDACTED_USAGE_QUERY_SECRET_DISPLAY = "••••••••";
 
+/**
+ * 编辑面板里某个限额字段的生效来源：输入值与草稿模型的落库值不同（含非法
+ * 输入）即视为待保存的用户覆盖 user，否则取该字段已记录的来源。
+ */
+export function getEditingModelLimitFieldSource(
+  draft: ProviderModelConfig,
+  field: ModelLimitField,
+  parsedValue: number | null,
+): ModelLimitsSource | undefined {
+  return parsedValue === draft[field] ? getModelLimitFieldSource(draft, field) : "user";
+}
+
+/**
+ * 「恢复自动」：把单个字段回落到 autoLimits 缓存（忽略用户覆盖后解析链的
+ * 结果），来源改记真实命中层。纯内存读取，不查目录、不发请求；缓存缺失
+ * （理论上弹窗入口都会补齐）时原样返回。另一字段保持不变。
+ */
+export function applyModelLimitAuto(
+  model: ProviderModelConfig,
+  field: ModelLimitField,
+): ProviderModelConfig {
+  const auto = model.autoLimits?.[field];
+  if (!auto) return model;
+  const next: ProviderModelConfig = { ...model };
+  next[field] = auto.value;
+  return withModelLimitFieldSources(
+    next,
+    field === "contextWindow" ? auto.source : getModelLimitFieldSource(model, "contextWindow"),
+    field === "maxOutputToken" ? auto.source : getModelLimitFieldSource(model, "maxOutputToken"),
+  );
+}
+
+/** 限额来源 → 徽标文案 key（列表行与编辑面板共用，样式同「估算值」徽标）。 */
+export const MODEL_LIMITS_SOURCE_BADGE_KEYS = {
+  catalog: "settings.catalogLimitsBadge",
+  provider: "settings.providerLimitsBadge",
+  fallback: "settings.estimatedLimitsBadge",
+  user: "settings.userLimitsBadge",
+} as const satisfies Record<ModelLimitsSource, string>;
+
 export function applyProviderModelDraft(
   models: ProviderModelConfig[],
   draft: ProviderModelConfig,
@@ -39,14 +85,12 @@ export function applyProviderModelDraft(
   maxOutputToken: number | null,
 ): ProviderModelConfig[] | null {
   if (contextWindow === null || maxOutputToken === null) return null;
-  const limitsChanged =
-    contextWindow !== draft.contextWindow || maxOutputToken !== draft.maxOutputToken;
-  const nextModel: ProviderModelConfig = {
-    ...draft,
-    contextWindow,
-    maxOutputToken,
-    limitsSource: limitsChanged ? "user" : draft.limitsSource,
-  };
+  // 按字段记来源：只有被改动的那个字段变成 user，另一字段保持原来源。
+  const nextModel = withModelLimitFieldSources(
+    { ...draft, contextWindow, maxOutputToken },
+    getEditingModelLimitFieldSource(draft, "contextWindow", contextWindow),
+    getEditingModelLimitFieldSource(draft, "maxOutputToken", maxOutputToken),
+  );
   return models.map((model) => (model.id === draft.id ? nextModel : model));
 }
 
@@ -759,17 +803,23 @@ function normalizeGeminiFetchedModels(items: unknown): ProviderModelConfig[] {
     // 已有存档里的用户自定义字段（如 inputModalities 输入模态覆盖）必须透传；
     // API 响应不会携带这些字段，透传对刷新场景是无害的。
     const inputModalities = normalizeInputModalities(obj.inputModalities);
-    out.push({
-      id,
-      ...(typeof obj.displayName === "string" && obj.displayName.trim()
-        ? { displayName: obj.displayName.trim() }
-        : {}),
-      ...(ownedBy ? { ownedBy } : {}),
-      contextWindow: contextWindow ?? draft.contextWindow,
-      maxOutputToken: maxOutputToken ?? draft.maxOutputToken,
-      limitsSource: contextWindow && maxOutputToken ? "provider" : draft.limitsSource,
-      ...(inputModalities ? { inputModalities } : {}),
-    });
+    // 来源按字段记：接口只给了其中一个上限时，另一字段仍是目录/兜底值。
+    out.push(
+      withModelLimitFieldSources(
+        {
+          id,
+          ...(typeof obj.displayName === "string" && obj.displayName.trim()
+            ? { displayName: obj.displayName.trim() }
+            : {}),
+          ...(ownedBy ? { ownedBy } : {}),
+          contextWindow: contextWindow ?? draft.contextWindow,
+          maxOutputToken: maxOutputToken ?? draft.maxOutputToken,
+          ...(inputModalities ? { inputModalities } : {}),
+        },
+        contextWindow ? "provider" : draft.limitsSource,
+        maxOutputToken ? "provider" : draft.limitsSource,
+      ),
+    );
   }
 
   return out;
@@ -792,28 +842,43 @@ export function mergeFetchedModels(
       model.contextWindow === 1_000_000 &&
       existingModel.contextWindow < 1_000_000 &&
       Math.round(existingModel.contextWindow / 1_000) === 1_000;
+    if (!existingModel) {
+      merged.push(model);
+      continue;
+    }
+    const mergedModel: ProviderModelConfig = {
+      ...existingModel,
+      ...(shouldNormalizeOneMillion ? { contextWindow: model.contextWindow } : {}),
+      ...(model.displayName ? { displayName: model.displayName } : {}),
+      ...(model.ownedBy ? { ownedBy: model.ownedBy } : {}),
+    };
     // 供应商本次响应自带真实限额字段（provider 来源）：比落库的目录/兜底值
-    // 更新鲜，直接采信；用户手改（user）来源任何时候都不被自动覆盖。
-    const shouldAdoptFreshProviderLimits =
-      existingModel !== undefined &&
-      model.limitsSource === "provider" &&
-      existingModel.limitsSource !== "user";
+    // 更新鲜，按字段直接采信；用户手改（user）的字段任何时候都不被自动覆盖，
+    // 但它的「恢复自动」缓存同步成这份新鲜值（解析链里 provider 声明优先）。
+    const declaredFields = MODEL_LIMIT_FIELDS.filter(
+      (field) => getModelLimitFieldSource(model, field) === "provider",
+    );
+    if (declaredFields.length === 0) {
+      merged.push(mergedModel);
+      continue;
+    }
+    const sources = {
+      contextWindow: getModelLimitFieldSource(existingModel, "contextWindow"),
+      maxOutputToken: getModelLimitFieldSource(existingModel, "maxOutputToken"),
+    };
+    for (const field of declaredFields) {
+      if (mergedModel.autoLimits) {
+        mergedModel.autoLimits = {
+          ...mergedModel.autoLimits,
+          [field]: { value: model[field], source: "provider" },
+        };
+      }
+      if (sources[field] === "user") continue;
+      mergedModel[field] = model[field];
+      sources[field] = "provider";
+    }
     merged.push(
-      existingModel
-        ? {
-            ...existingModel,
-            ...(shouldNormalizeOneMillion ? { contextWindow: model.contextWindow } : {}),
-            ...(shouldAdoptFreshProviderLimits
-              ? {
-                  contextWindow: model.contextWindow,
-                  maxOutputToken: model.maxOutputToken,
-                  limitsSource: "provider",
-                }
-              : {}),
-            ...(model.displayName ? { displayName: model.displayName } : {}),
-            ...(model.ownedBy ? { ownedBy: model.ownedBy } : {}),
-          }
-        : model,
+      withModelLimitFieldSources(mergedModel, sources.contextWindow, sources.maxOutputToken),
     );
   }
 
@@ -844,7 +909,8 @@ export function createDraftModelConfig(
   providerType: ProviderId,
   modelId: string,
 ): ProviderModelConfig {
-  return createProviderModelConfig(providerType, modelId);
+  // 新建模型两字段来源都是 catalog/fallback，补缓存只是读当前值，不再查目录。
+  return ensureModelAutoLimits(createProviderModelConfig(providerType, modelId), providerType);
 }
 
 export function buildProviderModelsFetchKey(

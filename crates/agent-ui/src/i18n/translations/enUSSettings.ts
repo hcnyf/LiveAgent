@@ -869,6 +869,12 @@ export const EN_US_SETTINGS_TRANSLATIONS = {
   "settings.modelName": "Model name",
   "settings.newModelBadge": "NEW",
   "settings.estimatedLimitsBadge": "Estimated",
+  "settings.catalogLimitsBadge": "Catalog",
+  "settings.providerLimitsBadge": "Provider",
+  "settings.userLimitsBadge": "Manual",
+  "settings.restoreAutoLimit": "Restore auto",
+  "settings.restoreAutoLimitHint":
+    "Clear the manual value and use the built-in model catalog, provider-declared value, or estimate",
   "settings.contextWindow": "Context Window",
   "settings.maxOutputToken": "Max Output Token",
   "settings.contextWindowPresets": "Quick fill the context window",
