@@ -1,5 +1,9 @@
 import { ChevronDown } from "@liveagent/ui/components/IconSet";
 import { useLocale } from "@liveagent/ui/i18n/index";
+import {
+  readWorkTraceDurationMs,
+  rememberWorkTraceDurationMs,
+} from "@liveagent/ui/lib/chat/workTraceDurations";
 import { isDocumentHidden } from "@liveagent/ui/lib/shared/documentVisibility";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -62,6 +66,7 @@ export function AssistantWorkTrace({
   awaitingDecision = false,
   running,
   startedAtMs,
+  trackKey,
   collapseAfterAnswer = false,
 }: {
   children: ReactNode;
@@ -87,6 +92,11 @@ export function AssistantWorkTrace({
    * 缺省时退回挂载时刻。
    */
   startedAtMs?: number;
+  /**
+   * 回合键（宿主的行键）。用来在虚拟化卸载后仍能读回这一轮的**实测**用时；
+   * 缺省时落定后退回历史代理 durationMs。
+   */
+  trackKey?: string;
   /** 回复有总结文案（answer）时：回合结束（流停止）后自动折叠一次。 */
   collapseAfterAnswer?: boolean;
 }) {
@@ -104,38 +114,55 @@ export function AssistantWorkTrace({
       setExpanded(false);
     }
   }, [running, attentionRequired, collapseAfterAnswer, readerDetached, setExpanded]);
-  const [elapsedMs, setElapsedMs] = useState(
-    () =>
-      durationMs ??
-      (running && startedAtMs !== undefined ? Math.max(0, Date.now() - startedAtMs) : 0),
+  const [elapsedMs, setElapsedMs] = useState(() =>
+    running
+      ? startedAtMs !== undefined
+        ? Math.max(0, Date.now() - startedAtMs)
+        : 0
+      : (readWorkTraceDurationMs(trackKey) ?? durationMs ?? 0),
   );
   const startedAtRef = useRef<number | null>(running ? (startedAtMs ?? Date.now()) : null);
+  const frozenRef = useRef(false);
 
   useEffect(() => {
-    if (!running) {
-      if (durationMs !== undefined) {
-        setElapsedMs(Math.max(0, durationMs));
-      } else if (startedAtRef.current !== null) {
-        setElapsedMs(Math.max(0, Date.now() - startedAtRef.current));
-      }
-      return;
+    if (running) {
+      frozenRef.current = false;
+      if (startedAtMs !== undefined) startedAtRef.current = startedAtMs;
+      else if (startedAtRef.current === null) startedAtRef.current = Date.now();
+      const updateElapsed = () => {
+        const startedAt = startedAtRef.current;
+        if (startedAt !== null) setElapsedMs(Math.max(0, Date.now() - startedAt));
+      };
+      updateElapsed();
+      // 不可见时停表：work trace 的秒表只服务于"看着它跑"的观感，隐藏窗口里的
+      // 每秒重渲染纯属白烧 CPU；重新可见时 effect 重跑，读数立即补上。
+      const timer = window.setInterval(() => {
+        if (isDocumentHidden()) return;
+        updateElapsed();
+      }, 1_000);
+      return () => window.clearInterval(timer);
     }
 
-    if (startedAtMs !== undefined) startedAtRef.current = startedAtMs;
-    else if (startedAtRef.current === null) startedAtRef.current = Date.now();
-    const updateElapsed = () => {
-      const startedAt = startedAtRef.current;
-      if (startedAt !== null) setElapsedMs(Math.max(0, Date.now() - startedAt));
-    };
-    updateElapsed();
-    // 不可见时停表：work trace 的秒表只服务于"看着它跑"的观感，隐藏窗口里的
-    // 每秒重渲染纯属白烧 CPU；重新可见时 effect 重跑，读数立即补上。
-    const timer = window.setInterval(() => {
-      if (isDocumentHidden()) return;
-      updateElapsed();
-    }, 1_000);
-    return () => window.clearInterval(timer);
-  }, [durationMs, running, startedAtMs]);
+    // 落定：冻结一次读数。**实测优先**——`durationMs` 是从消息时间戳推出来的
+    // 历史代理（只算到最后一轮开始），单轮思考的回合里它恰好等于思考时长，
+    // 光看它会把"已处理"显示成"思考"（见 workTraceDurations 注释）。
+    if (frozenRef.current) return;
+    frozenRef.current = true;
+    const measured =
+      startedAtRef.current !== null ? Math.max(0, Date.now() - startedAtRef.current) : undefined;
+    if (measured !== undefined) {
+      setElapsedMs(measured);
+      if (trackKey) rememberWorkTraceDurationMs(trackKey, measured);
+      return;
+    }
+    // 同一轮之前观测过（虚拟化卸载后重挂）：缓存比代理值可信。
+    const remembered = readWorkTraceDurationMs(trackKey);
+    if (remembered !== undefined) {
+      setElapsedMs(remembered);
+      return;
+    }
+    if (durationMs !== undefined) setElapsedMs(Math.max(0, durationMs));
+  }, [durationMs, running, startedAtMs, trackKey]);
 
   const elapsedLabel = formatElapsedTime(elapsedMs);
   const label = `${running ? t("chat.work.running") : t("chat.work.activity")}${

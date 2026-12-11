@@ -389,6 +389,7 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
             hasDetails={layout.work.length > 0 || showDetailedStatus}
             running={running}
             startedAtMs={startedAtMs}
+            trackKey={traceKeyPrefix}
           >
             {workSegments.map((segment) =>
               segment.kind === "process" ? (

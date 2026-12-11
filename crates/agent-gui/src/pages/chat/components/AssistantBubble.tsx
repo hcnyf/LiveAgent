@@ -150,6 +150,7 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
               hasDetails={workEntries.length > 0 || isCompactionRunning}
               running={row.live}
               startedAtMs={unit.startedAtMs}
+              trackKey={row.key}
             >
               {workSegments.map((segment) =>
                 segment.kind === "process" ? (

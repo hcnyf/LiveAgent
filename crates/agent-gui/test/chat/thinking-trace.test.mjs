@@ -57,6 +57,21 @@ test("thinking duration keys are namespaced per reply so turns cannot share a cl
   );
 });
 
+test("the settled work-trace clock is measured per turn instead of inferred from round starts", () => {
+  // durationMs 是「最后一个 assistant 消息 − 用户消息」的代理，只算到最后一轮开始；
+  // 单轮思考的回合会缩成思考时长。看过它跑完的回合必须用实测值，键用回合行键。
+  assert.match(guiBubbleSource, /trackKey=\{row\.key\}/);
+  assert.match(roundContentSource, /trackKey=\{traceKeyPrefix\}/);
+  const workTraceSource = readSource("../../../agent-ui/src/components/chat/AssistantWorkTrace.tsx");
+  assert.match(workTraceSource, /readWorkTraceDurationMs/);
+  assert.match(workTraceSource, /rememberWorkTraceDurationMs/);
+  // 实测优先：缓存/实测都拿不到时才退回 durationMs。
+  assert.match(
+    workTraceSource,
+    /if \(durationMs !== undefined\) setElapsedMs\(Math\.max\(0, durationMs\)\);/,
+  );
+});
+
 test("collapsing the live work trace re-homes the active block below the header", () => {
   assert.match(workTraceSource, /collapsedTail\?: ReactNode/);
   assert.match(workTraceSource, /running && hasDetails && !expanded && collapsedTail/);
