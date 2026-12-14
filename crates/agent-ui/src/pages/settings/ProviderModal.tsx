@@ -14,7 +14,7 @@ import {
   type ProviderModelConfig,
   type ProviderRetryPolicy,
   type ReasoningLevel,
-  stripModelAutoLimits,
+  stripModelTransientFields,
 } from "@liveagent/app/lib/settings";
 import { useConfirmDialog } from "@liveagent/ui/components/ui/confirm-dialog";
 import { useLocale } from "@liveagent/ui/i18n/index";
@@ -103,11 +103,7 @@ type ModelEditDraft = {
   maxOutputToken: string;
 };
 
-type NewModelPhase = "visible" | "fading";
-
 const NEW_MODEL_SORT_DELAY_MS = 1_200;
-const NEW_MODEL_BADGE_DURATION_MS = 3_200;
-const NEW_MODEL_BADGE_FADE_MS = 500;
 
 const REDACTED_API_KEY_DISPLAY = "API Key";
 
@@ -206,9 +202,8 @@ function useProviderModalController({
   const [modelDisplayOrder, setModelDisplayOrder] = useState<string[]>(() =>
     createModelOrderSnapshot(models, initialData?.modelOrder, activeModels),
   );
-  const [newModelPhases, setNewModelPhases] = useState<ReadonlyMap<string, NewModelPhase>>(
-    () => new Map(),
-  );
+  // 本次弹窗里新增进来的模型：「新增」徽标常驻到弹窗关闭（状态随组件卸载消失）。
+  const [newModelIds, setNewModelIds] = useState<ReadonlySet<string>>(() => new Set());
   const [requestFormat, setRequestFormat] = useState<CodexRequestFormat>(
     initialData?.requestFormat ?? DEFAULT_PROVIDER_REQUEST_FORMAT,
   );
@@ -263,7 +258,6 @@ function useProviderModalController({
   const headerKeyRefs = useRef<Array<HTMLInputElement | null>>([]);
   const headerValueRefs = useRef<Array<HTMLInputElement | null>>([]);
   const modelSortTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const modelBadgeTimersRef = useRef(new Map<string, Array<ReturnType<typeof setTimeout>>>());
   const modelsRef = useRef(models);
   const modelOrderRef = useRef(modelOrder);
   const activeModelsRef = useRef(activeModels);
@@ -432,10 +426,6 @@ function useProviderModalController({
     () => () => {
       modelFetchGeneration.current += 1;
       if (modelSortTimerRef.current) clearTimeout(modelSortTimerRef.current);
-      for (const timers of modelBadgeTimersRef.current.values()) {
-        for (const timer of timers) clearTimeout(timer);
-      }
-      modelBadgeTimersRef.current.clear();
     },
     [],
   );
@@ -446,31 +436,12 @@ function useProviderModalController({
     void loadThinkingLiveSupplement();
   }, []);
 
-  function markModelAsNew(modelId: string) {
-    for (const timer of modelBadgeTimersRef.current.get(modelId) ?? []) clearTimeout(timer);
-    setNewModelPhases((current) => {
-      const next = new Map(current);
-      next.set(modelId, "visible");
-      return next;
+  // 「新增」标记常驻本次编辑：不设淡出/移除定时器，弹窗关闭时随组件状态一起消失。
+  function markModelsAsNew(modelIds: readonly string[]) {
+    setNewModelIds((current) => {
+      if (modelIds.every((modelId) => current.has(modelId))) return current;
+      return new Set([...current, ...modelIds]);
     });
-    const fadeTimer = setTimeout(() => {
-      setNewModelPhases((current) => {
-        if (!current.has(modelId)) return current;
-        const next = new Map(current);
-        next.set(modelId, "fading");
-        return next;
-      });
-    }, NEW_MODEL_BADGE_DURATION_MS);
-    const removeTimer = setTimeout(() => {
-      setNewModelPhases((current) => {
-        if (!current.has(modelId)) return current;
-        const next = new Map(current);
-        next.delete(modelId);
-        return next;
-      });
-      modelBadgeTimersRef.current.delete(modelId);
-    }, NEW_MODEL_BADGE_DURATION_MS + NEW_MODEL_BADGE_FADE_MS);
-    modelBadgeTimersRef.current.set(modelId, [fadeTimer, removeTimer]);
   }
 
   function settleNewModels() {
@@ -492,20 +463,20 @@ function useProviderModalController({
   function commitModelsWithNewRows(incomingModels: ProviderModelConfig[]) {
     // 刷新/新增进来的模型补齐「恢复自动」缓存；已有缓存的原样保留。
     const nextModels = incomingModels.map((model) => ensureModelAutoLimits(model, providerType));
-    const newModelIds = findNewModelIds(modelsRef.current, nextModels);
-    if (newModelIds.length === 0) {
+    const addedModelIds = findNewModelIds(modelsRef.current, nextModels);
+    if (addedModelIds.length === 0) {
       setModels(nextModels);
       return;
     }
 
     const nextIds = new Set(nextModels.map((model) => model.id));
-    const newIdSet = new Set(newModelIds);
+    const newIdSet = new Set(addedModelIds);
     setModels(nextModels);
     setModelDisplayOrder((current) => [
       ...current.filter((id) => nextIds.has(id) && !newIdSet.has(id)),
-      ...newModelIds,
+      ...addedModelIds,
     ]);
-    for (const modelId of newModelIds) markModelAsNew(modelId);
+    markModelsAsNew(addedModelIds);
     scheduleNewModelSettlement();
   }
   commitModelsWithNewRowsRef.current = commitModelsWithNewRows;
@@ -556,13 +527,9 @@ function useProviderModalController({
   function removeModels(modelIds: readonly string[]) {
     if (modelIds.length === 0) return;
     const removed = new Set(modelIds);
-    for (const model of removed) {
-      for (const timer of modelBadgeTimersRef.current.get(model) ?? []) clearTimeout(timer);
-      modelBadgeTimersRef.current.delete(model);
-    }
-    setNewModelPhases((current) => {
+    setNewModelIds((current) => {
       if (![...removed].some((model) => current.has(model))) return current;
-      const next = new Map(current);
+      const next = new Set(current);
       for (const model of removed) next.delete(model);
       return next;
     });
@@ -816,7 +783,7 @@ function useProviderModalController({
       setCustomUsageQueryConfirmed(true);
     }
     const nextApiKey = apiKeyIsRedactedDisplay ? "" : apiKey.trim();
-    const persistedModels = nextModels.map(stripModelAutoLimits);
+    const persistedModels = nextModels.map(stripModelTransientFields);
     onSave({
       name: name.trim(),
       type: providerType,
@@ -1047,7 +1014,7 @@ function useProviderModalController({
     modelsUrl,
     name,
     newModelName,
-    newModelPhases,
+    newModelIds,
     onClose,
     openModelSettings,
     persistedUsageQueryProviderId,

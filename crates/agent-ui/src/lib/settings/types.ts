@@ -603,6 +603,17 @@ export type ProviderModelConfig = {
   maxOutputTokenSource?: ModelLimitsSource;
   /** 仅内存的「恢复自动」缓存，见 ModelAutoLimits；不得持久化。 */
   autoLimits?: ModelAutoLimits;
+  /**
+   * 「自定义」模型（持久化，只写 true）：用户手动添加，或某次「获取模型列表」
+   * 的返回里没有它（保存后按手动添加对待）。之后某次返回里出现同一 id 时由
+   * mergeFetchedModels 清掉，这是唯一自动清除的情形。
+   */
+  custom?: boolean;
+  /**
+   * 仅内存：本次「获取模型列表」的返回里没有这个模型。由 mergeFetchedModels
+   * 标记，保存前由 stripModelTransientFields 剥掉；归一化不从落库数据读取。
+   */
+  absentFromList?: boolean;
   /** OpenAI 兼容端点的缓存提示协议；缺失时继承供应商设置。 */
   promptCacheHintMode?: PromptCacheHintMode;
   /**

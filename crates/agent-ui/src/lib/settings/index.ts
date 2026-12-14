@@ -1232,6 +1232,18 @@ export function stripModelAutoLimits(model: ProviderModelConfig): ProviderModelC
   return next;
 }
 
+/**
+ * 保存前剥掉全部仅内存字段：autoLimits（「恢复自动」缓存）与 absentFromList
+ * （「本次未返回」标记）。custom 等持久化字段原样保留。
+ */
+export function stripModelTransientFields(model: ProviderModelConfig): ProviderModelConfig {
+  const withoutAutoLimits = stripModelAutoLimits(model);
+  if (!("absentFromList" in withoutAutoLimits)) return withoutAutoLimits;
+  const next = { ...withoutAutoLimits };
+  delete next.absentFromList;
+  return next;
+}
+
 export type NormalizeProviderModelConfigOptions = {
   /**
    * 同时算出仅内存的 autoLimits（「恢复自动」缓存）。只给供应商弹窗用；
@@ -1392,6 +1404,8 @@ export function normalizeProviderModelConfig(
         }
       : {}),
     ...(autoLimits ? { autoLimits } : {}),
+    // 「自定义」标记：只认 true，其它值丢弃；仅内存的 absentFromList 刻意不从落库数据读取。
+    ...(obj.custom === true ? { custom: true } : {}),
     ...(promptCacheHintMode ? { promptCacheHintMode } : {}),
     // 用户手动的输入模态声明（勾选集合：文本/图片/PDF）；经
     // normalizeInputModalities 归一化后透传（可能过滤非法值/补齐 text/

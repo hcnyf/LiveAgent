@@ -843,15 +843,16 @@ export function mergeFetchedModels(
       existingModel.contextWindow < 1_000_000 &&
       Math.round(existingModel.contextWindow / 1_000) === 1_000;
     if (!existingModel) {
-      merged.push(model);
+      merged.push(clearModelListFlags(model));
       continue;
     }
-    const mergedModel: ProviderModelConfig = {
+    // 本次接口返回了它：回到供应商列表，清掉「自定义」与「未返回」（唯一自动清除的情形）。
+    const mergedModel: ProviderModelConfig = clearModelListFlags({
       ...existingModel,
       ...(shouldNormalizeOneMillion ? { contextWindow: model.contextWindow } : {}),
       ...(model.displayName ? { displayName: model.displayName } : {}),
       ...(model.ownedBy ? { ownedBy: model.ownedBy } : {}),
-    };
+    });
     // 供应商本次响应自带真实限额字段（provider 来源）：比落库的目录/兜底值
     // 更新鲜，按字段直接采信；用户手改（user）的字段任何时候都不被自动覆盖，
     // 但它的「恢复自动」缓存同步成这份新鲜值（解析链里 provider 声明优先）。
@@ -882,13 +883,27 @@ export function mergeFetchedModels(
     );
   }
 
+  // 本地有、本次未返回（已下架或手动添加）：保留模型，标「未返回」（仅内存）并统一
+  // 标成「自定义」（持久化，保存后按手动添加对待）。
   for (const model of existing) {
     if (seen.has(model.id)) continue;
     seen.add(model.id);
-    merged.push(model);
+    merged.push(
+      model.custom === true && model.absentFromList === true
+        ? model
+        : { ...model, custom: true, absentFromList: true },
+    );
   }
 
   return merged;
+}
+
+function clearModelListFlags(model: ProviderModelConfig): ProviderModelConfig {
+  if (!("custom" in model) && !("absentFromList" in model)) return model;
+  const next = { ...model };
+  delete next.custom;
+  delete next.absentFromList;
+  return next;
 }
 
 // 供“列表总开关”一次性设置一批模型的启用状态：enabled=true 时并集，false 时差集。
@@ -910,7 +925,11 @@ export function createDraftModelConfig(
   modelId: string,
 ): ProviderModelConfig {
   // 新建模型两字段来源都是 catalog/fallback，补缓存只是读当前值，不再查目录。
-  return ensureModelAutoLimits(createProviderModelConfig(providerType, modelId), providerType);
+  // custom：「自定义」标记（持久化），之后出现在获取的列表里时由 mergeFetchedModels 清掉。
+  return {
+    ...ensureModelAutoLimits(createProviderModelConfig(providerType, modelId), providerType),
+    custom: true,
+  };
 }
 
 export function buildProviderModelsFetchKey(

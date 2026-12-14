@@ -15,6 +15,7 @@ import {
   normalizeImageCount,
   PROMPT_CACHE_HINT_MODES,
   type PromptCacheHintMode,
+  type ProviderModelConfig,
   REASONING_LEVEL_CHOICES,
   type ReasoningLevel,
   type UsageQueryMode,
@@ -175,6 +176,40 @@ function ModelLimitSourceBadge({
   );
 }
 
+/**
+ * 模型列表来源徽标：「未返回」（absentFromList，仅内存，本次获取的列表里没有）
+ * 优先于「自定义」（custom，持久化）；两者都成立时只显示「未返回」。
+ * 浅底中性色，不用「新增」的主色。
+ */
+function ModelListPresenceBadge({
+  model,
+  t,
+}: {
+  model: Pick<ProviderModelConfig, "custom" | "absentFromList">;
+  t: (key: string) => string;
+}) {
+  const badge = model.absentFromList
+    ? {
+        labelKey: "settings.absentFromListModelBadge",
+        hintKey: "settings.absentFromListModelBadgeHint",
+      }
+    : model.custom
+      ? { labelKey: "settings.customModelBadge", hintKey: "settings.customModelBadgeHint" }
+      : null;
+  if (!badge) return null;
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 max-[420px]:px-1.5",
+        "text-tiny font-medium leading-none text-muted-foreground",
+      )}
+      title={t(badge.hintKey)}
+    >
+      {t(badge.labelKey)}
+    </span>
+  );
+}
+
 /** 「恢复自动」：只在该字段是手动覆盖时渲染，点击只读内存缓存。 */
 function ModelLimitRestoreAutoButton({
   t,
@@ -263,7 +298,7 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
     modelsUrl,
     name,
     newModelName,
-    newModelPhases,
+    newModelIds,
     onClose,
     openModelSettings,
     persistedUsageQueryProviderId,
@@ -719,7 +754,7 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                         const model = visibleModelById.get(modelId);
                         if (!model) return null;
                         const isEditingModel = editingModel?.model.id === model.id;
-                        const newModelPhase = newModelPhases.get(model.id);
+                        const isNewModel = newModelIds.has(model.id);
                         // 用户覆盖（仅表达 text/image 门控、仅部分供应商生效）优先于
                         // 目录快照：覆盖存在时图标要跟随覆盖，避免与编辑面板矛盾。
                         const inputModalities: readonly CatalogInputModality[] | undefined =
@@ -742,8 +777,7 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                               "settings-model-row group hover:bg-accent/30",
                               dragging && "bg-accent shadow-lg",
                               isEditingModel && "bg-settings-active",
-                              newModelPhase === "visible" && "bg-primary/10 hover:bg-primary/15",
-                              newModelPhase === "fading" && "bg-primary/[0.04]",
+                              isNewModel && "bg-primary/10 hover:bg-primary/15",
                             )}
                           >
                             <div className="flex items-center gap-2 px-3 py-2 max-[720px]:grid max-[720px]:grid-cols-ssh-entry">
@@ -766,18 +800,18 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                                   >
                                     {model.id}
                                   </button>
-                                  {newModelPhase ? (
+                                  {isNewModel ? (
                                     <span
                                       className={cn(
                                         "shrink-0 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5",
                                         "text-tiny font-semibold leading-none tracking-wide text-primary",
-                                        "transition-[opacity,transform] duration-500 max-[420px]:px-1.5",
-                                        newModelPhase === "fading" && "scale-95 opacity-0",
+                                        "max-[420px]:px-1.5",
                                       )}
                                     >
                                       {t("settings.newModelBadge")}
                                     </span>
                                   ) : null}
+                                  <ModelListPresenceBadge model={model} t={t} />
                                 </div>
                               </div>
                               <div
