@@ -206,7 +206,9 @@ export function usePendingUploads(params: UsePendingUploadsParams) {
           merged.files.slice(0, MAX_UPLOAD_FILES),
         );
         if (isTargetDisplayed) {
-          composerRef.current?.focus();
+          // 附件 chip 列表的重渲染会吞掉紧接着的一次 focus()，统一走句柄的
+          // 「提交后聚焦」（立即聚焦 + 渲染提交后补一次，光标落在末尾）。
+          composerRef.current?.requestFocus();
         }
       }
       if (result.files.length === 0 && result.skipped.length > 0) {

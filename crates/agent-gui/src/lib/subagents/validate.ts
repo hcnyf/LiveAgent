@@ -118,7 +118,16 @@ function parsePathList(
 
 function conflictFields(params: {
   identity: SubagentIdentity;
+  /**
+   * 模型传的 name。角色解析成功时传 undefined：身份由角色决定，name 只是别名，
+   * 拿它去比对旧身份会把「同名不同角色」的历史记录误判成冲突。
+   */
   name?: string;
+  /**
+   * 角色引用。调用方应传**解析后的角色名**：身份里存的就是角色名，而派发路径
+   * （Dispatch 计划）传的是 roleId——拿原始串直接比对会把「同一个角色的两种写法」
+   * 判成冲突。
+   */
   role?: string;
   identityText?: string;
   templateId?: string;
@@ -265,24 +274,6 @@ export function parseSubagentBatch(
     }
 
     const existingIdentity = id ? identitiesByKey.get(normalizeLookupKey(id)) : undefined;
-    if (existingIdentity) {
-      const mismatches = conflictFields({
-        identity: existingIdentity,
-        name,
-        role,
-        identityText,
-        templateId: template?.id ?? templateRef,
-      });
-      if (mismatches.length > 0) {
-        issues.push(
-          issue(
-            "identity_conflict",
-            `Agent "${id}" already exists with a stored identity; conflicting field(s): ${mismatches.join(", ")}. Omit creation fields to reuse it, or pick a new id for a genuinely new persona.`,
-            agentRef,
-          ),
-        );
-      }
-    }
 
     // 角色解析优先级：显式点名 > name 命中 > 既有身份上的角色 > 强项兜底（仅新身份）。
     //
@@ -292,6 +283,9 @@ export function parseSubagentBatch(
     // 模型不对"，实测就是这么发生的。
     //
     // 仍然保留一条约束：复用已有身份时不做强项兜底（续跑被静默换人比"没匹配上"更难查）。
+    //
+    // 顺序很重要：name→role 的查找必须先用**原始** name 完成，身份冲突检查与展示名归一
+    // 都排在它之后（见下方 spec.name / conflictFields）。
     const configuredRoles = options.roles ?? [];
     const explicitRole = resolveRoleRef(configuredRoles, role);
     const nameRole = explicitRole ? undefined : resolveRoleRef(configuredRoles, name);
@@ -317,6 +311,28 @@ export function parseSubagentBatch(
     const roleMatch = resolvedRole && "match" in resolvedRole ? resolvedRole.match : undefined;
     // 只有在"确实配了角色表"时才提示未匹配：没配置角色的用户写自由文本 role 是正常用法。
     const roleUnmatched = Boolean(role?.trim() && !effectiveRole && configuredRoles.length > 0);
+
+    if (existingIdentity) {
+      const mismatches = conflictFields({
+        identity: existingIdentity,
+        // 角色是身份的唯一来源：角色解析成功时，模型写的 name 不参与冲突比较。
+        // 否则旧身份（persisted name=克劳德、role=小大老师）下次续派会被误判 identity_conflict。
+        name: effectiveRole ? undefined : name,
+        // 角色名比较用解析结果：身份里存的是角色名，而派发可能传的是 roleId。
+        role: effectiveRole?.name ?? role,
+        identityText,
+        templateId: template?.id ?? templateRef,
+      });
+      if (mismatches.length > 0) {
+        issues.push(
+          issue(
+            "identity_conflict",
+            `Agent "${id}" already exists with a stored identity; conflicting field(s): ${mismatches.join(", ")}. Omit creation fields to reuse it, or pick a new id for a genuinely new persona.`,
+            agentRef,
+          ),
+        );
+      }
+    }
 
     const rawMode = optionalString(entry.mode);
     let mode: SubagentMode;
@@ -403,7 +419,10 @@ export function parseSubagentBatch(
       spec: {
         id,
         prompt,
-        name,
+        // 角色是身份的唯一来源：角色解析成功（explicit / name / identity / strengths 任一）
+        // 时展示名就是角色名，模型传的 name 不得覆盖它；没匹配到角色才用模型给的 name，
+        // 缺省留空由下游回退 id。
+        name: effectiveRole?.name ?? name,
         role: effectiveRole?.name ?? role,
         roleId: effectiveRole?.id,
         identity: identityText,

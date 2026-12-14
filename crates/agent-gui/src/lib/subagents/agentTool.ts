@@ -30,6 +30,7 @@ import { type SubagentWorktreeIpc, tauriSubagentWorktreeIpc } from "./ipc/worktr
 import { refreshSubagentRunDetail } from "./liveRunDetail";
 import { selectReadOnlyTools } from "./policy";
 import {
+  alignIdentityWithRole,
   buildRoleEntries,
   buildRosterEntries,
   buildTemplateEntries,
@@ -443,21 +444,28 @@ export function createSubagentTools(params: {
       };
     };
 
+    // 卡片标题取 identity.name：角色解析成功时必须是角色名（模型传的 name 不得覆盖）。
+    const identityFor = (resolved: ResolvedSubagentSpec) =>
+      alignIdentityWithRole({
+        identity:
+          resolved.existingIdentity ??
+          createSubagentIdentity({
+            parentConversationId: store.conversationId,
+            toolCallId: toolCall.id,
+            spec: resolved.spec,
+            template: resolved.template,
+            role: resolved.role,
+            now: Date.now(),
+          }),
+        role: resolved.role,
+      });
+
     const runAgentTask = async (
       resolved: ResolvedSubagentSpec,
       index: number,
       runSignal: AbortSignal | undefined,
     ): Promise<SubagentReportDetails> => {
-      const identityPreview =
-        resolved.existingIdentity ??
-        createSubagentIdentity({
-          parentConversationId: store.conversationId,
-          toolCallId: toolCall.id,
-          spec: resolved.spec,
-          template: resolved.template,
-          role: resolved.role,
-          now: Date.now(),
-        });
+      const identityPreview = identityFor(resolved);
       const cardToolCall = buildSubagentCardToolCall({
         parentToolCallId: toolCall.id,
         spec: resolved.spec,
@@ -578,11 +586,12 @@ export function createSubagentTools(params: {
           // 批次少结算一个就永远停在「运行中」：结果不回传、卡片不停表、
           // 「停止后台」也清不掉它。
           console.warn("background subagent run escaped", error);
+          const crashedIdentity = identityFor(resolved);
           const crashed: SubagentReportDetails = {
             id: resolved.spec.id,
             runId: buildSubagentRunId(toolCall.id, resolved.spec.id, index),
-            name: resolved.existingIdentity?.name ?? resolved.spec.name?.trim() ?? resolved.spec.id,
-            role: resolved.existingIdentity?.role,
+            name: crashedIdentity.name,
+            role: crashedIdentity.role,
             roleUnmatched: resolved.roleUnmatched === true ? true : undefined,
             prompt: resolved.spec.prompt,
             templateId: resolved.spec.templateId,

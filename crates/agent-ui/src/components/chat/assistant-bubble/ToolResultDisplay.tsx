@@ -1059,11 +1059,14 @@ export function ToolResultDisplay({
             <div className="text-xs font-semibold leading-1p45 text-foreground/90">
               {agentDisplayName}
             </div>
-            {agent.role ? (
+            {/* 角色名与展示名相同时不再重复一行；未匹配徒标仍然要显示。 */}
+            {agent.role && (agent.role !== agentDisplayName || agent.roleUnmatched) ? (
               <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium leading-1p55 text-foreground/78">
-                <span>
-                  <span className="text-muted-foreground">role</span> {agent.role}
-                </span>
+                {agent.role !== agentDisplayName ? (
+                  <span>
+                    <span className="text-muted-foreground">role</span> {agent.role}
+                  </span>
+                ) : null}
                 {agent.roleUnmatched ? (
                   <span
                     className="rounded bg-amber-500/15 px-1.5 py-0.5 text-tiny font-normal text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"

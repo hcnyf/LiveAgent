@@ -132,6 +132,12 @@ export interface MentionComposerHandle {
   insertCodeMention: (reference: CodeMentionReference) => void;
   clear: () => void;
   focus: () => void;
+  /**
+   * 「提交后聚焦」：立即聚焦并把光标折叠到末尾，再在本次渲染提交后补一次。
+   * 附件导入（拖入/粘贴/弹窗选文件）写完 pending uploads 后调用——附件 chip
+   * 列表的重渲染会吞掉紧接着的一次 focus()，补焦保证用户能直接接着打字。
+   */
+  requestFocus: () => void;
   beginTransientText: () => boolean;
   updateTransientText: (text: string) => void;
   commitTransientText: (text?: string) => void;

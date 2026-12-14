@@ -59,6 +59,33 @@ export function createSubagentIdentity(params: {
   };
 }
 
+/**
+ * 角色是身份的唯一来源：只要角色解析成功，身份的展示名（以及 role 标签）就归一到角色名。
+ *
+ * 复用已有身份时，库里可能存着模型当年随手写的 name（与角色名不一致，卡片标题取的正是它），
+ * 这里一次性归一；调用方据此把这次归一落库，旧记录随之修好。没匹配到角色时原样返回。
+ */
+export function alignIdentityWithRole(params: {
+  identity: SubagentIdentity;
+  role?: SubagentRole;
+}): SubagentIdentity {
+  const roleName = params.role?.name.trim();
+  if (!roleName) return params.identity;
+  if (
+    params.identity.name === roleName &&
+    params.identity.role === roleName &&
+    params.identity.roleId === params.role?.id
+  ) {
+    return params.identity;
+  }
+  return {
+    ...params.identity,
+    name: roleName,
+    role: roleName,
+    roleId: params.role?.id,
+  };
+}
+
 export function buildRosterEntries(
   identities: Iterable<SubagentIdentity>,
   latestRunsByAgent: Map<string, SubagentRunSummary>,

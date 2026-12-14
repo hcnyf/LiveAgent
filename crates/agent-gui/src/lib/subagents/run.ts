@@ -26,7 +26,7 @@ import {
   buildSubagentSystemPrompt,
   resolveSubagentRetainedUserText,
 } from "./prompts";
-import { createSubagentIdentity } from "./roster";
+import { alignIdentityWithRole, createSubagentIdentity } from "./roster";
 import type { SubagentScheduler } from "./scheduler";
 import type { SubagentConversationStore } from "./store";
 import {
@@ -139,7 +139,7 @@ export async function executeSubagentRun(
   const persistenceEnabled = Boolean(env.store.conversationId);
 
   // ---- provision: identity ------------------------------------------------
-  let identity =
+  const createdIdentity =
     request.existingIdentity ??
     createSubagentIdentity({
       parentConversationId: env.store.conversationId,
@@ -149,7 +149,11 @@ export async function executeSubagentRun(
       role,
       now: startedAt,
     });
-  const identityNeedsPersist = !request.existingIdentity || identity.lastMode !== spec.mode;
+  // 角色是身份的唯一来源：复用的旧身份可能存着与角色名不一致的 name（卡片标题就是它），
+  // 这里归一到角色名，并把这次归一一起落库——旧记录首次复用后即修好。
+  let identity = alignIdentityWithRole({ identity: createdIdentity, role });
+  const identityNeedsPersist =
+    !request.existingIdentity || identity !== createdIdentity || identity.lastMode !== spec.mode;
   if (identity.lastMode !== spec.mode) {
     identity = { ...identity, lastMode: spec.mode };
   }

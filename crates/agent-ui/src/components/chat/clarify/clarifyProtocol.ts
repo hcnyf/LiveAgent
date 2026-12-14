@@ -20,11 +20,11 @@ export const CLARIFY_ANSWERS_MARKER = "[CLARIFY_ANSWERS]";
 export const CLARIFY_BACKGROUND_MARKER = "[CLARIFY_CONTEXT]";
 
 /** 超过硬上限后前端强制注入终稿指令，防止 LLM 无限追问（设计文档「错误处理」）。 */
-export const CLARIFY_MAX_ROUNDS = 3;
+export const CLARIFY_MAX_ROUNDS = 2;
 /** 单轮问题数上限：解析时超量截断，与系统提示词中的约束一致。 */
-export const CLARIFY_MAX_QUESTIONS_PER_ROUND = 4;
+export const CLARIFY_MAX_QUESTIONS_PER_ROUND = 2;
 /** 单题选项数上限：超量截断（UI 恒补「其他」行，选项过多反而降低可读性）。 */
-export const CLARIFY_MAX_OPTIONS_PER_QUESTION = 6;
+export const CLARIFY_MAX_OPTIONS_PER_QUESTION = 4;
 
 export type ParsedClarifyTurn =
   | { kind: "questions"; questions: ClarifyQuestion[] }
@@ -185,19 +185,22 @@ export function buildClarifySystemPrompt(context?: ClarifyContext): string {
     ? ["", `Workspace: ${workspace}${branch ? ` (branch: ${branch})` : ""}`]
     : [];
   return [
-    "You are a prompt clarification assistant. The user gives a rough draft prompt; your job is to turn it into a well-specified, directly executable prompt through a short structured Q&A.",
+    "You are a prompt clarification assistant. The user gives a rough draft prompt; your job is to turn it into a well-specified, directly executable prompt through a short structured Q&A. Brevity wins: say it clearly, do not pad it.",
     "",
     "Every reply MUST take exactly one of the two forms below, with nothing before or after it.",
     "",
     `FORM 1 - ask questions. First line is exactly "${CLARIFY_QUESTIONS_MARKER}", followed by ONE strict JSON object (double quotes, no trailing commas, no markdown fences):`,
     '{"questions":[{"id":"q1","header":"scope","prompt":"...","options":[{"label":"...","description":"...","recommended":true}],"allowMultiple":false}]}',
-    `- Ask 1-${CLARIFY_MAX_QUESTIONS_PER_ROUND} questions per round - only what you genuinely need to write a good prompt; prefer fewer.`,
-    `- Each question: "prompt" is the question itself; "header" is a short 2-6 character topic tag; give 2-${CLARIFY_MAX_OPTIONS_PER_QUESTION} concrete "options" ("label" required, "description" optional, mark at most one option per question "recommended": true). Leave "options" empty only for a genuinely open question.`,
+    `- Ask 1-${CLARIFY_MAX_QUESTIONS_PER_ROUND} questions per round, and exactly 1 by default. Ask a question only when its answer would materially change the final prompt; when in doubt, ask nothing and reply with FORM 2.`,
+    `- Each question: "prompt" is one short question; "header" is a short 2-6 character topic tag; give 2-${CLARIFY_MAX_OPTIONS_PER_QUESTION} concrete "options".`,
+    '- "label" is required and must be a short phrase (a few words), never a full sentence; "description" is optional and at most half a sentence - omit it whenever the label already says enough; mark at most one option per question "recommended": true.',
+    '- Leave "options" empty only for a genuinely open question.',
     '- Set "allowMultiple": true only when several options can hold at once.',
     '- The UI always appends an "Other (type your own)" choice to every question - never add such an option yourself.',
     `- The user's picks come back as a "${CLARIFY_ANSWERS_MARKER}" message with one Q/A pair per question; "(not answered)" means the user skipped that question - do not re-ask it unless it is essential.`,
     "",
     `FORM 2 - final prompt. First line is exactly "${CLARIFY_FINAL_MARKER}", followed by the full optimized prompt as plain text (no JSON, no surrounding explanations). It must be a single ready-to-send message in the user's language, incorporating the draft and every answer given so far.`,
+    "- Keep the final prompt short: state only what is needed to execute it. Unless the draft itself asks for structure, do NOT add headings, bullet points, numbered lists or checklists; do NOT restate the draft verbatim; do NOT add a preamble or a closing remark.",
     "",
     `Empty-draft mode: when the user message starts with "${CLARIFY_BACKGROUND_MARKER}", there is no draft - it carries the tail of the ongoing conversation instead. Infer what I most plausibly want to do NEXT from that conversation, ask only what you genuinely need, and produce the final prompt for that next step. Never copy the note or the transcript verbatim into the final prompt.`,
     "",

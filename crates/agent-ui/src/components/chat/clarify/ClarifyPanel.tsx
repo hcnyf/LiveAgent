@@ -86,7 +86,7 @@ function SelectionIndicator({ selected, multiple }: { selected: boolean; multipl
 /** 选项行公共外观：选中高亮、悬停描边、推荐项琥珀底色、只读降透明。 */
 function choiceRowClassName(selected: boolean, interactive: boolean, recommended = false): string {
   return cn(
-    "group/option flex w-full items-start gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
+    "group/option flex w-full items-start gap-2 rounded-lg border px-2.5 py-1 text-left transition-colors",
     selected
       ? "border-primary/45 bg-primary/[0.06] dark:border-primary/40 dark:bg-primary/[0.1]"
       : recommended
@@ -596,7 +596,9 @@ export function ClarifyPanel(props: ClarifyPanelProps) {
                                   ) : null}
                                 </span>
                                 {option.description ? (
-                                  <span className="text-xs leading-1p5 text-muted-foreground/80">
+                                  // 描述降一档字号：它只是 label 的补充，视觉上不该
+                                  // 和选项本身一样重，否则每题都显得臃肿。
+                                  <span className="text-tiny leading-1p5 text-muted-foreground/75">
                                     {option.description}
                                   </span>
                                 ) : null}

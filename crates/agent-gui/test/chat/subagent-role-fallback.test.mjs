@@ -39,17 +39,23 @@ const hac = role({
   strengths: ["网络搜索", "搜图", "找文章"],
 });
 const frontend = role({ id: "frontend-role", name: "克劳德", strengths: ["前端", "React"] });
+// 现场 bug：模型同时传了 name=克劳德 与 role=小大老师，卡片标题显示的却是「克劳德」。
+const teacher = role({ id: "xiaoda-role", name: "小大老师", strengths: ["教学"] });
 
-function parse(agents, options = {}) {
-  const result = parseSubagentBatch(
+function parseBatch(agents, options = {}) {
+  return parseSubagentBatch(
     { agents },
     {
       identities: options.identities ?? new Map(),
       templates: options.templates ?? [],
-      roles: options.roles ?? [hac, frontend],
+      roles: options.roles ?? [hac, frontend, teacher],
       forceReadonly: false,
     },
   );
+}
+
+function parse(agents, options = {}) {
+  const result = parseBatch(agents, options);
   assert.equal(result.ok, true, JSON.stringify(result.issues ?? []));
   return result.batch.agents[0];
 }
@@ -136,4 +142,141 @@ test("description keywords add a weak routing signal without outranking strength
   // 强项命中（+3）必须压过描述关键词（+1）：前端任务不能被天气描述抢走。
   const byStrength = routeRoleByStrengths([hac, frontend], "做一个前端页面，顺便查询天气");
   assert.equal(byStrength?.role.id, "frontend-role");
+});
+
+/**
+ * 回归点：角色是身份的唯一来源。模型同时传 name=克劳德 与 role=小大老师 时，卡片标题
+ * （取 agent.name）必须是角色名，且这种「name 与角色名不一致」不得报 identity_conflict
+ * ——否则旧身份（persisted name=克劳德、role=小大老师）下次续派就被自己的历史记录卡死。
+ */
+test("an explicit role overrides the model-supplied name without an identity conflict", () => {
+  const identities = new Map([
+    [
+      "fe-teacher",
+      {
+        agentId: "fe-teacher",
+        name: "克劳德",
+        role: "小大老师",
+        identityPrompt: "",
+        templateId: undefined,
+        lastMode: "readonly",
+      },
+    ],
+  ]);
+
+  // 新身份：显式点名角色 + 一个不相干的 name → 展示名归一为角色名。
+  const created = parse([
+    { id: "fe-new", prompt: "讲讲这个 bug", name: "克劳德", role: "小大老师" },
+  ]);
+  assert.equal(created.roleSource, "explicit");
+  assert.equal(created.spec.name, "小大老师");
+  assert.equal(created.spec.role, "小大老师");
+
+  // 复用旧身份：persisted name 与角色名不一致，模型又传了 name → 不再报冲突。
+  const reused = parseBatch([
+    { id: "fe-teacher", prompt: "继续讲这个 bug", name: "随便写的名字", role: "小大老师" },
+  ]);
+  assert.equal(reused.ok, true, JSON.stringify(reused.issues ?? []));
+  const resolved = reused.batch.agents[0];
+  assert.equal(resolved.roleSource, "explicit");
+  assert.equal(resolved.spec.name, "小大老师");
+});
+
+test("resuming an existing identity without a name resolves to the role name", () => {
+  const identities = new Map([
+    [
+      "fe-teacher",
+      {
+        agentId: "fe-teacher",
+        name: "克劳德",
+        role: "小大老师",
+        identityPrompt: "",
+        templateId: undefined,
+        lastMode: "readonly",
+      },
+    ],
+  ]);
+  // 模型只给 id + prompt：角色从身份上继承，展示名归一为角色名。
+  const result = parseBatch([{ id: "fe-teacher", prompt: "继续讲这个 bug" }], { identities });
+  assert.equal(result.ok, true, JSON.stringify(result.issues ?? []));
+  const spec = result.batch.agents[0];
+  assert.equal(spec.role?.id, "xiaoda-role");
+  assert.equal(spec.roleSource, "identity");
+  assert.equal(spec.spec.name, "小大老师");
+});
+
+test("a name that hits a configured role normalizes to the role name", () => {
+  const spec = parse([{ id: "fe-by-name", prompt: "讲讲这个 bug", name: "小大老师" }]);
+  assert.equal(spec.roleSource, "name");
+  assert.equal(spec.spec.name, "小大老师");
+  assert.equal(spec.spec.role, "小大老师");
+
+  // 同一条路径撞上旧身份时也不该报冲突（角色已经决定身份了）。
+  const identities = new Map([
+    [
+      "fe-teacher",
+      {
+        agentId: "fe-teacher",
+        name: "克劳德",
+        role: "小大老师",
+        identityPrompt: "",
+        templateId: undefined,
+        lastMode: "readonly",
+      },
+    ],
+  ]);
+  const reused = parseBatch([{ id: "fe-teacher", prompt: "继续", name: "小大老师" }], {
+    identities,
+  });
+  assert.equal(reused.ok, true, JSON.stringify(reused.issues ?? []));
+  assert.equal(reused.batch.agents[0].spec.name, "小大老师");
+});
+
+test("resuming by role id does not look like an identity conflict", () => {
+  // Dispatch 计划传的是 roleId，而身份里存的是角色名：同一个角色的两种写法
+  // 不能判成 identity_conflict，否则续派会被直接拒掉。
+  const identities = new Map([
+    [
+      "fe-teacher",
+      {
+        agentId: "fe-teacher",
+        name: "小大老师",
+        role: "小大老师",
+        identityPrompt: "",
+        templateId: undefined,
+        lastMode: "readonly",
+      },
+    ],
+  ]);
+  const result = parseBatch([{ id: "fe-teacher", prompt: "继续", role: "xiaoda-role" }], {
+    identities,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.issues ?? []));
+  const resolved = result.batch.agents[0];
+  assert.equal(resolved.roleSource, "explicit");
+  assert.equal(resolved.spec.name, "小大老师");
+  assert.equal(resolved.spec.role, "小大老师");
+  assert.equal(resolved.spec.roleId, "xiaoda-role");
+});
+
+test("without a matched role the model-supplied name is kept", () => {
+  // roleUnmatched：角色表配了但没命中 → 名字仍是模型写的那个。
+  const unmatched = parse([
+    { id: "a6", prompt: "整理档案", name: "档案员", role: "档案管理员" },
+  ]);
+  assert.equal(unmatched.role, undefined);
+  assert.equal(unmatched.roleUnmatched, true);
+  assert.equal(unmatched.spec.name, "档案员");
+
+  // 没配角色表：自由文本 role 是正常用法，name 同样原样保留。
+  const noRoles = parse([{ id: "a7", prompt: "做点什么", name: "小帮手", role: "某个自由标签" }], {
+    roles: [],
+  });
+  assert.equal(noRoles.role, undefined);
+  assert.equal(noRoles.roleUnmatched, false);
+  assert.equal(noRoles.spec.name, "小帮手");
+
+  // 缺省仍然留空：下游回退 id 的行为不变。
+  const bare = parse([{ id: "a8", prompt: "做点什么" }]);
+  assert.equal(bare.spec.name, undefined);
 });

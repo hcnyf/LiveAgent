@@ -709,6 +709,61 @@ export const MentionComposer = memo(
       sel?.addRange(range);
     }, []);
 
+    // ---- Post-commit focus ----------------------------------------------
+    // 附件导入（原生/浏览器拖入、粘贴、弹窗选文件）都是「先 await 导入、再写
+    // pending uploads」。写完状态后附件 chip 列表会重渲染，紧挨着的那次
+    // focus() 会被这次提交吞掉——实测拖入/粘贴图片后输入框没有光标。
+    // 这里用「state nonce + effect」做提交后补焦：调用方只需触发一次，组件在
+    // 下一次提交（含附件列表）落定后再聚焦一次，并额外补一帧 rAF 兜住同一帧
+    // 内跟着发生的第二次提交（如 isUploadingFiles 复位）。不依赖任何延时猜测。
+    const focusRequestRef = useRef(0);
+    const [focusRequestNonce, setFocusRequestNonce] = useState(0);
+
+    const applyComposerFocus = useCallback(() => {
+      const el = editorRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      placeCaretAtEditorEnd();
+    }, [placeCaretAtEditorEnd]);
+
+    /**
+     * 补焦只接管「焦点仍属于输入框，或已经掉回 body / 非文本控件」的情形：
+     * 焦点被附件列表吞掉时要拿回来，但用户（或某个 autoFocus 的输入框，如澄清
+     * 面板的「其他」）已经把焦点移到别处时绝不抢。
+     */
+    const composerFocusBelongsToAnotherField = useCallback(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || active === document.documentElement) return false;
+      const el = editorRef.current;
+      const wrapper = wrapperRef.current;
+      if (active === el || wrapper?.contains(active)) return false;
+      const tag = active.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        (active as HTMLElement).isContentEditable === true
+      );
+    }, []);
+
+    useEffect(() => {
+      if (focusRequestNonce === 0) return;
+      if (!composerFocusBelongsToAnotherField()) applyComposerFocus();
+      const token = focusRequestRef.current;
+      const frame = window.requestAnimationFrame(() => {
+        if (focusRequestRef.current !== token) return;
+        if (composerFocusBelongsToAnotherField()) return;
+        applyComposerFocus();
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }, [applyComposerFocus, composerFocusBelongsToAnotherField, focusRequestNonce]);
+
+    const requestComposerFocus = useCallback(() => {
+      applyComposerFocus();
+      focusRequestRef.current += 1;
+      setFocusRequestNonce(focusRequestRef.current);
+    }, [applyComposerFocus]);
+
     const buildDraft = useCallback((): MentionComposerDraft => {
       const el = editorRef.current;
       if (!el) {
@@ -1107,6 +1162,7 @@ export const MentionComposer = memo(
           refreshEmptyState();
         },
         focus: () => editorRef.current?.focus(),
+        requestFocus: requestComposerFocus,
       }),
       [
         buildDraft,
@@ -1118,6 +1174,7 @@ export const MentionComposer = memo(
         insertLargePaste,
         placeCaretAtEditorEnd,
         refreshEmptyState,
+        requestComposerFocus,
         resetPromptHistoryRecall,
         conversationMentionsEnabled,
         currentConversationId,

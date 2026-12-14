@@ -141,6 +141,68 @@ test("system prompt contains protocol markers, caps and workspace context", () =
   assert.doesNotMatch(bare, /Workspace:/);
 });
 
+// 用户反馈「澄清提示词得到的结果太过臃肿」：上限收紧 + 提示词改成简短优先。
+test("the caps are tightened to 2 rounds / 2 questions / 4 options", () => {
+  assert.equal(protocol.CLARIFY_MAX_ROUNDS, 2);
+  assert.equal(protocol.CLARIFY_MAX_QUESTIONS_PER_ROUND, 2);
+  assert.equal(protocol.CLARIFY_MAX_OPTIONS_PER_QUESTION, 4);
+});
+
+test("a bloated model reply is truncated to the tightened caps", () => {
+  const questions = protocol.normalizeClarifyQuestions({
+    questions: [
+      {
+        id: "q1",
+        prompt: "范围？",
+        options: ["1", "2", "3", "4", "5", "6"].map((label) => ({ label })),
+      },
+      { id: "q2", prompt: "平台？", options: [] },
+      { id: "q3", prompt: "第三题必须被截断", options: [] },
+    ],
+  });
+  assert.equal(questions.length, 2);
+  assert.deepEqual(
+    questions[0].options.map((option) => option.label),
+    ["1", "2", "3", "4"],
+  );
+  assert.equal(questions[1].id, "q2");
+});
+
+test("the system prompt asks for one question by default and short options", () => {
+  const p = protocol.buildClarifySystemPrompt();
+  // 默认只问 1 个问题，且只在答案会实质改变终稿时才问。
+  assert.match(p, /exactly 1 by default/);
+  assert.match(p, /materially change the final prompt/);
+  // 选项 2-4 个；label 是短语不是整句；description 可选、最多半句。
+  assert.ok(p.includes(`2-${protocol.CLARIFY_MAX_OPTIONS_PER_QUESTION} concrete "options"`));
+  assert.match(
+    p,
+    /"label" is required and must be a short phrase \(a few words\), never a full sentence/,
+  );
+  assert.match(p, /"description" is optional and at most half a sentence/);
+  assert.match(p, /omit it whenever the label already says enough/);
+});
+
+test("the system prompt demands a short final prompt with no lists or padding", () => {
+  const p = protocol.buildClarifySystemPrompt();
+  assert.match(p, /Keep the final prompt short/);
+  assert.match(p, /do NOT add headings, bullet points, numbered lists or checklists/);
+  assert.match(p, /do NOT restate the draft verbatim/);
+  assert.match(p, /do NOT add a preamble or a closing remark/);
+});
+
+test("the rewrite keeps both forms, the markers and the empty-draft mode", () => {
+  const p = protocol.buildClarifySystemPrompt();
+  assert.match(p, /FORM 1 - ask questions\./);
+  assert.match(p, /FORM 2 - final prompt\./);
+  assert.match(
+    p,
+    /The UI always appends an "Other \(type your own\)" choice to every question - never add such an option yourself\./,
+  );
+  assert.match(p, /Empty-draft mode: when the user message starts with "\[CLARIFY_CONTEXT\]"/);
+  assert.ok(p.includes(`At most ${protocol.CLARIFY_MAX_ROUNDS} rounds of questions in total.`));
+});
+
 test("buildClarifyMessages prepends system", () => {
   const msgs = protocol.buildClarifyMessages(
     [{ role: "user", content: "hi" }],

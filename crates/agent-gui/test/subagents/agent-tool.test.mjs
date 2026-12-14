@@ -2,10 +2,26 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createAgentToolCall,
+  createFakeStoreIpc,
   createRecordingContext,
   createSubagentHarness,
   sleep,
 } from "./harness.mjs";
+
+function teacherRole() {
+  return {
+    id: "xiaoda-role",
+    name: "小大老师",
+    description: "讲解与教学",
+    strengths: ["教学"],
+    prompt: "先讲结论，再讲依据。",
+    followSessionModel: true,
+    providerId: "",
+    model: "",
+    mode: "readonly",
+    enabled: true,
+  };
+}
 
 function contextMessageText(message) {
   if (typeof message.content === "string") return message.content;
@@ -713,4 +729,60 @@ test("batch result is an error when any agent did not complete", async () => {
     result.details.agents.map((agent) => [agent.id, agent.status]),
   );
   assert.deepEqual(statuses, { "ok-agent": "completed", "bad-agent": "failed" });
+});
+
+/**
+ * 回归点：角色是身份的唯一来源。旧身份存着模型随手写的 name=克劳德（role=小大老师），
+ * 续派时卡片标题、报告与子代理自述都必须是角色名，且归一后的身份要落库。
+ */
+test("a resumed agent whose stored name differs from its role reports the role name", async () => {
+  const storeIpc = createFakeStoreIpc();
+  storeIpc.seedIdentity({
+    parentConversationId: "conversation-1",
+    agentId: "fe-teacher",
+    name: "克劳德",
+    role: "小大老师",
+    identityPrompt: "",
+    lastMode: "readonly",
+    createdAt: 1,
+    updatedAt: 2,
+  });
+  const harness = await createSubagentHarness({ storeIpc, roles: [teacherRole()] });
+  const parentToolCall = createAgentToolCall({
+    agents: [{ id: "fe-teacher", prompt: "继续讲这个 bug" }],
+  });
+  const recording = createRecordingContext(parentToolCall);
+  const result = await harness.bundle.executeToolCall(
+    parentToolCall,
+    undefined,
+    recording.context,
+  );
+
+  assert.equal(result.isError, false);
+  const report = result.details.agents[0];
+  assert.equal(report.name, "小大老师");
+  assert.equal(report.role, "小大老师");
+  // 流式卡片标题（agent.name）与最终报告同源。
+  assert.equal(recording.emittedToolCalls[0].arguments.name, "小大老师");
+  // 子代理自述也用角色名。
+  assert.match(
+    harness.runnerCalls[0].context.systemPrompt,
+    /You are 小大老师, a named delegated LiveAgent subagent/,
+  );
+  // 归一后的身份落库：旧记录首次复用即修好。
+  assert.equal(harness.storeIpc.identities.get("conversation-1:fe-teacher").name, "小大老师");
+});
+
+test("a model-supplied name never overrides an explicitly named role", async () => {
+  const harness = await createSubagentHarness({ roles: [teacherRole()] });
+  const result = await harness.bundle.executeToolCall(
+    createAgentToolCall({
+      agents: [{ id: "fe-new", prompt: "讲讲这个 bug", name: "克劳德", role: "小大老师" }],
+    }),
+  );
+  assert.equal(result.isError, false);
+  const report = result.details.agents[0];
+  assert.equal(report.name, "小大老师");
+  assert.equal(report.role, "小大老师");
+  assert.equal(harness.storeIpc.identities.get("conversation-1:fe-new").name, "小大老师");
 });
