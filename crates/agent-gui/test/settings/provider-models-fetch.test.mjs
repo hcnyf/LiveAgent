@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
@@ -698,4 +699,38 @@ test("applyModelsActiveState applies enable/disable to target models only", () =
     ["untouched-model"],
   );
   assert.deepEqual([...activeModels].sort(), ["enabled-model", "untouched-model"]);
+});
+
+// 「自定义/未返回/新增」的判定只应由用户手动点「获取模型列表」触发：打开编辑弹窗
+// 不再自动拉列表（之前是 url/key/headers 变化即 debounce 900ms 请求，会在打开瞬间
+// 重算「未返回」，把手动添加的模型的「自定义」标当场盖掉）。
+test("the provider modal never auto-fetches the model list on open", () => {
+  const modalSource = readFileSync(
+    new URL("../../../agent-ui/src/pages/settings/ProviderModal.tsx", import.meta.url),
+    "utf8",
+  );
+  // 自动获取的三件套（debounce 定时器、去重键、fetch key 构造）从弹窗里彻底移除。
+  assert.doesNotMatch(modalSource, /debounceRef/);
+  assert.doesNotMatch(modalSource, /prevFetchKey/);
+  assert.doesNotMatch(modalSource, /buildProviderModelsFetchKey/);
+  assert.doesNotMatch(modalSource, /setTimeout\(\(\) => \{\s*void doFetch/);
+  // 手动入口保留：handleRefresh 是唯一的 doFetch 触发点（另加卸载时的代际失效）。
+  assert.match(modalSource, /function handleRefresh\(\)/);
+  const fetchCalls = modalSource.match(/void doFetch\(/g) ?? [];
+  assert.equal(fetchCalls.length, 1, "doFetch must only be called by the manual refresh");
+  assert.match(modalSource, /if \(\(!trimUrl && !modelsUrl\.trim\(\)\) \|\| \(!trimKey && !canReuseStoredApiKey\)\)/);
+
+  // 文案同步：不再承诺「自动获取」。
+  const zhSettingsSource = readFileSync(
+    new URL("../../../agent-ui/src/i18n/translations/zhCNSettings.ts", import.meta.url),
+    "utf8",
+  );
+  const enSettingsSource = readFileSync(
+    new URL("../../../agent-ui/src/i18n/translations/enUSSettings.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(zhSettingsSource, /"settings\.refreshModels": "获取模型列表"/);
+  assert.match(enSettingsSource, /"settings\.refreshModels": "Fetch model list"/);
+  assert.doesNotMatch(zhSettingsSource, /自动获取/);
+  assert.doesNotMatch(enSettingsSource, /auto-fetch/);
 });

@@ -45,7 +45,6 @@ import {
   applyModelThinkingLevelToggle,
   applyProviderModelDraft,
   applyUsageQueryModePreset,
-  buildProviderModelsFetchKey,
   clampUsageQueryTimeoutSecs,
   createDraftModelConfig,
   createUsageQueryDraft,
@@ -253,8 +252,6 @@ function useProviderModalController({
   const [dialogOpen, setDialogOpen] = useState(true);
   const requestClose = useCallback(() => setDialogOpen(false), []);
 
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevFetchKey = useRef("");
   const headerKeyRefs = useRef<Array<HTMLInputElement | null>>([]);
   const headerValueRefs = useRef<Array<HTMLInputElement | null>>([]);
   const modelSortTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -359,48 +356,12 @@ function useProviderModalController({
     [effectiveCustomHeaders, initialData?.id, isFullUrl, modelsUrl, providerType, useSystemProxy],
   );
 
-  useEffect(() => {
-    modelFetchGeneration.current += 1;
-    setFetchingModels(false);
-    setFetchError(null);
-    const trimUrl = baseUrl.trim();
-    const trimModelsUrl = providerType === "gemini" ? "" : modelsUrl.trim();
-    const trimKey = apiKeyForRequest;
-    const key =
-      providerType +
-      ":" +
-      buildProviderModelsFetchKey(
-        trimUrl,
-        trimKey,
-        useSystemProxy,
-        isFullUrl,
-        trimModelsUrl,
-        effectiveCustomHeaders,
-      );
-    if ((!trimUrl && !trimModelsUrl) || !trimKey) return;
-    if (key === prevFetchKey.current) return;
-
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      prevFetchKey.current = key;
-      void doFetch(trimUrl, trimKey);
-    }, 900);
-
-    return () => {
-      modelFetchGeneration.current += 1;
-      prevFetchKey.current = "";
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [
-    apiKeyForRequest,
-    baseUrl,
-    providerType,
-    doFetch,
-    effectiveCustomHeaders,
-    isFullUrl,
-    modelsUrl,
-    useSystemProxy,
-  ]);
+  // 供应商弹窗**不自动**拉取模型列表：打开编辑不再发请求，模型行上的「新增」/
+  // 「自定义」/「未返回」判定只由用户手动点「获取模型列表」触发。
+  //
+  // 之前这里有一个 debounce 900ms 的 effect（url/key/headers 变化即拉列表）。它
+  // 会在打开编辑的瞬间就重算「未返回」，把「自定义」标当场盖掉；而用户要的是
+  // 「编辑期保留原有判定，想刷新我自己点」。列表刷新入口见 handleRefresh。
 
   useEffect(() => {
     if (!modelOrder) return;
@@ -488,7 +449,6 @@ function useProviderModalController({
       setFetchError(t("settings.noBaseUrlApiKey"));
       return;
     }
-    prevFetchKey.current = "";
     void doFetch(trimUrl, trimKey);
   }
 
