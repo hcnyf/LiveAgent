@@ -183,12 +183,19 @@ test("the system prompt asks for one question by default and short options", () 
   assert.match(p, /omit it whenever the label already says enough/);
 });
 
-test("the system prompt demands a short final prompt with no lists or padding", () => {
+test("the system prompt makes the final prompt lean: one paragraph, no headings or lists", () => {
   const p = protocol.buildClarifySystemPrompt();
-  assert.match(p, /Keep the final prompt short/);
-  assert.match(p, /do NOT add headings, bullet points, numbered lists or checklists/);
-  assert.match(p, /do NOT restate the draft verbatim/);
+  // 用户反馈的是「终稿臃肿」：形状要写死成一段话，只留目标/约束/验收。
+  assert.match(p, /Shape: ONE short paragraph by default/);
+  assert.match(p, /the goal, the constraints that actually bind, and what done looks like/);
+  assert.match(p, /shortest text that loses nothing/);
+  assert.match(p, /Do NOT use headings, bold labels, bullet points, numbered lists or checklists/);
+  assert.match(p, /at most 5 one-line steps/);
+  assert.match(p, /Do NOT restate the draft or the conversation/);
   assert.match(p, /do NOT add a preamble or a closing remark/);
+  // 对照示例：明确「臃肿」长什么样，比单纯说「要短」有效。
+  assert.match(p, /Bloated \(wrong\)/);
+  assert.match(p, /Lean \(right\)/);
 });
 
 test("the rewrite keeps both forms, the markers and the empty-draft mode", () => {
