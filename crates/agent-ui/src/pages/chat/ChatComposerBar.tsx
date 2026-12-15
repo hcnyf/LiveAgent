@@ -908,8 +908,12 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     composerRef.current?.focus();
   }, [composerRef, setComposerExpanded]);
 
-  // 澄清会话：面板即开即用，关闭即丢弃（设计文档：不持久化）。
+  // 输入补全会话：面板即开即用，关闭即丢弃（设计文档：不持久化）。
   const [clarifyOpen, setClarifyOpen] = useState(false);
+  const clarifySession = useClarifySession(
+    runClarifyTurn ?? unavailableClarifyTurn,
+    clarifyContext,
+  );
   const applyClarifyFinal = useCallback(
     (finalText: string) => {
       const composer = composerRef.current;
@@ -918,7 +922,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
       // setDraft 按 segments 重建 DOM，stale 派生字段会被忽略。
       const draft = composer.getDraft();
       const preserved = draft.segments.filter((segment) => segment.type !== "text");
-      // 终稿可能为空：此时不插入空文本段，只保留原附件/提及。
+      // 候选可能为空：此时不插入空文本段，只保留原附件/提及。
       composer.setDraft({
         ...draft,
         segments:
@@ -926,15 +930,11 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
             ? [{ type: "text", text: finalText }, ...preserved]
             : preserved,
       });
+      clarifySession.close();
       setClarifyOpen(false);
       composer.focus();
     },
-    [composerRef],
-  );
-  const clarifySession = useClarifySession(
-    runClarifyTurn ?? unavailableClarifyTurn,
-    clarifyContext,
-    { onFinal: applyClarifyFinal },
+    [composerRef, clarifySession.close],
   );
   const clarifyEnabled = Boolean(runClarifyTurn) && hasModels;
   // 空输入框也能用：只要上一轮对话拿得到上下文，就不必先写草稿。
@@ -949,11 +949,11 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     }
     const composer = composerRef.current;
     const draftText = composer?.getDraft().textWithoutLargePastes.trim() || "";
-    // 没有草稿就退回「上一轮对话」：它才是这时候唯一能澄清的输入。
+    // 没有草稿就退回「上一轮对话」：据此猜用户接下来想说的话。
     const background = draftText ? "" : (readClarifyBackground?.() ?? "").trim();
     if (!draftText && !background) {
       // 谓词失准的兜底（程序化改稿不发 input 事件 / 上一轮没有文本回复）：
-      // 点击时才发现无从澄清就把按钮翻成禁用并露出禁用 title，不静默吞掉这次点击。
+      // 点击时才发现无从补全就把按钮翻成禁用并露出禁用 title，不静默吞掉这次点击。
       setComposerHasClarifiableText(false);
       return;
     }
@@ -977,7 +977,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
 
   /** 发送（含排队）后退出全高编辑态，让路给回复内容。 */
   const handleComposerSend = useCallback(() => {
-    // 澄清进行中禁发：避免把半成品草稿发出去（设计文档「交互」）。
+    // 补全面板打开时禁发：先选候选或关闭面板（设计文档「交互」）。
     if (clarifyOpen) return;
     setComposerExpanded(false);
     onSend();
@@ -1349,9 +1349,8 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
         {clarifyOpen && runClarifyTurn && approvalBar == null ? (
           <ClarifyPanel
             state={clarifySession.state}
-            busy={clarifySession.state.status === "asking"}
-            onSubmitAnswers={clarifySession.submitAnswers}
-            onGenerateNow={clarifySession.generateNow}
+            onPick={applyClarifyFinal}
+            onRegenerate={clarifySession.regenerate}
             onRetry={clarifySession.retry}
             onClose={() => {
               clarifySession.close();

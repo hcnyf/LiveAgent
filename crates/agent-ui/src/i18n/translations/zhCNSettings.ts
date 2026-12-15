@@ -891,12 +891,11 @@ export const ZH_CN_SETTINGS_TRANSLATIONS = {
   "settings.commitMessageModelHint":
     "Git 审查中生成提交说明使用的模型，未选择或失效时跟随当前对话模型。",
   "settings.customSettingsModelEmpty": "当前 Provider 未配置模型。",
-  "settings.promptClarifyTitle": "澄清提示词",
+  "settings.promptClarifyTitle": "补全输入",
   "settings.promptClarifyToggleHint":
-    "输入框旁的「澄清提示词」按钮通过多轮追问完善提示词草稿。关闭后桌面端与 Web 端输入框都不再显示该按钮。",
-  "settings.promptClarifyModel": "澄清对话模型",
-  "settings.promptClarifyModelHint":
-    "澄清追问与生成终稿使用的模型，未选择或失效时跟随当前对话模型。",
+    "输入框旁的「补全输入」按钮像代码补全一样猜你接下来想说什么，一次给出 3 条续写候选；输入框为空时根据上一轮对话推断下一句。关闭后桌面端与 Web 端输入框都不再显示该按钮。",
+  "settings.promptClarifyModel": "补全模型",
+  "settings.promptClarifyModelHint": "生成输入补全候选使用的模型，未选择或失效时跟随当前对话模型。",
   "settings.composerContextDisplay": "上下文占用展示",
   "settings.composerContextDisplayHint":
     "选择输入区展示上下文占用的方式。无论哪一档，占用 ≥60% 时都保留手动压缩入口。",

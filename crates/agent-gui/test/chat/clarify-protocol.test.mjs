@@ -1,4 +1,5 @@
 // crates/agent-gui/test/chat/clarify-protocol.test.mjs
+// 输入补全协议：[CLARIFY_COMPLETIONS] + {"completions":[{"text":"..."}]}。
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
@@ -12,209 +13,184 @@ const protocol = loader.loadModule(
   abs("../agent-ui/src/components/chat/clarify/clarifyProtocol.ts"),
 );
 
-const QUESTIONS_JSON = JSON.stringify({
-  questions: [
-    {
-      id: "q1",
-      header: "范围",
-      prompt: "要做什么功能？",
-      options: [
-        { label: "批量重命名", description: "按规则改文件名" },
-        { label: "格式转换", recommended: true },
-      ],
-    },
-    {
-      prompt: "目标平台？",
-      options: [{ label: "Web" }, { label: "移动端" }],
-      allowMultiple: true,
-    },
-  ],
+const payload = (texts) =>
+  `[CLARIFY_COMPLETIONS]\n${JSON.stringify({ completions: texts.map((text) => ({ text })) })}`;
+const texts = (completions) => completions.map((completion) => completion.text);
+
+test("marker + JSON parses into completion texts", () => {
+  const draft = "帮我写一个脚本";
+  const r = protocol.parseClarifyCompletions(
+    payload([`${draft}，批量重命名图片`, `${draft}，把 CSV 转成 JSON`, `${draft}，定时清理日志`]),
+    draft,
+  );
+  assert.deepEqual(texts(r), [
+    "帮我写一个脚本，批量重命名图片",
+    "帮我写一个脚本，把 CSV 转成 JSON",
+    "帮我写一个脚本，定时清理日志",
+  ]);
 });
 
-test("questions marker + JSON parses into normalized questions", () => {
-  const r = protocol.parseClarifyTurn(`[CLARIFY_QUESTIONS]\n${QUESTIONS_JSON}`);
-  assert.equal(r.kind, "questions");
-  assert.equal(r.questions.length, 2);
-  assert.equal(r.questions[0].id, "q1");
-  assert.equal(r.questions[0].header, "范围");
-  assert.equal(r.questions[0].options.length, 2);
-  assert.equal(r.questions[0].options[1].recommended, true);
-  // 缺失 id 按序号补齐；allowMultiple 透传。
-  assert.equal(r.questions[1].id, "q2");
-  assert.equal(r.questions[1].allowMultiple, true);
-});
-
-test("final marker parses", () => {
-  const r = protocol.parseClarifyTurn("[CLARIFY_FINAL]\n优化后的提示词正文");
-  assert.equal(r.kind, "final");
-  assert.equal(r.text, "优化后的提示词正文");
-});
-
-test("fenced JSON without marker still parses as questions", () => {
-  const r = protocol.parseClarifyTurn("```json\n" + QUESTIONS_JSON + "\n```");
-  assert.equal(r.kind, "questions");
-  assert.equal(r.questions.length, 2);
-});
-
-test("invalid JSON falls back to a single open question", () => {
-  const r = protocol.parseClarifyTurn("直接一句没有标记的话");
-  assert.equal(r.kind, "questions");
-  assert.equal(r.questions.length, 1);
-  assert.equal(r.questions[0].prompt, "直接一句没有标记的话");
-  assert.deepEqual(r.questions[0].options, []);
-});
-
-test("normalization drops blank prompts, dedupes ids/labels and enforces caps", () => {
-  const payload = {
-    questions: [
-      { id: "a", prompt: "", options: [] }, // 空 prompt 丢弃
-      {
-        id: "dup",
-        prompt: "Q1",
-        options: [
-          { label: "x" },
-          { label: "x" }, // 重复 label 丢弃
-          { label: "  " }, // 空 label 丢弃
-          { label: "1" },
-          { label: "2" },
-          { label: "3" },
-          { label: "4" },
-          { label: "5" }, // 超过上限截断
-          { label: "6" },
-        ],
-      },
-      { id: "dup", prompt: "Q2", options: [] }, // 重复 id 重派
-      { id: "q3", prompt: "Q3", options: [] },
-      { id: "q4", prompt: "Q4", options: [] },
-      { id: "q5", prompt: "Q5", options: [] }, // 超过每轮上限截断
-    ],
-  };
-  const questions = protocol.normalizeClarifyQuestions(payload);
-  assert.equal(questions.length, protocol.CLARIFY_MAX_QUESTIONS_PER_ROUND);
-  assert.equal(questions[0].id, "dup");
-  assert.equal(questions[0].options.length, protocol.CLARIFY_MAX_OPTIONS_PER_QUESTION);
-  assert.notEqual(questions[1].id, "dup");
-});
-
-test("clarifyStreamPreview hides markers and JSON, streams final text", () => {
-  // 标记碎片与 JSON 都不上屏。
-  assert.equal(protocol.clarifyStreamPreview("[CLARIFY_QUE"), "");
-  assert.equal(protocol.clarifyStreamPreview("[CLARIFY_QUESTIONS]\n{\"questions\":["), "");
-  assert.equal(protocol.clarifyStreamPreview('{"questions":[{"id"'), "");
-  assert.equal(protocol.clarifyStreamPreview("```json"), "");
-  // 终稿标记后的文本逐字上屏。
-  assert.equal(protocol.clarifyStreamPreview("[CLARIFY_FINAL]\n终稿开头"), "终稿开头");
-  // 排除标记可能性后的普通文本照常显示（降级开放问题）。
-  assert.equal(protocol.clarifyStreamPreview("这是一段足够长的普通提问文本"), "这是一段足够长的普通提问文本");
-});
-
-test("buildClarifyAnswersMessage serializes picks, custom text and skips", () => {
-  const round = {
-    questions: [
-      { id: "q1", prompt: "要做什么？", options: [{ label: "A" }], allowMultiple: true },
-      { id: "q2", prompt: "平台？", options: [{ label: "Web" }] },
-      { id: "q3", prompt: "跳过的问题", options: [] },
-    ],
-    answers: [
-      { questionId: "q1", prompt: "要做什么？", selectedLabels: ["A"], customText: "还要支持撤销" },
-      { questionId: "q2", prompt: "平台？", selectedLabels: ["Web"] },
-      { questionId: "q3", prompt: "跳过的问题", selectedLabels: [] },
-    ],
-  };
-  const message = protocol.buildClarifyAnswersMessage(round);
-  assert.ok(message.startsWith("[CLARIFY_ANSWERS]"));
-  assert.match(message, /Q1: 要做什么？/);
-  assert.match(message, /A1: A; 还要支持撤销/);
-  assert.match(message, /A2: Web/);
-  assert.match(message, /A3: \(not answered\)/);
-});
-
-test("system prompt contains protocol markers, caps and workspace context", () => {
-  const p = protocol.buildClarifySystemPrompt({ workdir: "/repo/x", gitBranch: "main" });
-  assert.match(p, /\[CLARIFY_QUESTIONS\]/);
-  assert.match(p, /\[CLARIFY_FINAL\]/);
-  assert.match(p, /\[CLARIFY_ANSWERS\]/);
-  assert.match(p, /\/repo\/x/);
-  assert.match(p, /main/);
-  assert.ok(p.includes(`1-${protocol.CLARIFY_MAX_QUESTIONS_PER_ROUND} questions`));
-  const bare = protocol.buildClarifySystemPrompt();
-  assert.doesNotMatch(bare, /Workspace:/);
-});
-
-// 用户反馈「澄清提示词得到的结果太过臃肿」：上限收紧 + 提示词改成简短优先。
-test("the caps are tightened to 2 rounds / 2 questions / 4 options", () => {
-  assert.equal(protocol.CLARIFY_MAX_ROUNDS, 2);
-  assert.equal(protocol.CLARIFY_MAX_QUESTIONS_PER_ROUND, 2);
-  assert.equal(protocol.CLARIFY_MAX_OPTIONS_PER_QUESTION, 4);
-});
-
-test("a bloated model reply is truncated to the tightened caps", () => {
-  const questions = protocol.normalizeClarifyQuestions({
-    questions: [
-      {
-        id: "q1",
-        prompt: "范围？",
-        options: ["1", "2", "3", "4", "5", "6"].map((label) => ({ label })),
-      },
-      { id: "q2", prompt: "平台？", options: [] },
-      { id: "q3", prompt: "第三题必须被截断", options: [] },
-    ],
-  });
-  assert.equal(questions.length, 2);
+test("fenced JSON with or without the marker still parses", () => {
+  const body = JSON.stringify({ completions: [{ text: "a b" }, { text: "a c" }] });
+  assert.deepEqual(texts(protocol.parseClarifyCompletions("```json\n" + body + "\n```", "a")), [
+    "a b",
+    "a c",
+  ]);
   assert.deepEqual(
-    questions[0].options.map((option) => option.label),
-    ["1", "2", "3", "4"],
+    texts(protocol.parseClarifyCompletions("[CLARIFY_COMPLETIONS]\n```json\n" + body + "\n```", "a")),
+    ["a b", "a c"],
   );
-  assert.equal(questions[1].id, "q2");
 });
 
-test("the system prompt asks for one question by default and short options", () => {
-  const p = protocol.buildClarifySystemPrompt();
-  // 默认只问 1 个问题，且只在答案会实质改变终稿时才问。
-  assert.match(p, /exactly 1 by default/);
-  assert.match(p, /materially change the final prompt/);
-  // 选项 2-4 个；label 是短语不是整句；description 可选、最多半句。
-  assert.ok(p.includes(`2-${protocol.CLARIFY_MAX_OPTIONS_PER_QUESTION} concrete "options"`));
-  assert.match(
-    p,
-    /"label" is required and must be a short phrase \(a few words\), never a full sentence/,
-  );
-  assert.match(p, /"description" is optional and at most half a sentence/);
-  assert.match(p, /omit it whenever the label already says enough/);
+test("entries with missing or empty text are dropped", () => {
+  const raw = `[CLARIFY_COMPLETIONS]\n${JSON.stringify({
+    completions: [{}, { text: "" }, { text: "   " }, { label: "x" }, { text: "下一句" }, 42],
+  })}`;
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(raw)), ["下一句"]);
 });
 
-test("the system prompt makes the final prompt lean: one paragraph, no headings or lists", () => {
-  const p = protocol.buildClarifySystemPrompt();
-  // 用户反馈的是「终稿臃肿」：形状要写死成一段话，只留目标/约束/验收。
-  assert.match(p, /Shape: ONE short paragraph by default/);
-  assert.match(p, /the goal, the constraints that actually bind, and what done looks like/);
-  assert.match(p, /shortest text that loses nothing/);
-  assert.match(p, /Do NOT use headings, bold labels, bullet points, numbered lists or checklists/);
-  assert.match(p, /at most 5 one-line steps/);
-  assert.match(p, /Do NOT restate the draft or the conversation/);
-  assert.match(p, /do NOT add a preamble or a closing remark/);
-  // 对照示例：明确「臃肿」长什么样，比单纯说「要短」有效。
-  assert.match(p, /Bloated \(wrong\)/);
-  assert.match(p, /Lean \(right\)/);
+test("more than 3 completions are truncated and duplicates removed", () => {
+  const r = protocol.parseClarifyCompletions(payload(["一", "一", "二", "三", "四", "五"]));
+  assert.equal(protocol.CLARIFY_MAX_COMPLETIONS, 3);
+  assert.deepEqual(texts(r), ["一", "二", "三"]);
 });
 
-test("the rewrite keeps both forms, the markers and the empty-draft mode", () => {
-  const p = protocol.buildClarifySystemPrompt();
-  assert.match(p, /FORM 1 - ask questions\./);
-  assert.match(p, /FORM 2 - final prompt\./);
-  assert.match(
-    p,
-    /The UI always appends an "Other \(type your own\)" choice to every question - never add such an option yourself\./,
+test("unparseable reply degrades to a single completion", () => {
+  assert.deepEqual(texts(protocol.parseClarifyCompletions("就一句没有 JSON 的话")), [
+    "就一句没有 JSON 的话",
+  ]);
+  // 有标记但 JSON 坏了：剥掉标记，整段正文当一条。
+  assert.deepEqual(texts(protocol.parseClarifyCompletions("[CLARIFY_COMPLETIONS]\n继续写下去")), [
+    "继续写下去",
+  ]);
+  // 缺 completions 字段也按单条兜底，不再退化成「开放问题」。
+  const noField = protocol.parseClarifyCompletions('[CLARIFY_COMPLETIONS]\n{"items":[]}');
+  assert.equal(noField.length, 1);
+  assert.equal(protocol.parseClarifyCompletions("").length, 0);
+});
+
+test("legacy clarify markers are stripped", () => {
+  assert.deepEqual(texts(protocol.parseClarifyCompletions("[CLARIFY_FINAL]\n旧协议终稿")), [
+    "旧协议终稿",
+  ]);
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(payload(["[CLARIFY_FINAL] 新句子"]))), [
+    "新句子",
+  ]);
+});
+
+test("completions are anchored to the verbatim draft", () => {
+  const draft = "帮我看下这个 bug";
+  // 模型只给了续写部分：草稿原文拼回前面。
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(payload(["，复现步骤在 issue 里"]), draft)), [
+    "帮我看下这个 bug，复现步骤在 issue 里",
+  ]);
+  // 只差空白：用草稿原文替换前缀。
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(payload(["帮我看下这个bug，先看日志"]), draft)), [
+    "帮我看下这个 bug，先看日志",
+  ]);
+  // 模型改写/纠正了草稿：整条丢弃，不写回被改过的原文。
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(payload(["帮我检查一下这个缺陷"]), draft)), []);
+  // 等于草稿本身（没有续写）也丢弃。
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(payload([draft]), draft)), []);
+  // 模型只改了大小写：前缀换回草稿原文，不重复拼接。
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(payload(["I want to add a flag"]), "i want")), [
+    "i want to add a flag",
+  ]);
+  // 英文续写只给了后半句：补一个空格。
+  assert.deepEqual(texts(protocol.parseClarifyCompletions(payload(["and add tests"]), "fix the bug")), [
+    "fix the bug and add tests",
+  ]);
+});
+
+test("clarifyStreamPreview hides partial markers and streams texts after the marker", () => {
+  assert.deepEqual(protocol.clarifyStreamPreview(""), []);
+  assert.deepEqual(protocol.clarifyStreamPreview("[CLARIFY_COMP"), []);
+  assert.deepEqual(protocol.clarifyStreamPreview("[CLARIFY_COMPLETIONS]"), []);
+  assert.deepEqual(protocol.clarifyStreamPreview('[CLARIFY_COMPLETIONS]\n{"completions":[{"te'), []);
+  assert.deepEqual(
+    protocol.clarifyStreamPreview('[CLARIFY_COMPLETIONS]\n{"completions":[{"text":"帮我写'),
+    ["帮我写"],
   );
+  assert.deepEqual(
+    protocol.clarifyStreamPreview(
+      '[CLARIFY_COMPLETIONS]\n{"completions":[{"text":"第一条\\n换行"},{"text":"第二',
+    ),
+    ["第一条\n换行", "第二"],
+  );
+  // 排除标记可能后的普通文本照常上屏（对应单条兜底）。
+  assert.deepEqual(protocol.clarifyStreamPreview("一段普通文本"), ["一段普通文本"]);
+});
+
+test("system prompt makes the model a completion assistant that continues without rewriting", () => {
+  const p = protocol.buildClarifySystemPrompt();
+  assert.match(p, /completion assistant of a chat input box/);
+  assert.match(p, /NOT a prompt polisher and NOT a requirements clarifier/);
+  assert.match(p, /Do NOT rewrite, correct, rephrase, summarize or explain the draft/);
+  assert.match(p, /MUST start with the draft copied verbatim, character for character/);
+  assert.match(p, /If the draft stops mid-sentence, finish that sentence/);
+  assert.match(p, /at most 1-2 sentences/);
+  assert.match(p, /No essays, no bullet lists/);
+  assert.match(p, /first person, the same language/);
+  assert.match(p, /No greeting, preamble, quotes, code fences or headings/);
+  assert.match(p, /exactly 3 completions that go in clearly different directions/);
+});
+
+test("system prompt covers empty-draft mode, regenerate and the strict output format", () => {
+  const p = protocol.buildClarifySystemPrompt();
   assert.match(p, /Empty-draft mode: when the user message starts with "\[CLARIFY_CONTEXT\]"/);
-  assert.ok(p.includes(`At most ${protocol.CLARIFY_MAX_ROUNDS} rounds of questions in total.`));
+  assert.match(p, /Never copy the note or the transcript into a completion/);
+  assert.match(p, /"Already offered \(do not repeat\)"/);
+  assert.match(p, /never repeat or lightly reword any of them/);
+  assert.match(p, /First line exactly "\[CLARIFY_COMPLETIONS\]"/);
+  assert.ok(p.includes('{"completions":[{"text":"..."},{"text":"..."},{"text":"..."}]}'));
+  assert.match(p, /nothing before or after it/);
+  // 旧的多轮问答协议已彻底移除。
+  assert.doesNotMatch(p, /CLARIFY_QUESTIONS|CLARIFY_FINAL|CLARIFY_ANSWERS|FORM 1|options/);
+});
+
+test("system prompt carries workspace context only when given", () => {
+  const p = protocol.buildClarifySystemPrompt({ workdir: "/repo/x", gitBranch: "main" });
+  assert.match(p, /Workspace: \/repo\/x \(branch: main\)/);
+  assert.doesNotMatch(protocol.buildClarifySystemPrompt(), /Workspace:/);
+});
+
+test("seed wraps a draft, and background mode keeps the context marker structure", () => {
+  const draftSeed = protocol.buildClarifyBackgroundSeed({ draftText: " 写一半的话 ", background: "" });
+  assert.match(draftSeed, /<draft>\n写一半的话\n<\/draft>/);
+  assert.doesNotMatch(draftSeed, /\[CLARIFY_CONTEXT\]/);
+
+  const bgSeed = protocol.buildClarifyBackgroundSeed({ draftText: "", background: "<user>\n上一句\n</user>" });
+  assert.ok(bgSeed.startsWith("[CLARIFY_CONTEXT]"));
+  assert.match(bgSeed, /<conversation>\n<user>\n上一句\n<\/user>\n<\/conversation>/);
+  assert.match(bgSeed, /Never quote this note or the transcript back into a completion/);
+});
+
+test("regenerate seed lists previously offered completions", () => {
+  const seed = protocol.buildClarifyRegenerateSeed("<draft>\nx\n</draft>", ["x 一", 'x "二"']);
+  assert.ok(seed.startsWith("<draft>\nx\n</draft>"));
+  assert.match(seed, /Already offered \(do not repeat\):/);
+  assert.match(seed, /1\. "x 一"/);
+  assert.match(seed, /2\. "x \\"二\\""/);
+  assert.equal(protocol.buildClarifyRegenerateSeed("s", []), "s");
+});
+
+test("legacy multi-round API is gone", () => {
+  for (const name of [
+    "parseClarifyTurn",
+    "normalizeClarifyQuestions",
+    "buildClarifyAnswersMessage",
+    "CLARIFY_FORCE_FINAL_INSTRUCTION",
+    "CLARIFY_MAX_ROUNDS",
+    "CLARIFY_QUESTIONS_MARKER",
+    "CLARIFY_FINAL_MARKER",
+    "CLARIFY_ANSWERS_MARKER",
+  ]) {
+    assert.equal(protocol[name], undefined, `${name} should be removed`);
+  }
 });
 
 test("buildClarifyMessages prepends system", () => {
-  const msgs = protocol.buildClarifyMessages(
-    [{ role: "user", content: "hi" }],
-    { workdir: "/w" },
-  );
+  const msgs = protocol.buildClarifyMessages([{ role: "user", content: "hi" }], { workdir: "/w" });
   assert.equal(msgs[0].role, "system");
   assert.equal(msgs.length, 2);
 });
