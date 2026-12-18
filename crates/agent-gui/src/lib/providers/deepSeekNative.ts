@@ -14,6 +14,7 @@ import {
 import { createParser } from "eventsource-parser";
 import { inlineDeepSeekLargePastes } from "./deepSeekAttachments";
 import { resolveMaxTokens } from "./runtime/common";
+import { wrapInlineThinkTagStream } from "./runtime/inlineThinkTagStream";
 import { resolveRequestMaxTokensForContext } from "./runtime/requestOutputBudget";
 import { clampOpenAIReasoningEffort } from "./runtime/thinkingLevels";
 import { omitToolResultImagesForTextOnlyModel } from "./runtime/toolResultImageFallback";
@@ -264,10 +265,12 @@ export function streamDeepSeekResponses(
         void task;
         return response;
       };
-      const inner = streamOpenAIResponses(
-        model as Model<"openai-responses">,
-        preparedContext,
-        buildResponsesOptions(model, preparedContext, options, fetchWithStateCapture),
+      const inner = wrapInlineThinkTagStream(
+        streamOpenAIResponses(
+          model as Model<"openai-responses">,
+          preparedContext,
+          buildResponsesOptions(model, preparedContext, options, fetchWithStateCapture),
+        ),
       );
 
       for await (const event of inner) {

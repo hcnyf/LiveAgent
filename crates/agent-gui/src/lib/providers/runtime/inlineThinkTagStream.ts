@@ -39,6 +39,9 @@ function rewriteContent(content: AssistantMessage["content"]): AssistantMessage[
 }
 
 function rewriteMessage(message: AssistantMessage): AssistantMessage {
+  // 流事件里的 partial 在某些适配器/测试桩里可能缺失或不完整，此时原样透传，
+  // 不要把「没带 partial」当成异常中断整条流。
+  if (!message || !Array.isArray(message.content)) return message;
   const content = rewriteContent(message.content);
   return content === message.content ? message : { ...message, content };
 }
@@ -209,7 +212,7 @@ export function wrapInlineThinkTagStream(
 
   const flushResidue = (message: AssistantMessage) => {
     if (headSettled || mode === "passthrough") return;
-    const head = message.content[0];
+    const head = Array.isArray(message?.content) ? message.content[0] : undefined;
     if (head?.type === "text") {
       settleHead(head.text, message);
       return;

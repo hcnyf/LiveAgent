@@ -109,27 +109,29 @@ function streamAnthropicMessages(model: Model<Api>, context: Context, options: S
       : requestedToolChoice;
   return withStreamRetry(
     (attemptSignal) => {
-      return streamAnthropic(model as Model<"anthropic-messages">, context, {
-        temperature: options.temperature,
-        maxTokens: Math.min(
-          anthropicThinking.maxTokens,
-          resolveRequestMaxTokensForContext(model, context),
-        ),
-        signal: attemptSignal ?? options.signal,
-        apiKey: options.apiKey,
-        cacheRetention: options.cacheRetention,
-        sessionId: options.sessionId,
-        headers: options.headers,
-        onPayload: options.onPayload,
-        maxRetryDelayMs: options.maxRetryDelayMs,
-        metadata: options.metadata,
-        thinkingEnabled: anthropicThinking.thinkingEnabled,
-        ...(anthropicThinking.effort ? { effort: anthropicThinking.effort } : {}),
-        ...(anthropicThinking.thinkingBudgetTokens !== undefined
-          ? { thinkingBudgetTokens: anthropicThinking.thinkingBudgetTokens }
-          : {}),
-        toolChoice: anthropicToolChoice,
-      });
+      return wrapInlineThinkTagStream(
+        streamAnthropic(model as Model<"anthropic-messages">, context, {
+          temperature: options.temperature,
+          maxTokens: Math.min(
+            anthropicThinking.maxTokens,
+            resolveRequestMaxTokensForContext(model, context),
+          ),
+          signal: attemptSignal ?? options.signal,
+          apiKey: options.apiKey,
+          cacheRetention: options.cacheRetention,
+          sessionId: options.sessionId,
+          headers: options.headers,
+          onPayload: options.onPayload,
+          maxRetryDelayMs: options.maxRetryDelayMs,
+          metadata: options.metadata,
+          thinkingEnabled: anthropicThinking.thinkingEnabled,
+          ...(anthropicThinking.effort ? { effort: anthropicThinking.effort } : {}),
+          ...(anthropicThinking.thinkingBudgetTokens !== undefined
+            ? { thinkingBudgetTokens: anthropicThinking.thinkingBudgetTokens }
+            : {}),
+          toolChoice: anthropicToolChoice,
+        }),
+      );
     },
     { signal: options.signal, ...options.streamRetry },
   );
@@ -197,10 +199,12 @@ function streamGoogleGenerativeAi(model: Model<Api>, context: Context, options: 
   };
   return withStreamRetry(
     (attemptSignal) =>
-      streamGoogle(
-        model as Model<"google-generative-ai">,
-        context,
-        withAttemptSignal(googleOptions, attemptSignal),
+      wrapInlineThinkTagStream(
+        streamGoogle(
+          model as Model<"google-generative-ai">,
+          context,
+          withAttemptSignal(googleOptions, attemptSignal),
+        ),
       ),
     {
       signal: options.signal,

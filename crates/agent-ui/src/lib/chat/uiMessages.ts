@@ -1143,8 +1143,34 @@ function buildSubagentCardToolResultFromReport(params: {
   };
 }
 
+/**
+ * 流式过程中工具调用可能先以空 id 到达（pi-ai 首块没有 id 时先建 `id: ""` 的块，
+ * 后续 chunk 才补上真实 id）。占位卡的 id 带父调用 id，于是先落一张 `:agent:1`，
+ * 拿到真实 id 后又落一张 `call_x:agent:1`——看起来就是同一个子代理出现两张一模
+ * 一样的卡片（点哪张都打开同一个详情）。父调用 id 一到，就清掉父 id 为空的未完成
+ * 占位卡；已带结果或带真实父 id 的卡片不动。
+ */
+function removeEmptyParentSubagentPlaceholders(
+  blocks: UiRoundContentBlock[],
+  parentToolCallId: string,
+): UiRoundContentBlock[] {
+  if (!parentToolCallId) return blocks;
+  let changed = false;
+  const next = blocks.filter((block) => {
+    if (block.kind !== "tool" || block.item.toolResult) return true;
+    const args = block.item.toolCall.arguments as Record<string, unknown> | undefined;
+    if (!args || args.subagent_card !== true) return true;
+    const owner =
+      typeof args.parent_tool_call_id === "string" ? args.parent_tool_call_id.trim() : "";
+    if (owner.length > 0) return true;
+    changed = true;
+    return false;
+  });
+  return changed ? next : blocks;
+}
+
 function appendSubagentPlaceholderBlocks(blocks: UiRoundContentBlock[], parentToolCall: ToolCall) {
-  let next = blocks;
+  let next = removeEmptyParentSubagentPlaceholders(blocks, parentToolCall.id ?? "");
   for (const toolCall of buildSubagentPlaceholderToolCalls(parentToolCall)) {
     next = upsertToolBlock(next, toolCall);
   }
@@ -1158,7 +1184,7 @@ function appendSubagentCardBlocks(
 ) {
   if (!isSubagentBatchResult(parentToolResult)) return blocks;
 
-  let next = blocks;
+  let next = removeEmptyParentSubagentPlaceholders(blocks, parentToolCall.id ?? "");
   const details = parentToolResult.details as SubagentBatchDetails;
   // 后台派发的回执不带 agents（结果稍后另起一条消息回传）。用调用参数还原卡片，
   // 否则回合结束后历史里既没有卡片、也没有画布，整组委派记录就消失了。

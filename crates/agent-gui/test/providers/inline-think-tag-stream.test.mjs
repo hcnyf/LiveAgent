@@ -319,6 +319,29 @@ test("inline think: aborting mid-thought flushes the reasoning and rewrites the 
   assert.equal(error.error.stopReason, "aborted");
 });
 
+test("inline think: events without a partial payload still split and do not throw", async () => {
+  // 某些适配器/测试桩只发最小事件（没有 partial 字段）。包装层不能因此崩掉，
+  // 仍要按 delta 正常拆分  thinking。
+  const raw = " thinkingreason</think> Answer";
+  const finalMessage = createAssistant([{ type: "text", text: raw }]);
+  const source = {
+    async *[Symbol.asyncIterator]() {
+      yield { type: "text_start", contentIndex: 0 };
+      yield { type: "text_delta", contentIndex: 0, delta: "<think>reason" };
+      yield { type: "text_delta", contentIndex: 0, delta: "</think> Answer" };
+    },
+    async result() {
+      return finalMessage;
+    },
+  };
+
+  const events = await collect(wrapInlineThinkTagStream(source));
+
+  assert.equal(concatDeltas(events, "thinking_delta", 0), "reason");
+  assert.equal(concatDeltas(events, "text_delta", 1), "Answer");
+  assert.equal(events.at(-1).type, "text_end");
+});
+
 // 两个 OpenAI 兼容协议都要挂上：本地 llama.cpp 既可以走 /v1/chat/completions，
 // 也可以经 codex 预设走 /v1/responses，两条路都会内联 <think>。
 for (const api of ["openai-completions", "openai-responses"]) {
