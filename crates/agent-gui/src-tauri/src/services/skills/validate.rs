@@ -46,7 +46,6 @@ pub(crate) fn validate_skill_dir(skill_dir: &Path) -> SkillValidationResult {
     };
 
     let mut metadata = None;
-    let mut metadata_from_plain_readme = false;
     if is_skill_json(&metadata_file) {
         match fs::read_to_string(&metadata_file)
             .map_err(|e| e.to_string())
@@ -84,31 +83,13 @@ pub(crate) fn validate_skill_dir(skill_dir: &Path) -> SkillValidationResult {
                 };
 
                 if let Some(yaml) = yaml {
-                    let keys = frontmatter_keys(&yaml);
-                    let allowed = [
-                        "name",
-                        "description",
-                        "license",
-                        "allowed-tools",
-                        "metadata",
-                    ];
-                    let unexpected = keys
-                        .iter()
-                        .filter(|key| !allowed.contains(&key.as_str()))
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    if !unexpected.is_empty() {
-                        errors.push(format!(
-                            "Unexpected key(s) in Skill frontmatter: {}",
-                            unexpected.join(", ")
-                        ));
-                    }
+                    // 放宽：允许 name 中文/与目录名不同、frontmatter 带 version 等额外字段，
+                    // description 支持任意 Markdown（包括 <details> 折叠 HTML 与 YAML `>-` 折叠块）。
                     let parsed = parse_skill_frontmatter_yaml_metadata(&yaml);
                     if is_readme_markdown(&metadata_file)
                         && parsed.name.is_none()
                         && parsed.description.is_none()
                     {
-                        metadata_from_plain_readme = true;
                         let name = fallback_readme_skill_name(skill_dir)?;
                         let description = first_readme_description_line(&content)
                             .unwrap_or_else(|| format!("README.md skill instructions for {name}"))
@@ -135,7 +116,6 @@ pub(crate) fn validate_skill_dir(skill_dir: &Path) -> SkillValidationResult {
                 }
 
                 if !has_frontmatter && is_readme_markdown(&metadata_file) {
-                    metadata_from_plain_readme = true;
                     let name = fallback_readme_skill_name(skill_dir)?;
                     let description = first_readme_description_line(&content)
                         .unwrap_or_else(|| format!("README.md skill instructions for {name}"))
@@ -160,22 +140,9 @@ pub(crate) fn validate_skill_dir(skill_dir: &Path) -> SkillValidationResult {
         if let Err(error) = sanitize_skill_name(&metadata.name) {
             errors.push(error);
         }
-        if metadata.description.contains('<') || metadata.description.contains('>') {
-            errors.push("Description cannot contain angle brackets (< or >)".to_string());
-        }
-        if metadata.description.len() > MAX_SKILL_DESCRIPTION_LENGTH {
+        if metadata.description.chars().count() > MAX_SKILL_DESCRIPTION_LENGTH {
             errors.push(format!(
-                "Description is too long; maximum is {MAX_SKILL_DESCRIPTION_LENGTH}"
-            ));
-        }
-        let dir_name = skill_dir
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        if !metadata_from_plain_readme && dir_name != metadata.name {
-            errors.push(format!(
-                "Directory name '{dir_name}' must match frontmatter name '{}'",
-                metadata.name
+                "Description is too long; maximum is {MAX_SKILL_DESCRIPTION_LENGTH} characters"
             ));
         }
     }

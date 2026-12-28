@@ -37,6 +37,16 @@ test("extractSkillMentionNamesFromText finds explicit skill tokens without treat
   );
 });
 
+test("extractSkillMentionNamesFromText supports Chinese skill names and stops at punctuation or path slash", () => {
+  assert.deepEqual(
+    skills.extractSkillMentionNamesFromText("用 /活动验收打包 处理这个目录，另外参考 /usr/bin 别误判"),
+    ["活动验收打包"],
+  );
+  assert.deepEqual(skills.extractSkillMentionNamesFromText("/活动验收打包，帮我整理一下"), [
+    "活动验收打包",
+  ]);
+});
+
 test("resolveExplicitSkillMentions only returns enabled skills and deduplicates structured/text mentions", () => {
   assert.deepEqual(
     skills.resolveExplicitSkillMentions({

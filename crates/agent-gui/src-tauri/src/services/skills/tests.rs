@@ -1120,3 +1120,109 @@ fn cancel_install_job_flags_running_jobs_and_rejects_finished_ones() {
     let error = cancel_install_job(&job_id).expect_err("finished job cannot be cancelled");
     assert!(error.contains("already finished"));
 }
+
+fn write_delivery_pack_like_skill(parent: &Path, folder: &str, name_yaml: &str) -> PathBuf {
+    let dir = parent.join(folder);
+    fs::create_dir_all(&dir).expect("create skill folder");
+    fs::write(
+        dir.join("SKILL.md"),
+        format!(
+            "---\nname: {name_yaml}\ndescription: >-\n  第一行描述，用于测试折叠块拼接\n  第二行描述含 <details><summary>展开</summary> 内容\n  \"引号触发词\" 保留原样\nversion: 1.2.0\n---\n\n# 正文\n"
+        ),
+    )
+    .expect("write SKILL.md");
+    dir
+}
+
+#[test]
+fn folded_yaml_description_and_chinese_name_parse_and_validate() {
+    // 复刻真实案例：文件夹 delivery-pack、name 活动验收打包、description 用 `>-` 折叠块、带 version 字段。
+    let tmp = TempDir::new("liveagent-relaxed-skill-meta").expect("temp dir");
+    let external = tmp.path().join("external-skills");
+    let skill_dir = write_delivery_pack_like_skill(&external, "delivery-pack", "活动验收打包");
+
+    let yaml = "name: 活动验收打包\ndescription: >-\n  第一行\n  第二行\nversion: 1.2.0\n";
+    let meta = parse_skill_frontmatter_yaml_metadata(yaml);
+    assert_eq!(meta.name.as_deref(), Some("活动验收打包"));
+    assert_eq!(meta.description.as_deref(), Some("第一行 第二行"));
+
+    // 块内空行不应截断块标量（<details> 多行 markdown 常见）
+    let clean_html = "name: 测试\ndescription: |-\n  <details>\n  <summary>标题</summary>\n\n  正文内容\n  </details>\nversion: 1.0.0\n";
+    let meta2 = parse_skill_frontmatter_yaml_metadata(clean_html);
+    assert_eq!(
+        meta2.description.as_deref(),
+        Some("<details>\n<summary>标题</summary>\n\n正文内容\n</details>")
+    );
+
+    let validation = validate_skill_dir(&skill_dir);
+    assert!(validation.ok, "validation errors: {:?}", validation.errors);
+    assert_eq!(
+        validation.metadata.as_ref().map(|m| m.name.as_str()),
+        Some("活动验收打包")
+    );
+}
+
+#[test]
+fn chinese_named_local_skill_installs_lists_and_deletes() {
+    let tmp = TempDir::new("liveagent-relaxed-skill-install").expect("temp dir");
+    let root = tmp.path().join("installed-skills");
+    let external = tmp.path().join("src-skills");
+    let source_dir = write_delivery_pack_like_skill(&external, "delivery-pack", "活动验收打包");
+
+    let mut payload = serde_json::Map::new();
+    payload.insert(
+        "source".to_string(),
+        serde_json::Value::String(source_dir.display().to_string()),
+    );
+    payload.insert(
+        "conflict".to_string(),
+        serde_json::Value::String("backup".to_string()),
+    );
+
+    let installed = install_source_from_payload(&root, &payload).expect("install chinese skill");
+    assert_eq!(installed.len(), 1);
+    assert_eq!(installed[0].name, "活动验收打包");
+
+    let (skills, invalid) = list_installed_skills(&root).expect("list installed");
+    assert!(invalid.is_empty(), "unexpected invalid: {:?}", invalid);
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].name, "活动验收打包");
+    assert_eq!(skills[0].base_dir, "活动验收打包");
+
+    let deleted = delete_installed_skill(&root, "活动验收打包").expect("delete chinese skill");
+    assert_eq!(deleted.name, "活动验收打包");
+    let (skills_after, _) = list_installed_skills(&root).expect("list after delete");
+    assert!(skills_after.is_empty());
+}
+
+#[test]
+fn manually_copied_folder_whose_dir_differs_from_name_can_be_listed_and_deleted() {
+    let tmp = TempDir::new("liveagent-manual-folder-name-diff").expect("temp dir");
+    let root = tmp.path().join("skills-root");
+    write_delivery_pack_like_skill(&root, "delivery-pack", "活动验收打包");
+
+    let (skills, invalid) = list_installed_skills(&root).expect("list");
+    assert!(invalid.is_empty());
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].name, "活动验收打包");
+    assert_eq!(skills[0].base_dir, "delivery-pack");
+
+    // 删除传的是展示名「活动验收打包」，后端应能找到实际目录 delivery-pack 并删除。
+    delete_installed_skill(&root, "活动验收打包").expect("delete by metadata name");
+    assert!(!root.join("delivery-pack").exists());
+}
+
+#[test]
+fn relaxed_skill_name_still_rejects_path_escape_and_pure_symbols() {
+    assert!(sanitize_skill_name("活动验收打包").is_ok());
+    assert!(sanitize_skill_name("中文技能 v2").is_ok());
+    assert!(sanitize_skill_name("../evil").is_err());
+    assert!(sanitize_skill_name("a/b").is_err());
+    assert!(sanitize_skill_name("a\\b").is_err());
+    assert!(sanitize_skill_name(".hidden").is_err());
+    assert!(sanitize_skill_name("###").is_err());
+    assert!(sanitize_skill_name("trailing.").is_err());
+    assert!(sanitize_skill_name("CON").is_err());
+    assert!(sanitize_portable_skill_slug("活动验收打包").is_err());
+    assert!(sanitize_portable_skill_slug("delivery-pack").is_ok());
+}

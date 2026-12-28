@@ -208,7 +208,8 @@ function normalizeRelPath(path: string) {
 }
 
 function isSkillMentionNameChar(value: string) {
-  return /^[A-Za-z0-9_:-]$/.test(value);
+  // 支持中文等 Unicode 名称（如 /活动验收打包），斜杠路径 /usr/bin 仍由后随 `/` 规则排除。
+  return /^[\p{L}\p{N}_:-]$/u.test(value);
 }
 
 export function extractSkillMentionNamesFromText(text: string): string[] {

@@ -335,6 +335,24 @@ pub(crate) fn list_installed_skills(
     Ok((skills, invalid))
 }
 
+/// 已安装目录定位：优先 `root/<name>`（目录名 == metadata.name 的常规安装结果），
+/// 若用户手工拷入的是「目录名与 frontmatter name 不同」的目录，再按各子目录的
+/// metadata.name 精确匹配。只在 `<skills_root>` 直接子目录中查找，不越界。
+fn resolve_installed_skill_target_dir(root: &Path, safe_name: &str) -> PathBuf {
+    let direct = root.join(safe_name);
+    if direct.is_dir() {
+        return direct;
+    }
+    for dir in read_child_skill_dirs(root) {
+        if let Ok(metadata) = read_skill_metadata_from_dir(&dir) {
+            if metadata.name == safe_name {
+                return dir;
+            }
+        }
+    }
+    direct
+}
+
 pub(crate) fn delete_installed_skill(
     root: &Path,
     name: &str,
@@ -342,7 +360,7 @@ pub(crate) fn delete_installed_skill(
     let name = sanitize_skill_name(name)?;
     ensure_not_builtin_skill_management_target(root, &name, "delete")?;
     let _guard = skills_write_guard();
-    let target = root.join(&name);
+    let target = resolve_installed_skill_target_dir(root, &name);
     let metadata = fs::symlink_metadata(&target).map_err(|e| {
         format!(
             "Skill does not exist or cannot be inspected: {}: {e}",
@@ -375,7 +393,7 @@ pub(crate) fn package_installed_skill(
 ) -> Result<SystemSkillPackageResponse, String> {
     let name = sanitize_skill_name(name)?;
     let _guard = skills_write_guard();
-    let target = root.join(&name);
+    let target = resolve_installed_skill_target_dir(root, &name);
     let validation = validate_skill_dir(&target);
     if !validation.ok {
         return Err(format!(

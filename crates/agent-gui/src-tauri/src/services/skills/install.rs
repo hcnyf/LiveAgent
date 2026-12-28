@@ -408,16 +408,16 @@ pub(crate) fn normalize_clawhub_candidate_name(
     let Some(original_name) = metadata.name else {
         return Ok(None);
     };
-    if sanitize_skill_name(&original_name).is_ok() {
+    if sanitize_portable_skill_slug(&original_name).is_ok() {
         return Ok(None);
     }
 
     let normalized_from_name = normalize_skill_name(&original_name);
     let target_name = slug
         .map(registry_skill_slug)
-        .filter(|value| sanitize_skill_name(value).is_ok())
+        .filter(|value| sanitize_portable_skill_slug(value).is_ok())
         .or_else(|| {
-            sanitize_skill_name(&normalized_from_name)
+            sanitize_portable_skill_slug(&normalized_from_name)
                 .is_ok()
                 .then_some(normalized_from_name.as_str())
         });

@@ -421,7 +421,7 @@ test("the canvas treats a still-running batch as active even for snapshot cards"
     "utf8",
   );
   assert.match(canvas, /anyParentBackgroundRunning/);
-  assert.match(canvas, /runningParentToolCallIds\.has\(node\.parentToolCallId\)/);
+  assert.match(canvas, /runningParentToolCallIds\.has\(\s*node\.parentToolCallId,?\s*\)/);
   assert.match(canvas, /backgroundRunning/);
   assert.match(canvas, /isRunningNode\(node\) \|\| backgroundRunning/);
 

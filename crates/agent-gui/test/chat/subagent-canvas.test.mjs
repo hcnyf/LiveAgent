@@ -313,3 +313,24 @@ test("withoutCanvasSubagentCards hides taken-over cards only when the canvas is 
   // 画布不可用（lookup 为 null，如无 openDetail 宿主）→ 保留原卡片，不丢查看入口
   assert.deepEqual(withoutCanvasSubagentCards(entries, null).map((entry) => entry.key), ["e1", "e2"]);
 });
+
+test("subagent canvas can collapse into one compact bar while keeping stop and count visible", () => {
+  const source = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/SubagentCanvas.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(source, /data-subagent-canvas-toggle/);
+  assert.match(source, /collapsed \? null : \(/);
+  assert.match(source, /aria-expanded=\{!collapsed\}/);
+  // 折叠态仍保留「停止后台」按钮与数量计数（不会收起后无法停止后台任务）。
+  const toggleIndex = source.indexOf("data-subagent-canvas-toggle");
+  const stopIndex = source.indexOf("chat.tool.subagentBackgroundStop");
+  const countIndex = source.indexOf("chat.tool.subagentGroupCount");
+  assert.ok(countIndex > 0 && countIndex < toggleIndex, "count stays in header");
+  assert.ok(stopIndex > 0 && stopIndex < toggleIndex, "stop button stays in header");
+  // 重新展开后 Ctrl/Cmd+滚轮缩放监听仍然重新绑定。
+  assert.match(source, /\}, \[collapsed\]\);/);
+});

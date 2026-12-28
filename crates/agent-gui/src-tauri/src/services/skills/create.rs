@@ -45,7 +45,7 @@ pub(crate) fn create_skill_from_payload(
         .ok_or_else(|| "SkillsManager create requires description".to_string())?
         .trim()
         .to_string();
-    if description.len() > MAX_SKILL_DESCRIPTION_LENGTH {
+    if description.chars().count() > MAX_SKILL_DESCRIPTION_LENGTH {
         return Err(format!(
             "Skill description is too long; maximum is {MAX_SKILL_DESCRIPTION_LENGTH}"
         ));

@@ -79,6 +79,23 @@ pub(crate) fn normalize_skill_metadata_value(value: Option<String>) -> Option<St
     })
 }
 
+fn is_block_scalar_header(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if first != '|' && first != '>' {
+        return false;
+    }
+    chars.all(|ch| ch == '+' || ch == '-' || ('1'..='9').contains(&ch))
+}
+
+fn leading_space_count(line: &str) -> usize {
+    line.chars()
+        .take_while(|ch| *ch == ' ' || *ch == '\t')
+        .count()
+}
+
 pub(crate) fn parse_yaml_top_level_scalar(yaml: &str, key: &str) -> Option<String> {
     if !yaml.contains('\n') {
         return parse_inline_yaml_top_level_scalar(yaml, key);
@@ -89,32 +106,91 @@ pub(crate) fn parse_yaml_top_level_scalar(yaml: &str, key: &str) -> Option<Strin
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
+        // 只认顶格 key：避免误读 metadata: 等嵌套块里的同名子键。
+        if leading_space_count(line) > 0 {
+            i += 1;
+            continue;
+        }
         let Some(rest) = line.strip_prefix(&prefix) else {
             i += 1;
             continue;
         };
-
         let rest = rest.trim();
-        if rest == "|" || rest == ">" {
-            i += 1;
-            let mut block = Vec::new();
-            while i < lines.len() {
-                let block_line = lines[i];
-                let is_indented = block_line
-                    .chars()
-                    .next()
-                    .map(char::is_whitespace)
-                    .unwrap_or(false);
-                if !is_indented {
+
+        if is_block_scalar_header(rest) {
+            let folded = rest.starts_with('>');
+            let mut raw_block: Vec<String> = Vec::new();
+            let mut cursor = i + 1;
+            while cursor < lines.len() {
+                let block_line = lines[cursor];
+                // 块内空行属于本块（例如 <details> 分段），只有下一个顶格非空行才结束块。
+                if block_line.trim().is_empty() {
+                    raw_block.push(String::new());
+                    cursor += 1;
+                    continue;
+                }
+                if leading_space_count(block_line) == 0 {
                     break;
                 }
-                block.push(block_line.trim_start().to_string());
-                i += 1;
+                raw_block.push(block_line.to_string());
+                cursor += 1;
             }
-            return Some(block.join("\n"));
+            while matches!(raw_block.last(), Some(line) if line.is_empty()) {
+                raw_block.pop();
+            }
+            let indent = raw_block
+                .iter()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| leading_space_count(line))
+                .min()
+                .unwrap_or(0);
+            let block: Vec<String> = raw_block
+                .into_iter()
+                .map(|line| {
+                    if line.is_empty() {
+                        String::new()
+                    } else {
+                        line.chars().skip(indent).collect::<String>()
+                    }
+                })
+                .collect();
+
+            if !folded {
+                return Some(block.join("\n"));
+            }
+            // YAML folded（`>` / `>-`）：相邻非空行用空格连接，空行保留换行。
+            let mut out = String::new();
+            for (index, line) in block.iter().enumerate() {
+                if index > 0 {
+                    if !block[index - 1].is_empty() && !line.is_empty() {
+                        out.push(' ');
+                    } else {
+                        out.push('\n');
+                    }
+                }
+                out.push_str(line);
+            }
+            return Some(out);
         }
 
-        return Some(unquote_yaml_scalar(rest));
+        let mut value = unquote_yaml_scalar(rest);
+        // 无块指示符的多行普通标量（如 `description:\n  内容` 或折行续写）。
+        let mut cursor = i + 1;
+        while cursor < lines.len() {
+            let next_line = lines[cursor];
+            if next_line.trim().is_empty() || leading_space_count(next_line) == 0 {
+                break;
+            }
+            let continuation = next_line.trim();
+            if value.is_empty() {
+                value = continuation.to_string();
+            } else {
+                value.push(' ');
+                value.push_str(continuation);
+            }
+            cursor += 1;
+        }
+        return Some(value);
     }
 
     None
@@ -203,7 +279,13 @@ pub(crate) fn fallback_readme_skill_name(skill_dir: &Path) -> Result<String, Str
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| "readme-skill".to_string());
     let normalized = normalize_skill_name(&raw);
-    sanitize_skill_name(&normalized)
+    // 中文等非 ASCII 目录名经 slug 规范化会变成空串，此时直接用原目录名（宽松名校验）。
+    let candidate = if normalized.is_empty() {
+        raw.as_str()
+    } else {
+        normalized.as_str()
+    };
+    sanitize_skill_name(candidate)
 }
 
 pub(crate) fn first_readme_description_line(content: &str) -> Option<String> {

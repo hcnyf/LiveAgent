@@ -4,7 +4,15 @@ import {
   useSubagentRunDetail,
 } from "@liveagent/adapters/assistantBubble";
 import { formatElapsedTime } from "@liveagent/ui/components/chat/AssistantWorkTrace";
-import { Bot, Loader2, Maximize2, Minus, Plus } from "@liveagent/ui/components/IconSet";
+import {
+  Bot,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  Maximize2,
+  Minus,
+  Plus,
+} from "@liveagent/ui/components/IconSet";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import {
   clampSubagentCanvasScale,
@@ -97,6 +105,7 @@ export function SubagentCanvas(props: {
   const { t } = useLocale();
   const layout = useMemo(() => layoutSubagentCanvas(group.nodes.length), [group.nodes.length]);
   const [scale, setScale] = useState(1);
+  const [collapsed, setCollapsed] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const openDetail = useSubagentDetailOpener();
   // 后台 run 不挂在轮次上：轮次的停止按钮够不到，这里单独给一个入口。
@@ -109,6 +118,7 @@ export function SubagentCanvas(props: {
 
   // React 的 onWheel 是 passive 的，preventDefault 会被忽略；缩放必须走原生监听。
   useEffect(() => {
+    if (collapsed) return;
     const element = scrollRef.current;
     if (!element) return;
     const handleWheel = (event: WheelEvent) => {
@@ -122,7 +132,7 @@ export function SubagentCanvas(props: {
     };
     element.addEventListener("wheel", handleWheel, { passive: false });
     return () => element.removeEventListener("wheel", handleWheel);
-  }, []);
+  }, [collapsed]);
 
   const zoom = (direction: 1 | -1) =>
     setScale((current) =>
@@ -136,99 +146,128 @@ export function SubagentCanvas(props: {
       className="rounded-xl border border-border/60 bg-foreground/[0.02]"
       data-subagent-canvas=""
     >
-      <div className="flex items-center gap-1.5 px-3 pt-2 text-xs font-medium text-foreground/85">
+      <div
+        className={cn(
+          "flex items-center gap-1.5 px-3 text-xs font-medium text-foreground/85",
+          collapsed ? "py-1.5" : "pt-2",
+        )}
+      >
         <Bot className="size-3 shrink-0 text-foreground/50" />
         <span className="min-w-0 truncate">{t("chat.tool.subagentGroup")}</span>
         <span className="shrink-0 text-muted-foreground/70">
           {t("chat.tool.subagentGroupCount").replace("{count}", String(group.nodes.length))}
         </span>
-        {background.running > 0 ? (
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {background.running > 0 ? (
+            <button
+              type="button"
+              onClick={background.stopAll}
+              className={cn(
+                "shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-tiny font-normal",
+                "text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive",
+              )}
+            >
+              {t("chat.tool.subagentBackgroundStop").replace("{count}", String(background.running))}
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={background.stopAll}
+            aria-expanded={!collapsed}
+            data-subagent-canvas-toggle=""
+            onClick={() => setCollapsed((current) => !current)}
             className={cn(
-              "ml-auto shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-tiny",
-              "text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive",
+              "inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1.5 py-0.5 text-tiny font-normal",
+              "text-muted-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
             )}
           >
-            {t("chat.tool.subagentBackgroundStop").replace("{count}", String(background.running))}
+            {collapsed ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />}
+            {collapsed ? t("chat.subagentResultsExpand") : t("chat.subagentResultsCollapse")}
           </button>
-        ) : null}
+        </div>
       </div>
-      <div
-        ref={scrollRef}
-        className="overflow-auto px-1 py-1"
-        style={{ maxHeight: SUBAGENT_CANVAS_METRICS.childHeight * 3 + 40 }}
-      >
-        <div
-          style={{
-            width: layout.width * scale,
-            height: layout.height * scale,
-          }}
-        >
+      {collapsed ? null : (
+        <>
           <div
-            className="relative"
-            style={{
-              width: layout.width,
-              height: layout.height,
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
-            }}
+            ref={scrollRef}
+            className="overflow-auto px-1 py-1"
+            style={{ maxHeight: SUBAGENT_CANVAS_METRICS.childHeight * 3 + 40 }}
           >
-            <svg
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 text-foreground/15"
-              width={layout.width}
-              height={layout.height}
+            <div
+              style={{
+                width: layout.width * scale,
+                height: layout.height * scale,
+              }}
             >
-              {layout.edges.map((path, index) => (
-                <path
-                  // 边与子节点一一对应；key 用子节点 key 保持稳定。
-                  key={group.nodes[index]?.key ?? index}
-                  d={path}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1}
-                  strokeLinecap="round"
+              <div
+                className="relative"
+                style={{
+                  width: layout.width,
+                  height: layout.height,
+                  transform: `scale(${scale})`,
+                  transformOrigin: "top left",
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 text-foreground/15"
+                  width={layout.width}
+                  height={layout.height}
+                >
+                  {layout.edges.map((path, index) => (
+                    <path
+                      // 边与子节点一一对应；key 用子节点 key 保持稳定。
+                      key={group.nodes[index]?.key ?? index}
+                      d={path}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1}
+                      strokeLinecap="round"
+                    />
+                  ))}
+                </svg>
+                <ParentNode
+                  rect={layout.parent}
+                  running={anyParentBackgroundRunning || group.nodes.some(isRunningNode)}
                 />
-              ))}
-            </svg>
-            <ParentNode
-              rect={layout.parent}
-              running={anyParentBackgroundRunning || group.nodes.some(isRunningNode)}
-            />
-            {group.nodes.map((node, index) => (
-              <SubagentNode
-                key={node.key}
-                node={node}
-                rect={layout.children[index] ?? layout.children[0]}
-                clickable={canInteract}
-                backgroundRunning={background.runningParentToolCallIds.has(node.parentToolCallId)}
-                onOpen={openDetail}
-              />
-            ))}
+                {group.nodes.map((node, index) => (
+                  <SubagentNode
+                    key={node.key}
+                    node={node}
+                    rect={layout.children[index] ?? layout.children[0]}
+                    clickable={canInteract}
+                    backgroundRunning={background.runningParentToolCallIds.has(
+                      node.parentToolCallId,
+                    )}
+                    onOpen={openDetail}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
-      <div className="flex items-center justify-between gap-2 border-t border-border/50 px-3 py-1.5">
-        <span className="min-w-0 truncate text-tiny text-muted-foreground/70">
-          {canInteract ? t("chat.tool.subagentCanvasHint") : null}
-        </span>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <CanvasIconButton label={t("chat.tool.subagentZoomOut")} onClick={() => zoom(-1)}>
-            <Minus className="size-3" />
-          </CanvasIconButton>
-          <span className="min-w-9 text-center text-tiny tabular-nums text-muted-foreground/80">
-            {Math.round(scale * 100)}%
-          </span>
-          <CanvasIconButton label={t("chat.tool.subagentZoomIn")} onClick={() => zoom(1)}>
-            <Plus className="size-3" />
-          </CanvasIconButton>
-          <CanvasIconButton label={t("chat.tool.subagentZoomReset")} onClick={() => setScale(1)}>
-            <Maximize2 className="size-3" />
-          </CanvasIconButton>
-        </div>
-      </div>
+          <div className="flex items-center justify-between gap-2 border-t border-border/50 px-3 py-1.5">
+            <span className="min-w-0 truncate text-tiny text-muted-foreground/70">
+              {canInteract ? t("chat.tool.subagentCanvasHint") : null}
+            </span>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <CanvasIconButton label={t("chat.tool.subagentZoomOut")} onClick={() => zoom(-1)}>
+                <Minus className="size-3" />
+              </CanvasIconButton>
+              <span className="min-w-9 text-center text-tiny tabular-nums text-muted-foreground/80">
+                {Math.round(scale * 100)}%
+              </span>
+              <CanvasIconButton label={t("chat.tool.subagentZoomIn")} onClick={() => zoom(1)}>
+                <Plus className="size-3" />
+              </CanvasIconButton>
+              <CanvasIconButton
+                label={t("chat.tool.subagentZoomReset")}
+                onClick={() => setScale(1)}
+              >
+                <Maximize2 className="size-3" />
+              </CanvasIconButton>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

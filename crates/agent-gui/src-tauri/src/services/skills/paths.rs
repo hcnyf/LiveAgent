@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const MAX_SKILL_NAME_LENGTH: usize = 64;
+/// 文件系统单路径组件常见上限为 255 字节；留出余量，避免超长多字节名称 rename 失败。
+const MAX_SKILL_NAME_BYTES: usize = 192;
 
 pub fn app_storage_dir() -> Result<PathBuf, String> {
     let home =
@@ -105,7 +107,46 @@ pub(crate) fn sanitize_skill_child_rel_path(input: &str) -> Result<PathBuf, Stri
     Ok(rel)
 }
 
+/// 宽松名称校验（用于本地导入/安装/列表/删除）：支持中文等 Unicode 名称、大小写字母、
+/// 空格与常见符号，并不要求与源文件夹同名。
+/// 同时保证返回值可以直接作为 `<skills_root>` 下的目录名组件安全使用：
+/// 非空、非隐藏目录（`list` 会跳过 `.` 开头目录）、无路径分隔符/穿越段、无 Windows 非法字符。
 pub(crate) fn sanitize_skill_name(input: &str) -> Result<String, String> {
+    let name = input.trim();
+    if name.is_empty() {
+        return Err("Skill name cannot be empty".to_string());
+    }
+    // 至少含一个文字/字母/数字（汉字属 Unicode Alphabetic）：拒绝 `###`、`-` 这类纯标点名称。
+    if !name.chars().any(char::is_alphanumeric) {
+        return Err(format!(
+            "Skill name '{name}' must contain at least one letter or digit"
+        ));
+    }
+    if name.chars().count() > MAX_SKILL_NAME_LENGTH || name.len() > MAX_SKILL_NAME_BYTES {
+        return Err(format!(
+            "Skill name '{name}' is too long; maximum is {MAX_SKILL_NAME_LENGTH} characters ({MAX_SKILL_NAME_BYTES} bytes)"
+        ));
+    }
+    if name.starts_with('.') || name.ends_with('.') || name.ends_with(' ') {
+        return Err(format!(
+            "Skill name '{name}' cannot start with '.' or end with '.' or a space"
+        ));
+    }
+    if name.chars().any(|ch| {
+        ch.is_control() || matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
+    }) {
+        return Err(format!(
+            "Skill name '{name}' contains characters not allowed in a folder name"
+        ));
+    }
+    if is_windows_reserved_path_component(name) {
+        return Err(format!("Skill name '{name}' is reserved on Windows"));
+    }
+    Ok(name.to_string())
+}
+
+/// 严格的 slug 名称校验（仅用于 ClawHub 可移植 slug 规范化等必须产出 ASCII slug 的场景）。
+pub(crate) fn sanitize_portable_skill_slug(input: &str) -> Result<String, String> {
     let name = input.trim();
     if name.is_empty() {
         return Err("Skill name cannot be empty".to_string());
