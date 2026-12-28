@@ -10,8 +10,10 @@ const {
   collectSubagentCanvasGroups,
   collectSubagentCanvasGroupsFromBlocks,
   layoutSubagentCanvas,
+  mergeSubagentCanvasGroups,
   orderedSubagentCanvasGroups,
   subagentCanvasStructureKey,
+  withoutCanvasSubagentCards,
   SUBAGENT_CANVAS_METRICS,
   SUBAGENT_CANVAS_MAX_SCALE,
   SUBAGENT_CANVAS_MIN_SCALE,
@@ -244,4 +246,70 @@ test("ordered groups dedupe by parent call and keep first-seen order", () => {
     ["call-1", "call-2"],
   );
   assert.deepEqual(orderedSubagentCanvasGroups(null), []);
+});
+
+test("canvas dedupes duplicate cards of the same parent and index and keeps merged-away ids in lookup", () => {
+  const lookup = collectSubagentCanvasGroupsFromBlocks([
+    [
+      { kind: "tool", item: card({ id: ":agent:1", parentToolCallId: "call-1", index: 1 }) },
+      {
+        kind: "tool",
+        item: card({
+          id: "call-1:agent:1",
+          parentToolCallId: "call-1",
+          index: 1,
+          result: { details: { kind: "subagent_card", agent: { id: "a1", status: "completed" } } },
+        }),
+      },
+    ],
+  ]);
+  const groups = orderedSubagentCanvasGroups(lookup);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].nodes.length, 1, "same batch index must not produce two nodes");
+  assert.equal(groups[0].nodes[0].status, "completed", "entry with toolResult wins");
+  // 被合并掉的 id 也在 lookup 中：上层据此把 work trace 里的重复父子树卡一并过滤掉
+  assert.ok(lookup.has(":agent:1"));
+  assert.ok(lookup.has("call-1:agent:1"));
+});
+
+test("merging multiple batches yields one canvas with sequential labels and original detail keys", () => {
+  const lookup = collectSubagentCanvasGroups([
+    {
+      round: 1,
+      blocks: [
+        { kind: "tool", item: card({ id: "b1", parentToolCallId: "call-1", index: 1, name: "前端" }) },
+        { kind: "tool", item: card({ id: "b2", parentToolCallId: "call-2", index: 1, name: "后端" }) },
+      ],
+    },
+  ]);
+  const merged = mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(lookup));
+  assert.ok(merged);
+  assert.deepEqual(merged.parentToolCallIds, ["call-1", "call-2"]);
+  assert.equal(merged.nodes.length, 2);
+  assert.deepEqual(merged.nodes.map((node) => node.labelIndex), [1, 2]);
+  // 查详情仍用原 parentToolCallId + index（不能因为合并成画布而指错批次）
+  assert.deepEqual(
+    merged.nodes.map((node) => [node.parentToolCallId, node.index]),
+    [["call-1", 1], ["call-2", 1]],
+  );
+  assert.equal(new Set(merged.nodes.map((node) => node.key)).size, 2, "node keys stay unique");
+  assert.equal(mergeSubagentCanvasGroups([]), null);
+});
+
+test("withoutCanvasSubagentCards hides taken-over cards only when the canvas is available", () => {
+  const itemA = card({ id: "a", parentToolCallId: "call-1", index: 1 });
+  const itemOther = {
+    toolCall: { id: "bash-1", name: "Bash", arguments: {} },
+  };
+  const entries = [
+    { key: "e1", block: { kind: "tool", item: itemA } },
+    { key: "e2", block: { kind: "tool", item: itemOther } },
+  ];
+  const lookup = collectSubagentCanvasGroups([
+    { round: 1, blocks: [{ kind: "tool", item: itemA }] },
+  ]);
+  // 画布可交互（有 lookup）→ 已接管的卡被过滤，普通工具保留
+  assert.deepEqual(withoutCanvasSubagentCards(entries, lookup).map((entry) => entry.key), ["e2"]);
+  // 画布不可用（lookup 为 null，如无 openDetail 宿主）→ 保留原卡片，不丢查看入口
+  assert.deepEqual(withoutCanvasSubagentCards(entries, null).map((entry) => entry.key), ["e1", "e2"]);
 });

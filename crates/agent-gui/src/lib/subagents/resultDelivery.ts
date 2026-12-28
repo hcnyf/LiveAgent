@@ -1,0 +1,141 @@
+import type { BackgroundBatchSettledEvent } from "./backgroundRuns";
+
+export const SUBAGENT_RESULT_TURN_WAIT_MS = 10 * 60_000;
+
+const MAX_AUTO_CONTINUE_CHAIN = 3;
+const SEND_RETRY_ATTEMPTS = 3;
+const SEND_RETRY_DELAY_MS = 300;
+const TURN_POLL_INTERVAL_MS = 500;
+const MAX_DELIVERED_KEYS = 2_000;
+
+export type SubagentResultDeliveryDeps = {
+  getCurrentConversationId: () => string;
+  isConversationRunning: (conversationId: string) => boolean;
+  isAutoContinueEnabled: () => boolean;
+  /** 把结果写进消息总线（写完不再发结果回传消息）。 */
+  deliverViaBus: (event: BackgroundBatchSettledEvent) => Promise<void>;
+  /** 发一条「结果回传」用户消息开启自动续跑；true 表示已提交并开始回合。 */
+  sendResultsMessage: (event: BackgroundBatchSettledEvent) => Promise<boolean>;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+/**
+ * 一个后台批次的稳定去重键：以批次内全部子代理 runId 为准（没有 runId 时退回父调用 id）。
+ * 同一批结果即使结算事件被广播/入队多次，也只会命中同一个键。
+ */
+export function subagentResultBatchKey(
+  event: Pick<BackgroundBatchSettledEvent, "conversationId" | "parentToolCallId" | "reports">,
+): string {
+  const runIds = event.reports
+    .map((report) => (report.runId || report.id || "").trim())
+    .filter(Boolean)
+    .sort();
+  const identity = runIds.length > 0 ? runIds.join(",") : event.parentToolCallId;
+  return `${event.conversationId}:${identity}`;
+}
+
+/**
+ * 后台子代理结果的串行投递器。
+ *
+ * 设计原则（对应「主会话进行中已处理结果，主会话完成后又收到一次」的修复）：
+ * 1. **互斥单通道**：写总线与发「结果回传」消息二选一，绝不双写；旧版「先写总线再挂起
+ *    deferred，切回时再入队 send」会让同一份结果被模型消费两次，已彻底移除。
+ * 2. **幂等**：按批次去重键登记已投递集合，重复入队/重复回调直接忽略（工程层强制）。
+ * 3. **不打断在跑回合**：同一会话且允许自动续跑时，主会话在跑就等它本轮真正结束，
+ *    只投一次结果回传；非当前会话则写一次总线（后台运行中的主会话经总线增量实时读到，
+ *    空闲主会话下次发言时从总线快照读到），不挂起补发。
+ */
+export function createSubagentResultDelivery(deps: SubagentResultDeliveryDeps) {
+  const queue: BackgroundBatchSettledEvent[] = [];
+  const deliveredKeys = new Set<string>();
+  const now = deps.now ?? (() => Date.now());
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let draining = false;
+  let autoContinueChain = 0;
+
+  const rememberDelivered = (key: string) => {
+    deliveredKeys.add(key);
+    if (deliveredKeys.size > MAX_DELIVERED_KEYS) {
+      const oldest = deliveredKeys.values().next().value;
+      if (oldest !== undefined) deliveredKeys.delete(oldest);
+    }
+  };
+
+  const deliverOne = async (event: BackgroundBatchSettledEvent) => {
+    // 编排器的中间波次只给编排器自己用：进度照常显示，但不写总线、不续跑。
+    if (event.internal) return;
+    const key = subagentResultBatchKey(event);
+    if (deliveredKeys.has(key)) return;
+    rememberDelivered(key);
+
+    if (!deps.isAutoContinueEnabled()) {
+      await deps.deliverViaBus(event);
+      return;
+    }
+    if (event.conversationId !== deps.getCurrentConversationId()) {
+      await deps.deliverViaBus(event);
+      return;
+    }
+
+    // 上一轮还没收尾就等着，直到本轮真正结束；只有用户切走或撞到硬上限才退回总线。
+    const deadline = now() + SUBAGENT_RESULT_TURN_WAIT_MS;
+    while (
+      deps.isConversationRunning(event.conversationId) &&
+      deps.getCurrentConversationId() === event.conversationId &&
+      now() < deadline
+    ) {
+      await sleep(TURN_POLL_INTERVAL_MS);
+    }
+
+    if (deps.getCurrentConversationId() !== event.conversationId) {
+      // 用户切走：只写一次总线（不挂起补发），杜绝回来后同一份结果再投一次。
+      await deps.deliverViaBus(event);
+      return;
+    }
+    if (
+      deps.isConversationRunning(event.conversationId) ||
+      autoContinueChain >= MAX_AUTO_CONTINUE_CHAIN
+    ) {
+      await deps.deliverViaBus(event);
+      return;
+    }
+
+    autoContinueChain += 1;
+    // 上一轮刚结束的一瞬间，发送链路可能还没释放 isSending：重试几次再退回总线。
+    // send 返回 false 只发生在消息未落库/回合未启动之前，因此重试不会重复开轮。
+    let sent = false;
+    for (let attempt = 0; attempt < SEND_RETRY_ATTEMPTS && !sent; attempt += 1) {
+      if (attempt > 0) await sleep(SEND_RETRY_DELAY_MS);
+      sent = await deps.sendResultsMessage(event);
+    }
+    if (!sent) await deps.deliverViaBus(event);
+  };
+
+  const drain = async () => {
+    if (draining) return;
+    draining = true;
+    try {
+      while (queue.length > 0) {
+        const next = queue.shift();
+        if (!next) break;
+        await deliverOne(next);
+      }
+    } finally {
+      draining = false;
+      if (queue.length > 0) void drain();
+    }
+  };
+
+  return {
+    enqueue(event: BackgroundBatchSettledEvent) {
+      queue.push(event);
+      void drain();
+    },
+    /** 用户亲自发言或切换会话时，连续自动续跑计数从头开始。 */
+    resetAutoContinueChain() {
+      autoContinueChain = 0;
+    },
+  };
+}

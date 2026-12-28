@@ -176,7 +176,6 @@ import { desktopSttTransport } from "../lib/stt/desktopSttTransport";
 import { createSubagentStoreManager } from "../lib/subagents";
 import { buildSubagentCompletionMessage } from "../lib/subagents/backgroundMessage";
 import {
-  type BackgroundBatchSettledEvent,
   onBackgroundBatchSettled,
   setBackgroundRunsConversation,
 } from "../lib/subagents/backgroundRuns";
@@ -189,6 +188,7 @@ import {
   subscribeSubagentDetailTabs,
 } from "../lib/subagents/detailPanel";
 import { setSubagentRunDetailSource } from "../lib/subagents/liveRunDetail";
+import { createSubagentResultDelivery } from "../lib/subagents/resultDelivery";
 import { setNotificationPrefs } from "../lib/system/notifications";
 import { tauriTerminalClient } from "../lib/terminal/tauriTerminalClient";
 import { cancelPendingAskUserQuestionsForConversation } from "../lib/tools/askUserQuestionTools";
@@ -303,12 +303,6 @@ const ConversationPaneHost = lazy(async () => ({
 const RestorableConversationPaneHost = lazy(async () => ({
   default: (await import("./chat/surfaces/ConversationPaneHost")).RestorableConversationPaneHost,
 }));
-
-/**
- * 等待「主会话本轮收尾」的上限。旧值是 8s，而长回答很常见就超过 8s——一到点结果就被
- * 推进消息总线，界面上既没有结果卡片也没有续跑轮，用户只能看到「结果被吞了」。
- */
-const SUBAGENT_RESULT_TURN_WAIT_MS = 10 * 60_000;
 
 /** dock 里渲染子代理详情：模块级函数，保持 RightDockPanel 的 memo 不被每次渲染击穿。 */
 function renderSubagentTranscriptTab(tab: SubagentDetailTabView) {
@@ -556,25 +550,23 @@ function ChatPageContent(props: ChatPageProps) {
   const conversationLoadSequenceRef = useRef(0);
   const [subagentStores] = useState(createSubagentStoreManager);
   const subagentStoresRef = useRef(subagentStores);
-  // 后台结果投递的跨 effect 状态：结算事件先入队，串行投递；不属于当前会话的
-  // 结果先挂起，等用户切回那个会话再开一轮，界面上才会出现结果卡片。
-  const backgroundResultsRef = useRef<{
-    queue: BackgroundBatchSettledEvent[];
-    deferred: Map<string, BackgroundBatchSettledEvent[]>;
-    draining: boolean;
-  }>({ queue: [], deferred: new Map(), draining: false });
-  const drainBackgroundResultsRef = useRef<() => void>(() => {});
+  // 后台结果投递：单串行队列 + 批次 runId 幂等 + 总线/结果消息互斥单通道，实例常驻不随渲染重建。
+  const subagentResultDeliveryRef = useRef<ReturnType<typeof createSubagentResultDelivery> | null>(
+    null,
+  );
+  const autoContinueEnabledRef = useRef(settings.system.autoContinueAfterSubagents !== false);
+  autoContinueEnabledRef.current = settings.system.autoContinueAfterSubagents !== false;
+  const tRef = useRef(t);
+  tRef.current = t;
   // 子代理「运行过程」的数据源就是当前会话的 store（卡片经 adapter 读它拿运行态）。
   useEffect(() => {
     setSubagentRunDetailSource(() => subagentStoresRef.current.get(currentConversationId));
     // 子代理详情 tab 是会话内产物：换会话就清空，避免把上一个会话的运行带过来。
     resetSubagentDetailTabs();
-    autoContinueChainRef.current = 0;
+    subagentResultDeliveryRef.current?.resetAutoContinueChain();
     setBackgroundRunsConversation(currentConversationId || null);
     return () => setSubagentRunDetailSource(null);
   }, [currentConversationId]);
-  /** 连续自动续跑的轮数：用户一发言就清零，最多 3 轮，防止来回空转。 */
-  const autoContinueChainRef = useRef(0);
   const subagentDetailTabs = useSyncExternalStore(
     subscribeSubagentDetailTabs,
     getSubagentDetailTabsSnapshot,
@@ -708,131 +700,57 @@ function ChatPageContent(props: ChatPageProps) {
     setRunningConversationIds,
   });
 
-  // 后台子代理跑完：当前会话且允许自动续跑时，替用户开一轮继续；否则把结果写进消息总线，
-  // 等这个会话下一次发言时主会话自然读到。写总线失败只降级，不影响会话。
-  useEffect(() => {
-    const state = backgroundResultsRef.current;
-    const deliverViaBus = async (event: BackgroundBatchSettledEvent) => {
-      const store = subagentStoresRef.current.get(event.conversationId);
-      if (!store) return;
-      for (const report of event.reports) {
-        try {
-          await store.appendBusMessage({
-            senderId: report.id,
-            senderName: report.name,
-            recipientId: "parent",
-            channel: "direct",
-            subject: "Subagent finished",
-            bodyMarkdown: report.summary.trim() || `status: ${report.status}`,
-            sourceRunId: report.runId,
-            sourceToolCallId: event.parentToolCallId,
-          });
-        } catch (error) {
-          console.warn("failed to deliver background subagent report", error);
+  // 后台子代理跑完：当前会话且允许自动续跑时，等本轮跑完再替用户开一轮继续（结果卡片）；
+  // 非当前会话/自动续跑关闭则写进消息总线（主会话后台运行中实时读到，空闲时下次读到）。
+  // 两条通道严格互斥且按批次 runId 幂等，绝不出现「总线读过一次、回合结束又收到一次」。
+  const subagentResultDelivery = useMemo(() => {
+    const delivery = createSubagentResultDelivery({
+      getCurrentConversationId: () => currentConversationIdRef.current,
+      isConversationRunning: (conversationId) => isConversationRunning(conversationId),
+      isAutoContinueEnabled: () => autoContinueEnabledRef.current,
+      deliverViaBus: async (event) => {
+        const store = subagentStoresRef.current.get(event.conversationId);
+        if (!store) return;
+        for (const report of event.reports) {
+          try {
+            await store.appendBusMessage({
+              senderId: report.id,
+              senderName: report.name,
+              recipientId: "parent",
+              channel: "direct",
+              subject: "Subagent finished",
+              bodyMarkdown: report.summary.trim() || `status: ${report.status}`,
+              sourceRunId: report.runId,
+              sourceToolCallId: event.parentToolCallId,
+            });
+          } catch (error) {
+            console.warn("failed to deliver background subagent report", error);
+          }
         }
-      }
-    };
-
-    // 同一轮里可能接连有多个后台批次完成。投递必须**串行**：以前每条事件各自发起
-    // 自动续跑，第二个 send 会因为「会话正在跑」直接返回 false，结果既没有续跑、
-    // 也没有进总线——表现就是「两个都完成了，却只收到一条结果」。
-    const deliverOne = async (event: BackgroundBatchSettledEvent) => {
-      const sameConversation = event.conversationId === currentConversationIdRef.current;
-      if (!sameConversation) {
-        // 先把结果写进总线（主会话迟早会读到），再把事件挂起：用户切回这个会话时
-        // 由切换 effect 重新入队并开一轮，卡片才会出现。
-        await deliverViaBus(event);
-        const pending = state.deferred.get(event.conversationId) ?? [];
-        pending.push(event);
-        state.deferred.set(event.conversationId, pending);
-        return;
-      }
-      if (settings.system.autoContinueAfterSubagents === false) {
-        await deliverViaBus(event);
-        return;
-      }
-      // 上一轮还没收尾就等着，直到本轮真正结束；只有用户切走或撞到硬上限才退回总线。
-      const deadline = Date.now() + SUBAGENT_RESULT_TURN_WAIT_MS;
-      while (
-        isConversationRunning(event.conversationId) &&
-        currentConversationIdRef.current === event.conversationId &&
-        Date.now() < deadline
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-      if (currentConversationIdRef.current !== event.conversationId) {
-        // 用户切走了：结果写进总线并挂起，切回这个会话时由切换 effect 重新入队。
-        await deliverViaBus(event);
-        const pending = state.deferred.get(event.conversationId) ?? [];
-        pending.push(event);
-        state.deferred.set(event.conversationId, pending);
-        return;
-      }
-      if (isConversationRunning(event.conversationId) || autoContinueChainRef.current >= 3) {
-        await deliverViaBus(event);
-        return;
-      }
-      autoContinueChainRef.current += 1;
-      const text = buildSubagentCompletionMessage({
-        reports: event.reports,
-        cancelled: event.cancelled,
-        title: t("chat.subagentBackgroundDoneTitle"),
-        hint: t("chat.subagentBackgroundDoneHint"),
-        cancelledLabel: t("chat.subagentBackgroundCancelled"),
-      });
-      // 上一轮刚结束的一瞬间，发送链路可能还没释放 isSending：重试几次再退回总线。
-      let sent = false;
-      for (let attempt = 0; attempt < 3 && !sent; attempt += 1) {
-        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 300));
-        sent = await sendActionRef.current({
+      },
+      sendResultsMessage: async (event) => {
+        const text = buildSubagentCompletionMessage({
+          reports: event.reports,
+          cancelled: event.cancelled,
+          title: tRef.current("chat.subagentBackgroundDoneTitle"),
+          hint: tRef.current("chat.subagentBackgroundDoneHint"),
+          cancelledLabel: tRef.current("chat.subagentBackgroundCancelled"),
+        });
+        return sendActionRef.current({
           textOverride: withSubagentResultsMarker(text),
           preserveComposerOnStart: true,
         });
-      }
-      if (!sent) await deliverViaBus(event);
-    };
-
-    const drain = async () => {
-      if (state.draining) return;
-      state.draining = true;
-      try {
-        while (state.queue.length > 0) {
-          const next = state.queue.shift();
-          if (!next) break;
-          await deliverOne(next);
-        }
-      } finally {
-        state.draining = false;
-      }
-    };
-    drainBackgroundResultsRef.current = () => {
-      void drain();
-    };
-
-    return onBackgroundBatchSettled((event) => {
-      // 编排器的中间波次只给编排器自己用：进度照常显示，但不写总线、不续跑。
-      if (event.internal) return;
-      state.queue.push(event);
-      void drain();
+      },
     });
-  }, [
-    isConversationRunning,
-    settings.system.autoContinueAfterSubagents,
-    t,
-    // ref 的 .current 变了要重挂监听：事件回调里按当前会话决定是否自动续跑。
-    currentConversationIdRef.current,
-  ]);
+    subagentResultDeliveryRef.current = delivery;
+    return delivery;
+  }, [currentConversationIdRef, isConversationRunning]);
 
-  // 切回一个「跑完时不在当前会话」的会话：把挂起的结果重新入队，空闲时开一轮，
-  // 用户回来就能看到结果卡片，而不是只在消息总线里躺着。
   useEffect(() => {
-    const state = backgroundResultsRef.current;
-    const pending = state.deferred.get(currentConversationId);
-    if (!pending || pending.length === 0) return;
-    state.deferred.delete(currentConversationId);
-    state.queue.push(...pending);
-    drainBackgroundResultsRef.current();
-  }, [currentConversationId]);
+    return onBackgroundBatchSettled((event) => {
+      subagentResultDelivery.enqueue(event);
+    });
+  }, [subagentResultDelivery]);
   // Registry-derived "current conversation" metadata: the runtime entry is
   // the single writer target, so these follow per-conversation updates (model
   // selection, gateway installs) without a mirrored page-level slot.
@@ -2338,7 +2256,7 @@ function ChatPageContent(props: ChatPageProps) {
       return;
     }
     // 用户亲自发言了：自动续跑的连续计数从头开始。
-    autoContinueChainRef.current = 0;
+    subagentResultDeliveryRef.current?.resetAutoContinueChain();
     void sendActionRef.current();
   }, [
     composerRef,

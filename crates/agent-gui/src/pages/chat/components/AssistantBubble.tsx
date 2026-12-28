@@ -23,7 +23,11 @@ import { WorkProcessOlderEntries } from "@liveagent/ui/components/chat/WorkProce
 import { WorkProcessRow } from "@liveagent/ui/components/chat/WorkProcessRow";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
-import { orderedSubagentCanvasGroups } from "@liveagent/ui/lib/chat/subagentCanvas";
+import {
+  mergeSubagentCanvasGroups,
+  orderedSubagentCanvasGroups,
+  withoutCanvasSubagentCards,
+} from "@liveagent/ui/lib/chat/subagentCanvas";
 import { Fragment, memo, useMemo } from "react";
 import type { RetryAttemptRecord } from "../../../lib/chat/conversation/liveTranscriptStore";
 import type { AssistantUnitRow } from "../transcript/rowModel";
@@ -66,13 +70,19 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
         : EMPTY_CANVAS_BLOCK_LISTS;
   const subagentCanvasLookup = useSubagentCanvasLookupFromBlocks(canvasBlockLists);
   // 画布在 work trace 之外渲染：过程收起后后台任务的入口/停止按钮仍然可见。
-  const subagentGroups = useMemo(
-    () => orderedSubagentCanvasGroups(subagentCanvasLookup),
+  // 同一回复里多批子代理合并成一块画布（左侧一个主会话父节点），不再按批叠成多块画布。
+  const mergedSubagentGroup = useMemo(
+    () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
     [subagentCanvasLookup],
   );
   if (unit.kind === "footer") return null;
 
-  const workEntries = unit.kind === "work-trace" ? unit.entries : [];
+  // 已被画布接管的子代理卡不再在 work trace 里重复渲染一份父子树卡：
+  // 否则主会话正在进行、过程展开时，同一子代理会同时出现「树卡 + 画布节点」两张卡。
+  const workEntries =
+    unit.kind === "work-trace"
+      ? withoutCanvasSubagentCards(unit.entries, subagentCanvasLookup)
+      : [];
   const activeThinkingKey =
     unit.kind === "work-trace" && row.live ? resolveActiveThinkingEntryKey(workEntries) : null;
   const collapsedTailEntry =
@@ -177,11 +187,12 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
             </AssistantWorkTrace>
           ) : null}
 
-          {unit.kind === "work-trace"
-            ? subagentGroups.map((group) => (
-                <SubagentCanvas key={group.parentToolCallId} group={group} />
-              ))
-            : null}
+          {unit.kind === "work-trace" && mergedSubagentGroup ? (
+            <SubagentCanvas
+              key={mergedSubagentGroup.parentToolCallId}
+              group={mergedSubagentGroup}
+            />
+          ) : null}
         </div>
       </div>
     </SubagentCanvasLookupProvider>

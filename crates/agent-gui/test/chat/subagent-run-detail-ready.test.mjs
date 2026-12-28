@@ -300,25 +300,22 @@ test("a terminal snapshot wins over a stale running detail", () => {
 
 test("background results are delivered one at a time, never dropped", () => {
   const page = readFileSync(new URL("../../src/pages/ChatPage.tsx", import.meta.url), "utf8");
-  // 串行队列：监听器只入队，真正的发送在 drain 里 await。
-  assert.match(page, /queue\.push\(event\)/);
-  assert.match(page, /void drain\(\)/);
-  assert.match(page, /sent = await sendActionRef\.current\(/);
-  // 发送被拒不能静默丢弃：先重试，仍然失败才退回消息总线。
-  assert.match(page, /attempt < 3 && !sent/);
-  assert.match(page, /if \(!sent\) await deliverViaBus\(event\)/);
-  // 上一轮还在跑就等它真正结束（不是 8s 后就把结果推进总线），再决定续跑还是总线。
-  assert.match(page, /while \(\s*isConversationRunning\(event\.conversationId\)/);
-  assert.match(page, /SUBAGENT_RESULT_TURN_WAIT_MS/);
-  // 用户切走：写总线 + 挂起，切回来再入队。
-  assert.match(
-    page,
-    /currentConversationIdRef\.current !== event\.conversationId[\s\S]{0,240}state\.deferred\.set\(event\.conversationId/,
+  const delivery = readFileSync(
+    new URL("../../src/lib/subagents/resultDelivery.ts", import.meta.url),
+    "utf8",
   );
-  // 不属于当前会话的结果先挂起：用户切回来时重新入队并开一轮，卡片才会出现。
-  assert.match(page, /state\.deferred\.set\(event\.conversationId/);
-  assert.match(page, /state\.deferred\.get\(currentConversationId\)/);
-  assert.match(page, /state\.queue\.push\(\.\.\.pending\)/);
+  // 宿主把事件交给常驻的串行投递器；投递器内部保证串行、重试、总线兜底与幂等。
+  assert.match(page, /subagentResultDelivery\.enqueue\(event\)/);
+  assert.match(page, /createSubagentResultDelivery\(\{/);
+  assert.match(delivery, /for \(let attempt = 0; attempt < SEND_RETRY_ATTEMPTS && !sent/);
+  assert.match(delivery, /if \(!sent\) await deps\.deliverViaBus\(event\)/);
+  assert.match(delivery, /while \(\s*deps\.isConversationRunning\(event\.conversationId\)/);
+  assert.match(delivery, /SUBAGENT_RESULT_TURN_WAIT_MS/);
+  // 批次 runId 幂等：重复事件绝不二次投递。
+  assert.match(delivery, /if \(deliveredKeys\.has\(key\)\) return/);
+  // 旧契约「先写总线再挂起 deferred，切回/完成后重新入队 send」会把同一结果投递两次，已彻底删除。
+  assert.doesNotMatch(delivery, /\.deferred\.(get|set)\(/);
+  assert.doesNotMatch(page, /state\.deferred|backgroundResultsRef/);
 });
 
 test("two dispatches of the same agent keep separate run details", async () => {
@@ -423,7 +420,8 @@ test("the canvas treats a still-running batch as active even for snapshot cards"
     ),
     "utf8",
   );
-  assert.match(canvas, /runningParentToolCallIds\.has\(group\.parentToolCallId\)/);
+  assert.match(canvas, /anyParentBackgroundRunning/);
+  assert.match(canvas, /runningParentToolCallIds\.has\(node\.parentToolCallId\)/);
   assert.match(canvas, /backgroundRunning/);
   assert.match(canvas, /isRunningNode\(node\) \|\| backgroundRunning/);
 

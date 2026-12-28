@@ -102,7 +102,10 @@ export function SubagentCanvas(props: {
   // 后台 run 不挂在轮次上：轮次的停止按钮够不到，这里单独给一个入口。
   const background = useBackgroundSubagents();
   // 历史卡片是「已派发」快照，持久化里没有运行态；批次还在跑时靠登记表恢复。
-  const parentBackgroundRunning = background.runningParentToolCallIds.has(group.parentToolCallId);
+  const coveredParentIds = group.parentToolCallIds ?? [group.parentToolCallId];
+  const anyParentBackgroundRunning = coveredParentIds.some((id) =>
+    background.runningParentToolCallIds.has(id),
+  );
 
   // React 的 onWheel 是 passive 的，preventDefault 会被忽略；缩放必须走原生监听。
   useEffect(() => {
@@ -192,7 +195,7 @@ export function SubagentCanvas(props: {
             </svg>
             <ParentNode
               rect={layout.parent}
-              running={parentBackgroundRunning || group.nodes.some(isRunningNode)}
+              running={anyParentBackgroundRunning || group.nodes.some(isRunningNode)}
             />
             {group.nodes.map((node, index) => (
               <SubagentNode
@@ -200,7 +203,7 @@ export function SubagentCanvas(props: {
                 node={node}
                 rect={layout.children[index] ?? layout.children[0]}
                 clickable={canInteract}
-                backgroundRunning={parentBackgroundRunning}
+                backgroundRunning={background.runningParentToolCallIds.has(node.parentToolCallId)}
                 onOpen={openDetail}
               />
             ))}
@@ -321,7 +324,9 @@ function SubagentNode(props: {
   const content = (
     <>
       <span className="flex min-w-0 items-center gap-1">
-        <span className="shrink-0 font-mono text-tiny text-muted-foreground/60">#{node.index}</span>
+        <span className="shrink-0 font-mono text-tiny text-muted-foreground/60">
+          #{node.labelIndex ?? node.index}
+        </span>
         <span className="min-w-0 truncate text-xs font-medium text-foreground/90">
           {node.name || t("chat.tool.subagentUnnamed")}
         </span>

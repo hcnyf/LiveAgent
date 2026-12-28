@@ -8,7 +8,11 @@ import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ToolTraceItem, UiRound } from "@liveagent/ui/lib/chat/assistantBubbleAdapter";
 import { normalizeLiveToolStatus } from "@liveagent/ui/lib/chat/assistantStatus";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
-import { orderedSubagentCanvasGroups } from "@liveagent/ui/lib/chat/subagentCanvas";
+import {
+  mergeSubagentCanvasGroups,
+  orderedSubagentCanvasGroups,
+  withoutCanvasSubagentCards,
+} from "@liveagent/ui/lib/chat/subagentCanvas";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { Fragment, memo, type ReactNode, useMemo } from "react";
 import { PreviewArtifactsRow } from "../PreviewArtifactsRow";
@@ -289,10 +293,25 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
     workdir,
     onOpenFileLink,
   } = props;
-  const layout = useMemo(
+  // 子代理画布只在宿主能给「打开详情」动作时才接管渲染；WebUI 保持旧的会话内父子树。
+  // 分组按结构签名 memo：流式时 rounds 每帧换新数组，但上下文引用保持稳定。
+  const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(rounds);
+  const mergedSubagentGroup = useMemo(
+    () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
+    [subagentCanvasLookup],
+  );
+  const rawLayout = useMemo(
     () => resolveAssistantTurnLayout(rounds, { live: isLive }),
     [isLive, rounds],
   );
+  // 画布接管的子代理卡不再在 work trace 里重复渲染一份父子树卡（否则展开过程时出现两张一样的卡）。
+  const layout = useMemo(() => {
+    if (!subagentCanvasLookup) return rawLayout;
+    return {
+      ...rawLayout,
+      work: withoutCanvasSubagentCards(rawLayout.work, subagentCanvasLookup),
+    };
+  }, [rawLayout, subagentCanvasLookup]);
   const { locale, t } = useLocale();
   const running = Boolean(isLive && isStreaming);
   const normalizedToolStatus = running ? normalizeLiveToolStatus(toolStatus ?? null) : null;
@@ -341,15 +360,14 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
     () => segmentWorkEntries(layout.work, { activeKey: collapsedTailEntry?.key ?? null }),
     [collapsedTailEntry, layout.work],
   );
-  // 子代理画布只在宿主能给「打开详情」动作时才接管渲染；WebUI 保持旧的会话内父子树。
-  // 分组按结构签名 memo：流式时 rounds 每帧换新数组，但上下文引用保持稳定。
-  const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(rounds);
-  const subagentGroups = useMemo(
-    () => orderedSubagentCanvasGroups(subagentCanvasLookup),
-    [subagentCanvasLookup],
-  );
-
-  if (!showWorkTrace && layout.interaction.length === 0 && layout.answer.length === 0) return null;
+  if (
+    !showWorkTrace &&
+    layout.interaction.length === 0 &&
+    layout.answer.length === 0 &&
+    !mergedSubagentGroup
+  ) {
+    return null;
+  }
 
   const renderEntry = (
     entry: AssistantTurnLayoutEntry,
@@ -418,17 +436,18 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
           </AssistantWorkTrace>
         ) : null}
 
-        {subagentGroups.map((group) => (
+        {layout.interaction.map((entry) => renderEntry(entry, false, true))}
+        {layout.answer.map((entry) => renderEntry(entry, false))}
+
+        {/* 多批次合并成一块画布，放在主会话正文之后：不挡正文、不在底部堆成一堵卡片墙。 */}
+        {mergedSubagentGroup ? (
           <SubagentCanvas
-            key={group.parentToolCallId}
-            group={group}
+            key={mergedSubagentGroup.parentToolCallId}
+            group={mergedSubagentGroup}
             readOnly={readOnly}
             redactToolContent={redactToolContent}
           />
-        ))}
-
-        {layout.interaction.map((entry) => renderEntry(entry, false, true))}
-        {layout.answer.map((entry) => renderEntry(entry, false))}
+        ) : null}
         {previewArtifacts.length > 0 && !redactToolContent ? (
           <PreviewArtifactsRow items={previewArtifacts} readOnly={readOnly} />
         ) : null}

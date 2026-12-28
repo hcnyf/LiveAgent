@@ -162,8 +162,13 @@ test("Dispatch is wired to internal waves and delegate-only mode removes write t
   assert.match(tool, /onBackgroundBatchSettled/);
 
   const chat = readFileSync(new URL("../../src/pages/ChatPage.tsx", import.meta.url), "utf8");
+  assert.match(chat, /subagentResultDelivery\.enqueue\(event\)/);
+  const delivery = readFileSync(
+    new URL("../../src/lib/subagents/resultDelivery.ts", import.meta.url),
+    "utf8",
+  );
   // 中间波次不写总线、不续跑。
-  assert.match(chat, /if \(event\.internal\) return;/);
+  assert.match(delivery, /if \(event\.internal\) return;/);
 
   const turn = readFileSync(
     new URL("../../src/pages/chat/turns/runAgentConversationTurn.ts", import.meta.url),

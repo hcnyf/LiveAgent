@@ -126,12 +126,12 @@ test("tool progress is persisted while the round is still running", () => {
 });
 
 test("background results wait for the running turn instead of dropping into the bus", () => {
-  const page = readSource("../../src/pages/ChatPage.tsx");
-  assert.match(page, /const SUBAGENT_RESULT_TURN_WAIT_MS = 10 \* 60_000;/);
-  assert.match(page, /Date\.now\(\) \+ SUBAGENT_RESULT_TURN_WAIT_MS/);
-  // 切走时改为挂起（写总线 + deferred），不再等到超时才退总线。
+  const source = readSource("../../src/lib/subagents/resultDelivery.ts");
+  assert.match(source, /SUBAGENT_RESULT_TURN_WAIT_MS = 10 \* 60_000;/);
+  assert.match(source, /now\(\) \+ SUBAGENT_RESULT_TURN_WAIT_MS/);
+  // 等待期间用户切走：只写一次总线（不挂起补发，避免回来后同一结果被二次投递）。
   assert.match(
-    page,
-    /currentConversationIdRef\.current !== event\.conversationId[\s\S]{0,240}state\.deferred\.get\(event\.conversationId\)/,
+    source,
+    /deps\.getCurrentConversationId\(\) !== event\.conversationId[\s\S]{0,160}await deps\.deliverViaBus\(event\);\s*return;/,
   );
 });

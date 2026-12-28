@@ -666,6 +666,12 @@ export async function runAssistantWithTools(params: {
     const normalizeAssistantToolCallNamesForExecution = (assistant: AssistantMessage) =>
       normalizeAssistantToolCallNames(assistant, canonicalizeToolName);
     let currentRound = 0;
+    // 后台子代理/后台工具可能在宿主回合结束后才 emit 合成事件（如子代理卡片）。
+    // 它们的闭包捕获的是本回合的 currentRound，回合结束后再写进 liveTranscript
+    // 会被 round 数字匹配进**下一个正在进行的回合**，造成同一子代理卡片在两个
+    // 位置各出现一次。本回合 run 结束后一律忽略迟到的 emit（画布与详情的实时状态
+    // 仍由 run detail source 提供，不受影响）。
+    const emitGuard = { active: true };
 
     const executeSingleToolCall = async (
       toolCall: ToolCall,
@@ -703,14 +709,17 @@ export async function runAssistantWithTools(params: {
               parentToolCall: effectiveToolCall,
               subagentScheduler,
               emitToolCall: (emittedToolCall) => {
+                if (!emitGuard.active) return;
                 toolCallsById.set(emittedToolCall.id, emittedToolCall);
                 params.onToolCall?.(emittedToolCall, currentRound);
               },
               emitToolExecutionStart: (emittedToolCall) => {
+                if (!emitGuard.active) return;
                 toolCallsById.set(emittedToolCall.id, emittedToolCall);
                 params.onToolExecutionStart?.(emittedToolCall, currentRound);
               },
               emitToolResult: (emittedToolCall, emittedToolResult) => {
+                if (!emitGuard.active) return;
                 toolCallsById.set(emittedToolCall.id, emittedToolCall);
                 toolResultErrorFlags.set(emittedToolCall.id, Boolean(emittedToolResult.isError));
                 params.onToolResult?.(emittedToolCall, emittedToolResult, currentRound);
@@ -2034,6 +2043,7 @@ export async function runAssistantWithTools(params: {
       await params.debugLogger?.flush();
       throw error;
     } finally {
+      emitGuard.active = false;
       queueAllHostedSearchFinalizations("dispose");
       await waitForHostedSearchFinalizations();
       nativeWebSearchStatusController.finish();
