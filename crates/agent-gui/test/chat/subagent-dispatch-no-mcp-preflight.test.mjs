@@ -8,6 +8,9 @@ function source(relative) {
 
 test("parent prompts tell the main session not to pre-check MCP/tools before delegating", () => {
   const roster = source("../../src/lib/subagents/roster.ts");
+  assert.match(roster, /DISPATCH CONTRACT \(host-enforced — single task uses this exact flat call\)/);
+  assert.match(roster, /Agent\(\{ "role": "<one of:/);
+  assert.match(roster, /For parallel jobs use the batch form/);
   assert.match(roster, /Do NOT pre-check tool\/MCP availability for a delegated job/);
   assert.match(roster, /do not call McpManager \(list\/tools\/test\/diagnose\) or ToolSearch/i);
   assert.match(roster, /subagent has its own tool registry \(including enabled MCP business tools\)/);

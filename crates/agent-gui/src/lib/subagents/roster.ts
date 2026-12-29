@@ -267,6 +267,8 @@ export function buildRolesIdentitySection(params: {
     "Configured subagent roles (delegation policy):",
     ...lines,
     "",
+    `DISPATCH CONTRACT (host-enforced — single task uses this exact flat call): Agent({ "role": "<one of: ${roles.map((role) => role.name).join(", ")}>", "prompt": "<complete task: goal + constraints + acceptance criteria>" })`,
+    '- For parallel jobs use the batch form: Agent({ "agents": [ { "role": ..., "prompt": ... } ] }). Every entry MUST include `role` (an enabled role id or exact name from the list above) and a non-empty `prompt`. Role is the only identity source; never invent a label or omit it.',
     "Before calling Agent/Dispatch (host-enforced; violating any item rejects the whole call with a structured error):",
     "- `agents[]` entries (and Dispatch `tasks[]`) MUST include `role` set to an enabled role id or exact name from the list above. The tool schema lists the allowed values, so never invent a label; if `role` is missing, the host can only recover a role explicitly named in the latest user message, otherwise the whole call is rejected.",
     "- If the latest user message names a role, use that exact role. A different role is rejected.",

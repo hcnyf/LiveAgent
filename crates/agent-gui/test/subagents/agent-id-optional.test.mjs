@@ -35,6 +35,7 @@ test("real pi-ai schema validator accepts Agent calls without id or with empty/n
   assert.ok(agentTool, "Agent tool must be registered");
 
   const payloads = [
+    { role: "档案管理员", prompt: "扁平单任务：查一下今天的天气" },
     { agents: [{ role: "档案管理员", prompt: "查一下今天的天气" }] },
     { agents: [{ name: "档案管理员", role: "档案管理员", prompt: "查新闻" }] },
     { agents: [{ role: "档案管理员", prompt: "查新闻", id: "" }] },
@@ -44,13 +45,24 @@ test("real pi-ai schema validator accepts Agent calls without id or with empty/n
 
   // 规则在调用前就暴露在 schema 里：启用角色时 role 限定在启用角色名单内；
   // 但故意不做 schema 级必填——上游流式截断会丢掉 role，留给宿主按用户原话补回或拒绝。
-  const agentsSchema = agentTool.parameters.properties.agents;
+  const variants = agentTool.parameters.anyOf ?? [agentTool.parameters];
+  const singleSchema = variants.find((variant) => variant.properties?.role && !variant.properties?.agents);
+  const batchSchema = variants.find((variant) => variant.properties?.agents);
+  assert.ok(singleSchema, "Agent must expose a flat single-task interface { role, prompt }");
+  assert.ok(batchSchema, "Agent must keep the batch interface { agents: [...] }");
+
+  const flatRole = singleSchema.properties.role;
+  assert.ok(Array.isArray(flatRole.enum), "flat role must expose an enum of enabled roles");
+  assert.ok(flatRole.enum.includes("档案管理员"));
+  assert.match(flatRole.description, /Include this on every entry/);
+  assert.match(flatRole.description, /host can only bind the role explicitly named/);
+  assert.match(singleSchema.properties.prompt.description, /REQUIRED/);
+
+  const agentsSchema = batchSchema.properties.agents;
   const roleSchema = agentsSchema.items.properties.role;
   assert.ok(Array.isArray(roleSchema.enum), "role must expose an enum of enabled roles");
   assert.ok(roleSchema.enum.includes("档案管理员"));
   assert.ok(roleSchema.enum.includes("role-hac"));
-  assert.match(roleSchema.description, /Include this on every entry/);
-  assert.match(roleSchema.description, /host can only bind the role explicitly named/);
   assert.match(agentsSchema.items.properties.prompt.description, /REQUIRED/);
 
   const dispatchTool = tools.find((tool) => tool.name === "Dispatch");
@@ -73,6 +85,12 @@ test("parseSubagentBatch derives stable valid ids for omitted id and normalizes 
   const { SUBAGENT_ID_PATTERN } = loader.loadModule("src/lib/subagents/types.ts");
 
   const opts = { identities: new Map(), templates: [], roles };
+  // 扁平单任务接口等价于 agents:[{...}]，同样派生稳定 id。
+  const flat = parseSubagentBatch({ role: "档案管理员", prompt: "A" }, opts);
+  assert.equal(flat.ok, true, JSON.stringify(flat.issues ?? []));
+  assert.equal(flat.batch.agents[0].spec.role, "档案管理员");
+  assert.equal(flat.batch.agents[0].spec.prompt, "A");
+
   const first = parseSubagentBatch({ agents: [{ role: "档案管理员", prompt: "A" }] }, opts);
   const second = parseSubagentBatch({ agents: [{ role: "档案管理员", prompt: "B" }] }, opts);
   assert.equal(first.ok, true);

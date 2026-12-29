@@ -118,6 +118,7 @@ test("a role label that matches nothing is rejected (hard rule, no silent fallba
   assert.ok(issue, JSON.stringify(result.issues));
   assert.match(issue.message, /档案管理员/);
   assert.match(issue.message, /HAC无聊搜搜/);
+  assert.match(issue.message, /Correct call shape: \{"role":"HAC无聊搜搜","prompt":/);
 });
 
 test("an entry that resolves to no enabled role is rejected while roles are configured", () => {

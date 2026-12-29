@@ -207,6 +207,20 @@ function conflictFields(params: {
  * No inference — mode/apply/paths must be stated; defaults are mechanical
  * (new agent -> readonly, resumed agent -> its last mode).
  */
+function normalizeAgentCallArguments(raw: Record<string, unknown>): Record<string, unknown> {
+  if (Array.isArray(raw.agents)) return raw;
+  // 扁平单任务接口：Agent({ role, prompt, ... }) 等价于 agents:[{...}]。
+  if (typeof raw.prompt === "string" || typeof raw.role === "string") {
+    const { concurrency, background, ...entry } = raw;
+    return {
+      ...(concurrency !== undefined ? { concurrency } : {}),
+      ...(background !== undefined ? { background } : {}),
+      agents: [entry],
+    };
+  }
+  return raw;
+}
+
 export function parseSubagentBatch(
   rawArgs: unknown,
   options: {
@@ -221,7 +235,7 @@ export function parseSubagentBatch(
   },
 ): ParseBatchResult {
   const issues: SubagentIssue[] = [];
-  const args = asObject(rawArgs);
+  const args = normalizeAgentCallArguments(asObject(rawArgs));
 
   for (const key of Object.keys(args)) {
     if (key !== "agents" && key !== "concurrency" && key !== "background") {
@@ -398,11 +412,13 @@ export function parseSubagentBatch(
     // - 任何路径都没解析出角色也拒绝（不允许匿名子代理用主会话模型跑）；
     // - 用户原话点名了唯一角色时，解析结果必须是它（点名 HAC 却派给别人/不传都会被拒）。
     if (configuredRoles.length > 0) {
+      const firstRoleName = configuredRoles[0]?.name ?? "<role name>";
+      const exampleCall = `{"role":"${firstRoleName}","prompt":"<complete task + constraints>"}`;
       if (role?.trim() && !explicitRole) {
         issues.push(
           issue(
             "unknown_role",
-            `Unknown role "${role}". Use role=<name or id> from enabled roles: ${roleListText}.`,
+            `Unknown role "${role}". Use role=<name or id> from enabled roles: ${roleListText}. Correct call shape: ${exampleCall}`,
             agentRef,
           ),
         );
@@ -410,7 +426,7 @@ export function parseSubagentBatch(
         issues.push(
           issue(
             "role_required",
-            `Every delegated agent must resolve to an enabled role. Pass role=<name or id> from: ${roleListText}.`,
+            `Every delegated agent must resolve to an enabled role. Add role=<name or id> from: ${roleListText}. Correct call shape: ${exampleCall}`,
             agentRef,
           ),
         );
@@ -418,7 +434,7 @@ export function parseSubagentBatch(
         issues.push(
           issue(
             "role_mismatch",
-            `The latest user message names role "${singleNamedRole.name}". Use role="${singleNamedRole.name}" (id=${singleNamedRole.id}) for this dispatch instead of "${effectiveRole.name}".`,
+            `The latest user message names role "${singleNamedRole.name}". Use role="${singleNamedRole.name}" (id=${singleNamedRole.id}) for this dispatch instead of "${effectiveRole.name}". Correct call shape: {"role":"${singleNamedRole.name}","prompt":"<complete task + constraints>"}`,
             agentRef,
           ),
         );
