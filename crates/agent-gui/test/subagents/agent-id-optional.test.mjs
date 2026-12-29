@@ -36,11 +36,28 @@ test("real pi-ai schema validator accepts Agent calls without id or with empty/n
 
   const payloads = [
     { agents: [{ role: "档案管理员", prompt: "查一下今天的天气" }] },
-    { agents: [{ name: "档案管理员", prompt: "查新闻" }] },
+    { agents: [{ name: "档案管理员", role: "档案管理员", prompt: "查新闻" }] },
     { agents: [{ role: "档案管理员", prompt: "查新闻", id: "" }] },
     { agents: [{ role: "档案管理员", prompt: "查天气" }] },
     { agents: [{ id: "小大老师", prompt: "写个页面", role: "前端小能手" }] },
   ];
+
+  // 规则在调用前就暴露在 schema 里：启用角色时 role 必填且限定在启用角色名单内。
+  const agentsSchema = agentTool.parameters.properties.agents;
+  const roleSchema = agentsSchema.items.properties.role;
+  assert.ok(Array.isArray(roleSchema.enum), "role must expose an enum of enabled roles");
+  assert.ok(roleSchema.enum.includes("档案管理员"));
+  assert.ok(roleSchema.enum.includes("role-hac"));
+  assert.equal(roleSchema.optional, undefined, "role must be required in the schema");
+  assert.match(roleSchema.description, /REQUIRED/);
+  assert.match(agentsSchema.items.properties.prompt.description, /REQUIRED/);
+
+  const dispatchTool = tools.find((tool) => tool.name === "Dispatch");
+  assert.ok(dispatchTool, "Dispatch tool must be registered");
+  const taskRole = dispatchTool.parameters.properties.tasks.items.properties.role;
+  assert.ok(Array.isArray(taskRole.enum), "Dispatch task role must expose the enabled roles");
+  assert.ok(taskRole.enum.includes("档案管理员"));
+  assert.equal(taskRole.optional, undefined, "Dispatch task role must be required in the schema");
 
   for (const payload of payloads) {
     const toolCall = { type: "toolCall", id: "call-schema", name: "Agent", arguments: payload };

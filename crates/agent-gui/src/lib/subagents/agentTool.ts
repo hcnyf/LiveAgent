@@ -54,94 +54,104 @@ import {
 import { createSequentialQueue, normalizeErrorMessage, runWithConcurrency } from "./utils";
 import { parseSubagentBatch, type ResolvedSubagentSpec } from "./validate";
 
-const AGENT_PARAMETERS = Type.Object(
-  {
-    agents: Type.Array(
-      Type.Object(
-        {
-          id: Type.Optional(
-            Type.String({
-              maxLength: 200,
-              description:
-                "Stable agent id (letters, digits, dots, dashes, underscores). Omit when dispatching by role or name — the host derives a stable id automatically so repeating the same role resumes that role's sub-conversation. Pass an existing id to resume that specific agent.",
-            }),
-          ),
-          prompt: Type.String({
-            minLength: 1,
-            description:
-              "Task for this run. For an existing id this is normally the only field needed besides id.",
-          }),
-          name: Type.Optional(
-            Type.String({ description: "Display name. Only valid when the id is first created." }),
-          ),
-          role: Type.Optional(
-            Type.String({
-              description:
-                "Configured role id or display name (e.g. Big Fish). When it matches an enabled role, that role prompt, default mode and model apply. Creation field: only valid when the id is first created.",
-            }),
-          ),
-          identity: Type.Optional(
-            Type.String({
-              description:
-                "Long-lived persona/identity instructions. Only valid when the id is first created.",
-            }),
-          ),
-          template: Type.Optional(
-            Type.String({
-              description:
-                "Enabled AGENTS template id or name. Only valid when the id is first created.",
-            }),
-          ),
-          mode: Type.Optional(
-            Type.Union([Type.Literal("readonly"), Type.Literal("worktree")], {
-              description:
-                "readonly = inspect-only tools; worktree = file+shell tools in an isolated git worktree. worktree needs a git repository: an empty workspace is initialized automatically, other non-git workspaces fall back to readonly. Defaults: new agent readonly, resumed agent keeps its last mode.",
-            }),
-          ),
-          apply_policy: Type.Optional(
-            Type.Union([Type.Literal("none"), Type.Literal("explicit"), Type.Literal("auto")], {
-              description:
-                "Worktree merge-back policy. none (default) never applies; auto applies the patch; explicit applies only files matching allowed_output_paths.",
-            }),
-          ),
-          allowed_output_paths: Type.Optional(
-            Type.Array(Type.String(), {
-              description:
-                "Workspace-relative files/directories (globs allowed) permitted to merge back. Required with apply_policy=explicit.",
-            }),
-          ),
-          resume: Type.Optional(
-            Type.Boolean({
-              description:
-                "Defaults to true for an explicit id; defaults to false when id is omitted (fresh context per dispatch). Set false to start a fresh private context for the same stable id, or true to resume it.",
-            }),
-          ),
-          retain_worktree: Type.Optional(
-            Type.Boolean({
-              description:
-                "Keep the worktree after a successful run even when it could be cleaned up safely.",
-            }),
-          ),
-        },
-        { additionalProperties: false },
-      ),
-      {
-        minItems: 1,
-        maxItems: MAX_AGENTS,
-        description: "One entry per delegated job. Independent entries run in parallel.",
-      },
-    ),
-    concurrency: Type.Optional(
-      Type.Integer({
-        minimum: 1,
-        maximum: MAX_AGENTS,
-        description: `Maximum agents running concurrently. Defaults to ${MAX_AGENTS}.`,
-      }),
-    ),
-  },
-  { additionalProperties: false },
-);
+function roleChoicesFor(roles: readonly SubagentRole[]) {
+  return [...new Set(roles.flatMap((role) => [role.id, role.name]).filter(Boolean))];
+}
 
+function buildAgentParameters(enabledRoles: readonly SubagentRole[]) {
+  const hasRoles = enabledRoles.length > 0;
+  const roleList = enabledRoles.map((role) => `${role.name} (${role.id})`).join(", ");
+  const roleDescription = hasRoles
+    ? `REQUIRED on every entry. Use one of the enabled roles: ${roleList}. If the user names a role, use that exact role. A missing or unknown role rejects the whole call.`
+    : "Configured role id or display name. When it matches an enabled role, that role prompt, default mode and model apply. Creation field: only valid when the id is first created.";
+  const roleSchema = hasRoles
+    ? Type.String({ enum: roleChoicesFor(enabledRoles), description: roleDescription })
+    : Type.Optional(Type.String({ description: roleDescription }));
+  return Type.Object(
+    {
+      agents: Type.Array(
+        Type.Object(
+          {
+            id: Type.Optional(
+              Type.String({
+                maxLength: 200,
+                description:
+                  "Stable agent id (letters, digits, dots, dashes, underscores). Omit to let the host derive a fresh stable id; pass an existing id only to resume that agent. Omitted ids start a fresh context unless resume=true.",
+              }),
+            ),
+            prompt: Type.String({
+              minLength: 1,
+              description:
+                "REQUIRED non-empty task for this run. Include the user's goal and enough scope/constraints for a fresh subagent (it cannot see this conversation).",
+            }),
+            name: Type.Optional(
+              Type.String({
+                description: "Display name. Only valid when the id is first created.",
+              }),
+            ),
+            role: roleSchema,
+            identity: Type.Optional(
+              Type.String({
+                description:
+                  "Long-lived persona/identity instructions. Only valid when the id is first created.",
+              }),
+            ),
+            template: Type.Optional(
+              Type.String({
+                description:
+                  "Enabled AGENTS template id or name. Only valid when the id is first created.",
+              }),
+            ),
+            mode: Type.Optional(
+              Type.Union([Type.Literal("readonly"), Type.Literal("worktree")], {
+                description:
+                  "readonly = inspect-only tools; worktree = file+shell tools in an isolated git worktree. worktree needs a git repository: an empty workspace is initialized automatically, other non-git workspaces fall back to readonly. Defaults: new agent readonly, resumed agent keeps its last mode.",
+              }),
+            ),
+            apply_policy: Type.Optional(
+              Type.Union([Type.Literal("none"), Type.Literal("explicit"), Type.Literal("auto")], {
+                description:
+                  "Worktree merge-back policy. none (default) never applies; auto applies the patch; explicit applies only files matching allowed_output_paths.",
+              }),
+            ),
+            allowed_output_paths: Type.Optional(
+              Type.Array(Type.String(), {
+                description:
+                  "Workspace-relative files/directories (globs allowed) permitted to merge back. Required with apply_policy=explicit.",
+              }),
+            ),
+            resume: Type.Optional(
+              Type.Boolean({
+                description:
+                  "Defaults to true for an explicit id; defaults to false when id is omitted (fresh context per dispatch). Set false to start a fresh private context for the same stable id, or true to resume it.",
+              }),
+            ),
+            retain_worktree: Type.Optional(
+              Type.Boolean({
+                description:
+                  "Keep the worktree after a successful run even when it could be cleaned up safely.",
+              }),
+            ),
+          },
+          { additionalProperties: false },
+        ),
+        {
+          minItems: 1,
+          maxItems: MAX_AGENTS,
+          description: "One entry per delegated job. Independent entries run in parallel.",
+        },
+      ),
+      concurrency: Type.Optional(
+        Type.Integer({
+          minimum: 1,
+          maximum: MAX_AGENTS,
+          description: `Maximum agents running concurrently. Defaults to ${MAX_AGENTS}.`,
+        }),
+      ),
+    },
+    { additionalProperties: false },
+  );
+}
 function renderBackgroundDispatchText(params: {
   agents: ResolvedSubagentSpec[];
   concurrency: number;
@@ -315,7 +325,7 @@ export function createSubagentTools(params: {
       "For project-sized work with several role-sized workstreams, prefer the Dispatch tool: submit the whole plan once and let the host order the waves deterministically.",
       "Subagents always run in the background: this tool returns a dispatch receipt immediately and their final reports arrive as a new message in a later turn, so you can keep working or talking to the user. Do not poll or re-call Agent just to wait; continue with independent work, or end your turn and the delivered results will bring you back.",
       "Each agent has a stable `id` inside this conversation. `id` is optional: when dispatching by role or name you may omit it and the host derives a stable role id for you (omitted `id` starts a fresh context per dispatch; pass `resume: true` to reuse the role's previous sub-conversation). Pass an existing `id` to resume that specific agent (default), or a new `id` for a separate persona/instance.",
-      "HOST-ENFORCED dispatch rules (violations reject the whole call with a structured error): when configured roles exist, every entry must resolve to an enabled role — an unknown `role` label is rejected instead of falling back, and an entry with no resolvable role is rejected (no anonymous subagents on the session model). If the user's message names a role, the dispatch must use that role (the host also binds it automatically when `role` is omitted).",
+      "HOST-ENFORCED dispatch rules (violations reject the whole call with a structured error): when configured roles exist, `role` is REQUIRED on every entry and must be one of the enabled roles listed in the schema (name or id) — unknown or missing roles are rejected instead of falling back (no anonymous subagents on the session model). If the user's message names a role, use that exact role.",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
       "mode=readonly (default for new agents) gives inspect-only tools — use it for research, review, and discussion. mode=worktree gives file+shell tools inside an isolated git worktree — use it only when file changes are expected or explicitly requested. A resumed agent keeps its previous mode unless you set mode.",
       "apply_policy controls merge-back from a worktree: none (default) never applies, auto applies the patch automatically, explicit applies only when every changed file matches allowed_output_paths.",
@@ -331,7 +341,7 @@ export function createSubagentTools(params: {
       "Enabled AGENTS templates (reference by template=<id>):",
       formatTemplates(templateEntries),
     ].join("\n"),
-    parameters: AGENT_PARAMETERS,
+    parameters: buildAgentParameters(enabledRoles),
   };
 
   async function executeAgentToolCall(
@@ -709,12 +719,18 @@ export function createSubagentTools(params: {
               description:
                 "Complete task for the subagent. Restate the scope and constraints; subagents cannot see this conversation.",
             }),
-            role: Type.Optional(
-              Type.String({
-                description:
-                  "Configured role name or id. Omit to match one by the prompt text and the role strengths.",
-              }),
-            ),
+            role:
+              enabledRoles.length > 0
+                ? Type.String({
+                    enum: roleChoicesFor(enabledRoles),
+                    description: `REQUIRED. Use one of the enabled roles: ${enabledRoles.map((role) => `${role.name} (${role.id})`).join(", ")}.`,
+                  })
+                : Type.Optional(
+                    Type.String({
+                      description:
+                        "Configured role name or id. Omit to match one by the prompt text and the role strengths.",
+                    }),
+                  ),
             mode: Type.Optional(
               Type.Union([Type.Literal("readonly"), Type.Literal("worktree")], {
                 description:
@@ -756,7 +772,7 @@ export function createSubagentTools(params: {
       "Use this instead of answering a multi-part request yourself: split the request into role-sized tasks, then submit the plan once.",
       "The host validates the plan, resolves roles, orders tasks by depends_on, runs independent tasks in parallel and dependent tasks after their upstream. Intermediate waves do NOT wake this conversation; the final wave's reports arrive as a new message.",
       "This tool returns immediately, so keep handling other requests while the plan runs. Do not poll or re-dispatch the same work.",
-      "Each task runs as a normal background subagent: restate the full task (subagents cannot see this conversation) and give it a role when one fits.",
+      "Each task runs as a normal background subagent: restate the full task (subagents cannot see this conversation). When roles are configured, `role` is REQUIRED on every task and must be one of the enabled roles listed in the schema.",
       "Configured roles:",
       formatRoles(roleEntries),
     ].join("\n"),

@@ -24,7 +24,11 @@ import type { RetryAttemptRecord } from "../../../lib/chat/conversation/liveTran
 import { AssistantBubbleUnit } from "../components/AssistantBubble";
 import { AssistantRowFooter } from "./RowActions";
 import { useReplyHovered } from "./rowInteraction";
-import type { AssistantFooterRenderUnit, AssistantUnitRow } from "./rowModel";
+import type {
+  AssistantCanvasRenderUnit,
+  AssistantFooterRenderUnit,
+  AssistantUnitRow,
+} from "./rowModel";
 
 export type AssistantRenderUnitProps = {
   row: AssistantUnitRow;
@@ -77,32 +81,12 @@ const AssistantFooterUnit = memo(function AssistantFooterUnit(props: {
         : undefined,
     [showUsage, unit.rounds],
   );
-  // 收尾后的子代理画布：放在 footer 行（正文之后、产物预览/操作栏之前），
-  // 让画布始终留在回复底部；运行中的画布由 AssistantBubbleUnit 的 work-trace 行渲染。
-  const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(unit.rounds);
-  const mergedSubagentGroup = useMemo(
-    () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
-    [subagentCanvasLookup],
-  );
-
   return (
     <div
       data-actions-visible={actionsVisible ? "true" : undefined}
       data-assistant-row
       className={cn("group/assistant w-full max-w-full", compacted && "opacity-70")}
     >
-      {mergedSubagentGroup && subagentCanvasLookup ? (
-        <div className="mb-2 w-full max-w-full">
-          <div className="min-w-0">
-            <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
-              <SubagentCanvas
-                key={mergedSubagentGroup.parentToolCallId}
-                group={mergedSubagentGroup}
-              />
-            </SubagentCanvasLookupProvider>
-          </div>
-        </div>
-      ) : null}
       {previewArtifacts.length > 0 ? (
         <div className="mb-2 w-full max-w-full">
           <div className="min-w-0">
@@ -130,6 +114,30 @@ const AssistantFooterUnit = memo(function AssistantFooterUnit(props: {
   );
 });
 
+/**
+ * 独立的子代理画布行：运行中与收尾后由同一个 unit key 渲染，不随 work trace
+ * 展开/收起或正文从过程区挪到回答区而卸载重挂，画布稳定停在回复底部。
+ */
+const AssistantCanvasUnit = memo(function AssistantCanvasUnit(props: {
+  unit: AssistantCanvasRenderUnit;
+}) {
+  const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(props.unit.rounds);
+  const mergedSubagentGroup = useMemo(
+    () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
+    [subagentCanvasLookup],
+  );
+  if (!mergedSubagentGroup || !subagentCanvasLookup) return null;
+  return (
+    <div className="w-full max-w-full" data-assistant-row>
+      <div className="min-w-0">
+        <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
+          <SubagentCanvas key={mergedSubagentGroup.parentToolCallId} group={mergedSubagentGroup} />
+        </SubagentCanvasLookupProvider>
+      </div>
+    </div>
+  );
+});
+
 export const AssistantRenderUnit = memo(function AssistantRenderUnit(
   props: AssistantRenderUnitProps,
 ) {
@@ -147,6 +155,10 @@ export const AssistantRenderUnit = memo(function AssistantRenderUnit(
     onBranchConversation,
   } = props;
   const compactedClass = row.compacted ? "opacity-70" : "";
+
+  if (row.unit.kind === "canvas") {
+    return <AssistantCanvasUnit unit={row.unit} />;
+  }
 
   if (row.unit.kind === "footer") {
     return (

@@ -227,7 +227,7 @@ export function buildRosterIdentitySection(params: { identities: SubagentIdentit
     ...agentLines,
     "",
     "If the latest user message is addressed to these existing agents, experts, or the previous team — or asks them to continue, revise, compare, or discuss a follow-up — call Agent again with an `agents` entry per existing id. Do not impersonate those agents from the parent transcript.",
-    "Agent resumes each id's previous private context by default, so put only the new user request and any necessary parent-visible context in each resumed agent's prompt. Do not restate name, role, or identity for an existing id. Set resume=false only when the user asks to replace, rebuild, or start fresh.",
+    "Agent resumes each id's previous private context by default, so put only the new user request and any necessary parent-visible context in each resumed agent's prompt. Do not restate name, identity, or template for an existing id — but still include `role` (the host requires it on every entry). Set resume=false only when the user asks to replace, rebuild, or start fresh.",
     "For simple parent-level summaries of already returned reports, you may answer directly without calling Agent.",
   ].join("\n");
 }
@@ -267,6 +267,11 @@ export function buildRolesIdentitySection(params: {
     "Configured subagent roles (delegation policy):",
     ...lines,
     "",
+    "Before calling Agent/Dispatch (host-enforced; violating any item rejects the whole call with a structured error):",
+    "- `agents[]` entries (and Dispatch `tasks[]`) MUST include `role` set to an enabled role id or exact name from the list above. The tool schema requires it and restricts it to these values, so never omit it or invent a label.",
+    "- If the latest user message names a role, use that exact role. A different role is rejected.",
+    "- `prompt` MUST be a non-empty, self-contained task description (include the user's goal and key constraints).",
+    "- Use only documented fields; omit `id` for a fresh agent, pass an existing `id` only to resume it.",
     "Default to delegating: the parent session routes work to a role and reviews the result rather than doing the work itself.",
     "If the user names a role (by its name or id), the dispatch MUST use that role — the host enforces this and rejects a mismatch.",
     "Pass role on EVERY delegated agent entry — including when you resume an existing agent id or only restate the task. The host enforces this: an unknown role label or an entry that resolves to no enabled role rejects the whole call with a structured error (there is no silent fallback to the session model).",

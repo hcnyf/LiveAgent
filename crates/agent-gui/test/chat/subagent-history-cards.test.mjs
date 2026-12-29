@@ -130,13 +130,23 @@ test("completed batches keep using their real reports", () => {
 test("cards taken over by the canvas are not duplicated as tree cards in the work trace", () => {
   // 旧契约「父子树卡与画布并存」导致主会话进行中、过程展开时出现两张一样的子代理卡。
   // 新契约：两条渲染链都经 withoutCanvasSubagentCards 过滤已被画布接管的卡块；
-  // 画布本身仍留在 work trace 外常驻可见（入口与停止按钮不随过程折叠消失）。
-  for (const relative of [
-    "../../../agent-ui/src/components/chat/assistant-bubble/RoundContent.tsx",
-    "../../src/pages/chat/components/AssistantBubble.tsx",
-  ]) {
-    const source = readFileSync(new URL(relative, import.meta.url), "utf8");
-    assert.match(source, /withoutCanvasSubagentCards\(/);
-    assert.match(source, /mergeSubagentCanvasGroups\(/);
-  }
+  // 画布本身在独立的 canvas 行渲染（运行中/收尾后同一行），不随过程折叠消失。
+  const roundSource = readFileSync(
+    new URL("../../../agent-ui/src/components/chat/assistant-bubble/RoundContent.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(roundSource, /withoutCanvasSubagentCards\(/);
+  assert.match(roundSource, /mergeSubagentCanvasGroups\(/);
+
+  const bubbleSource = readFileSync(
+    new URL("../../src/pages/chat/components/AssistantBubble.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(bubbleSource, /withoutCanvasSubagentCards\(/);
+
+  const canvasRowSource = readFileSync(
+    new URL("../../src/pages/chat/transcript/AssistantRenderUnit.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(canvasRowSource, /mergeSubagentCanvasGroups\(/);
 });

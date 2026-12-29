@@ -214,26 +214,33 @@ test("desktop transcript bubble provides the canvas lookup", () => {
   assert.match(source, /useSubagentCanvasLookupFromBlocks/);
 });
 
-test("the canvas renders outside the collapsible work trace and stays below the reply body", () => {
-  // 回归点：画布曾经挂在 work trace 里面，主会话一回复、过程收起，后台任务入口和
-  // 「停止后台」按钮就一起消失（1.3.84 的反馈）。两条渲染链都必须放在 trace 之外；
-  // 同时画布要始终位于正文下方（运行中跟在工作区之后、收尾后放在 footer 行），
-  // 正文永远在画布上方，流式输出与收尾切换时不会跨过画布跳动。
+test("the canvas renders in its own stable row below the reply body and outside the work trace", () => {
+  // 回归点：画布曾经挂在 work trace 里面（过程收起后入口消失）；后来又先后被放进
+  // work-trace 行 / footer 行（运行中↔收尾切换时卸载重挂、随正文流式布局上下跳动）。
+  // 现在桌面端是独立的 canvas 行：运行中与收尾后同一个 key，正文始终在它上方。
   const bubble = readFileSync(
     new URL("../../src/pages/chat/components/AssistantBubble.tsx", import.meta.url),
     "utf8",
   );
-  const liveCanvas = bubble.search(/<SubagentCanvas\s+key=/);
-  const traceEnd = bubble.indexOf("</AssistantWorkTrace>");
-  assert.ok(traceEnd > 0, "AssistantBubble must render the work trace");
-  assert.ok(liveCanvas > traceEnd, "live canvas must render after the work trace");
+  assert.doesNotMatch(bubble, /<SubagentCanvas\b/);
+  assert.match(bubble, /withoutCanvasSubagentCards\(/);
+
+  const rowModel = readFileSync(
+    new URL("../../src/pages/chat/transcript/rowModel.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(rowModel, /key: `\$\{replyKey\}:subagent-canvas`/);
+  assert.match(rowModel, /kind: "canvas"/);
+  // 画布行必须排在 answer 区块之后、footer 之前（live 时 answer 为空，则排在过程区之后）。
+  const canvasPush = rowModel.indexOf("if (canvasRow) rows.push(canvasRow)");
+  assert.ok(canvasPush > 0, "live canvas row is appended after content rows");
 
   const renderUnit = readFileSync(
     new URL("../../src/pages/chat/transcript/AssistantRenderUnit.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(renderUnit, /useSubagentCanvasLookupFromRounds\(unit\.rounds\)/);
-  assert.match(renderUnit, /<SubagentCanvas\s+key=/);
+  assert.match(renderUnit, /row\.unit\.kind === "canvas"/);
+  assert.match(renderUnit, /useSubagentCanvasLookupFromRounds\(props\.unit\.rounds\)/);
 
   const round = readFileSync(
     new URL(

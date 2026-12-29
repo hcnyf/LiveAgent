@@ -181,11 +181,21 @@ export type AssistantFooterRenderUnit = {
   hasPreviewableArtifactCandidate: boolean;
 };
 
+/**
+ * 子代理画布独立成一行：运行中与收尾后是同一个 key / 同一个组件实例，
+ * 不随 work trace 的展开收起或 answer 从过程区分出来而卸载重挂、上下跳动。
+ */
+export type AssistantCanvasRenderUnit = {
+  kind: "canvas";
+  rounds: ReplyRound[];
+};
+
 export type AssistantRenderUnit =
   | AssistantBlockRenderUnit
   | AssistantWorkTraceRenderUnit
   | AssistantPlaceholderRenderUnit
-  | AssistantFooterRenderUnit;
+  | AssistantFooterRenderUnit
+  | AssistantCanvasRenderUnit;
 
 export type AssistantUnitRow = {
   kind: "assistant-unit";
@@ -400,6 +410,11 @@ function canReuseLiveUnit(previous: AssistantUnitRow, next: AssistantUnitRow) {
     return false;
   }
 
+  if (previous.unit.kind === "canvas" && next.unit.kind === "canvas") {
+    // 画布行只关心 rounds 引用是否变化；流式期间随 rounds 更新重绘，静态历史可复用。
+    return previous.unit.rounds === next.unit.rounds;
+  }
+
   if (previous.unit.kind === "work-trace" && next.unit.kind === "work-trace") {
     const nextWorkTrace = next.unit;
     return (
@@ -477,6 +492,29 @@ type BuildAssistantUnitsInput = {
   liveStartedAtMs?: number;
   liveUnitCache?: Map<string, AssistantUnitRow>;
 };
+
+function hasSubagentCardBlock(block: unknown): boolean {
+  if (!block || typeof block !== "object") return false;
+  const record = block as {
+    kind?: unknown;
+    item?: { toolCall?: { arguments?: Record<string, unknown> } };
+  };
+  if (record.kind !== "tool") return false;
+  return record.item?.toolCall?.arguments?.subagent_card === true;
+}
+
+/** 统计回复里有多少个子代理卡片块（只用于是否存在画布与高度估算）。 */
+function countSubagentCardBlocks(rounds: readonly ReplyRound[]): number {
+  let count = 0;
+  for (const round of rounds) {
+    const blocks = (round as { blocks?: unknown }).blocks;
+    if (!Array.isArray(blocks)) continue;
+    for (const block of blocks) {
+      if (hasSubagentCardBlock(block)) count += 1;
+    }
+  }
+  return count;
+}
 
 function buildAssistantUnits(input: BuildAssistantUnitsInput): AssistantUnitRow[] {
   const {
@@ -583,6 +621,26 @@ function buildAssistantUnits(input: BuildAssistantUnitsInput): AssistantUnitRow[
     });
   }
 
+  // 子代理画布独立成行（运行中/收尾后同一个 key）：正文永远在它上方，画布始终在回复底部。
+  const subagentCardCount = countSubagentCardBlocks(rounds);
+  const canvasRow: AssistantUnitRow | null =
+    subagentCardCount > 0
+      ? {
+          kind: "assistant-unit",
+          key: `${replyKey}:subagent-canvas`,
+          replyKey,
+          estimate: 56 + Math.min(subagentCardCount, 3) * 116,
+          renderCost: 1,
+          gapAfter: 0,
+          anchorUserKey,
+          live,
+          mutable: false,
+          renderMode,
+          compacted,
+          unit: { kind: "canvas", rounds: rounds as ReplyRound[] },
+        }
+      : null;
+
   if (live) {
     const contentTailIndex = rows.length - 1;
     const contentTail = rows[contentTailIndex];
@@ -593,6 +651,7 @@ function buildAssistantUnits(input: BuildAssistantUnitsInput): AssistantUnitRow[
         mutable: true,
       };
     }
+    if (canvasRow) rows.push(canvasRow);
   } else {
     const changedFilesCandidate = hasChangedFilesCandidate(rounds);
     const previewArtifactCandidate = hasPreviewableArtifactCandidate(layout, live);
@@ -601,7 +660,10 @@ function buildAssistantUnits(input: BuildAssistantUnitsInput): AssistantUnitRow[
     if (contentTail) {
       rows[contentTailIndex] = {
         ...contentTail,
-        gapAfter: changedFilesCandidate || previewArtifactCandidate ? ASSISTANT_UNIT_GAP_PX : 0,
+        gapAfter:
+          changedFilesCandidate || previewArtifactCandidate || canvasRow
+            ? ASSISTANT_UNIT_GAP_PX
+            : 0,
       };
     }
     rows.push({
@@ -612,7 +674,7 @@ function buildAssistantUnits(input: BuildAssistantUnitsInput): AssistantUnitRow[
         (changedFilesCandidate ? 272 : 32) +
         (previewArtifactCandidate ? PREVIEW_ARTIFACTS_ROW_ESTIMATE_PX : 0),
       renderCost: (changedFilesCandidate ? 2 : 1) + (previewArtifactCandidate ? 2 : 0),
-      gapAfter: TRANSCRIPT_ROW_GAP_PX,
+      gapAfter: canvasRow ? ASSISTANT_UNIT_GAP_PX : TRANSCRIPT_ROW_GAP_PX,
       anchorUserKey,
       live: false,
       mutable: false,
@@ -628,6 +690,11 @@ function buildAssistantUnits(input: BuildAssistantUnitsInput): AssistantUnitRow[
         hasPreviewableArtifactCandidate: previewArtifactCandidate,
       },
     });
+    // 画布始终排在回复最后一行（收尾后也在 footer 之后）：底部锚定不变，
+    // footer 出现 / 正文归类都不会把画布往上顶。
+    if (canvasRow) {
+      rows.push({ ...canvasRow, gapAfter: TRANSCRIPT_ROW_GAP_PX });
+    }
   }
 
   if (!liveUnitCache) return rows;

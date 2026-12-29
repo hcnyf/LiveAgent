@@ -14,7 +14,6 @@ import {
 } from "@liveagent/ui/components/chat/assistant-bubble/assistantBubbleUtils";
 import { RoundBlockContent } from "@liveagent/ui/components/chat/assistant-bubble/RoundContent";
 import {
-  SubagentCanvas,
   SubagentCanvasLookupProvider,
   useSubagentCanvasLookupFromBlocks,
 } from "@liveagent/ui/components/chat/assistant-bubble/SubagentCanvas";
@@ -23,12 +22,8 @@ import { WorkProcessOlderEntries } from "@liveagent/ui/components/chat/WorkProce
 import { WorkProcessRow } from "@liveagent/ui/components/chat/WorkProcessRow";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
-import {
-  mergeSubagentCanvasGroups,
-  orderedSubagentCanvasGroups,
-  withoutCanvasSubagentCards,
-} from "@liveagent/ui/lib/chat/subagentCanvas";
-import { Fragment, memo, useMemo } from "react";
+import { withoutCanvasSubagentCards } from "@liveagent/ui/lib/chat/subagentCanvas";
+import { Fragment, memo } from "react";
 import type { RetryAttemptRecord } from "../../../lib/chat/conversation/liveTranscriptStore";
 import type { AssistantUnitRow } from "../transcript/rowModel";
 
@@ -69,12 +64,6 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
         ? [[unit.block]]
         : EMPTY_CANVAS_BLOCK_LISTS;
   const subagentCanvasLookup = useSubagentCanvasLookupFromBlocks(canvasBlockLists);
-  // 画布在 work trace 之外渲染：过程收起后后台任务的入口/停止按钮仍然可见。
-  // 同一回复里多批子代理合并成一块画布（左侧一个主会话父节点），不再按批叠成多块画布。
-  const mergedSubagentGroup = useMemo(
-    () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
-    [subagentCanvasLookup],
-  );
   if (unit.kind === "footer") return null;
 
   // 已被画布接管的子代理卡不再在 work trace 里重复渲染一份父子树卡：
@@ -183,14 +172,6 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
                 <LiveAssistantStatus status={toolStatus} isCompaction className="w-full py-1.5" />
               ) : null}
             </AssistantWorkTrace>
-          ) : null}
-          {/* 运行中：画布跟在过程区之后（流式正文在过程区里，位于画布上方），停在会话底部；
-              收尾后由 footer 行在正文之后渲染画布，正文始终在画布上方，不会跨过画布跳动。 */}
-          {unit.kind === "work-trace" && row.live && mergedSubagentGroup ? (
-            <SubagentCanvas
-              key={mergedSubagentGroup.parentToolCallId}
-              group={mergedSubagentGroup}
-            />
           ) : null}
         </div>
       </div>
