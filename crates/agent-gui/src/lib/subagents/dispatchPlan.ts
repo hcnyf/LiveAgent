@@ -148,8 +148,19 @@ export function normalizeDispatchPlan(
         return;
       }
     } else {
-      // 没点名就按这条任务自己的描述匹配强项；打平/无匹配就不带角色。
+      // 没点名就按这条任务自己的描述匹配强项；打平/无匹配且配了角色表 → 直接拒绝，
+      // 不允许匿名子代理（否则会静默用主会话模型执行，且历史卡片/详情对不上）。
       role = routeRoleByStrengths(options.roles, prompt)?.role;
+      if (!role && (options.roles ?? []).some((item) => item.enabled)) {
+        const roleList = (options.roles ?? [])
+          .filter((item) => item.enabled)
+          .map((item) => `${item.name} (${item.id})`)
+          .join(", ");
+        issues.push(
+          `${ref}.role is required: no enabled role matched this task; pick one from: ${roleList}.`,
+        );
+        return;
+      }
     }
 
     tasks.push({

@@ -50,6 +50,7 @@ function parseBatch(agents, options = {}) {
       templates: options.templates ?? [],
       roles: options.roles ?? [hac, frontend, teacher],
       forceReadonly: false,
+      userRequest: options.userRequest,
     },
   );
 }
@@ -110,14 +111,21 @@ test("resuming an existing agent inherits the role stored on its identity", () =
   assert.equal(spec.roleUnmatched, false);
 });
 
-test("a role label that matches nothing is flagged instead of silently falling back", () => {
-  const spec = parse([
-    { id: "a3", prompt: "查一下双色球开奖时间", role: "档案管理员" },
-  ]);
-  assert.equal(spec.role, undefined);
-  assert.equal(spec.roleUnmatched, true);
-  // 原始文本保留：卡片要显示「模型写了什么」，否则用户无从纠正。
-  assert.equal(spec.spec.role, "档案管理员");
+test("a role label that matches nothing is rejected (hard rule, no silent fallback)", () => {
+  const result = parseBatch([{ id: "a3", prompt: "查一下双色球开奖时间", role: "档案管理员" }]);
+  assert.equal(result.ok, false);
+  const issue = result.issues.find((item) => item.code === "unknown_role");
+  assert.ok(issue, JSON.stringify(result.issues));
+  assert.match(issue.message, /档案管理员/);
+  assert.match(issue.message, /HAC无聊搜搜/);
+});
+
+test("an entry that resolves to no enabled role is rejected while roles are configured", () => {
+  const result = parseBatch([{ id: "a9", prompt: "整理一下这份清单" }]);
+  assert.equal(result.ok, false);
+  const issue = result.issues.find((item) => item.code === "role_required");
+  assert.ok(issue, JSON.stringify(result.issues));
+  assert.match(issue.message, /HAC无聊搜搜/);
 });
 
 test("free-text roles are not flagged when no roles are configured", () => {
@@ -259,14 +267,11 @@ test("resuming by role id does not look like an identity conflict", () => {
   assert.equal(resolved.spec.roleId, "xiaoda-role");
 });
 
-test("without a matched role the model-supplied name is kept", () => {
-  // roleUnmatched：角色表配了但没命中 → 名字仍是模型写的那个。
-  const unmatched = parse([
-    { id: "a6", prompt: "整理档案", name: "档案员", role: "档案管理员" },
-  ]);
-  assert.equal(unmatched.role, undefined);
-  assert.equal(unmatched.roleUnmatched, true);
-  assert.equal(unmatched.spec.name, "档案员");
+test("without a matched role the model-supplied name is kept only when no roles are configured", () => {
+  // 角色表配了但没命中 → 现在整批拒绝（见上面的硬约束用例），不再静默回落。
+  const unmatched = parseBatch([{ id: "a6", prompt: "整理档案", name: "档案员", role: "档案管理员" }]);
+  assert.equal(unmatched.ok, false);
+  assert.ok(unmatched.issues.some((item) => item.code === "unknown_role"));
 
   // 没配角色表：自由文本 role 是正常用法，name 同样原样保留。
   const noRoles = parse([{ id: "a7", prompt: "做点什么", name: "小帮手", role: "某个自由标签" }], {
@@ -276,7 +281,62 @@ test("without a matched role the model-supplied name is kept", () => {
   assert.equal(noRoles.roleUnmatched, false);
   assert.equal(noRoles.spec.name, "小帮手");
 
-  // 缺省仍然留空：下游回退 id 的行为不变。
-  const bare = parse([{ id: "a8", prompt: "做点什么" }]);
+  // 没配角色表时，缺省 name 仍然留空：下游回退 id 的行为不变。
+  const bare = parse([{ id: "a8", prompt: "做点什么" }], { roles: [] });
   assert.equal(bare.spec.name, undefined);
+});
+
+test("the host binds and enforces the role named in the latest user message", () => {
+  // 用户点名 HAC，但模型把 role 丢了（例如上游截断）→ 宿主自动绑定该角色。
+  const bound = parseBatch([{ prompt: "查一下深圳明天的天气" }], {
+    userRequest: "HAC无聊搜搜帮我查一下深圳明天的天气",
+  });
+  assert.equal(bound.ok, true, JSON.stringify(bound.issues ?? []));
+  assert.equal(bound.batch.agents[0].role?.id, "hac-role");
+  assert.equal(bound.batch.agents[0].roleSource, "user");
+
+  // 用户点名 HAC，模型却派给了别的角色 → 拒绝。
+  const mismatch = parseBatch([{ role: "克劳德", prompt: "查一下深圳明天的天气" }], {
+    userRequest: "HAC无聊搜搜帮我查一下深圳明天的天气",
+  });
+  assert.equal(mismatch.ok, false);
+  const issue = mismatch.issues.find((item) => item.code === "role_mismatch");
+  assert.ok(issue, JSON.stringify(mismatch.issues));
+  assert.match(issue.message, /HAC无聊搜搜/);
+
+  // 用户原话没点名任何角色 → 不干预（仍按强项匹配）。
+  const neutral = parseBatch([{ prompt: "帮我查询天气并给出结论" }], {
+    userRequest: "帮我看看明天怎么样",
+  });
+  assert.equal(neutral.ok, true, JSON.stringify(neutral.issues ?? []));
+  assert.equal(neutral.batch.agents[0].roleSource, "strengths");
+});
+
+test("the host injects the authoritative user request into the subagent prompt", () => {
+  const result = parseBatch([{ role: "HAC无聊搜搜", prompt: "回复包含）：逐日天气" }], {
+    userRequest: "HAC帮我查一下深圳未来两天的天气",
+  });
+  assert.equal(result.ok, true);
+  const spec = result.batch.agents[0].spec;
+  assert.equal(spec.userRequest, "HAC帮我查一下深圳未来两天的天气");
+
+  const { buildSubagentContext } = loader.loadModule("src/lib/subagents/prompts.ts");
+  const context = buildSubagentContext({
+    spec,
+    identity: {
+      parentConversationId: "conv",
+      agentId: spec.id,
+      name: spec.name ?? spec.id,
+      role: spec.role ?? "",
+      identityPrompt: "",
+      lastMode: spec.mode,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    tools: [],
+  });
+  const first = context.messages[0];
+  const text = typeof first.content === "string" ? first.content : "";
+  assert.match(text, /Authoritative end-user request/);
+  assert.match(text, /HAC帮我查一下深圳未来两天的天气/);
 });

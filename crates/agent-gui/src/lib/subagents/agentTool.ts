@@ -231,6 +231,8 @@ export type SubagentRuntimeConfig = {
    * 保证「委派」只换执行者、不换执行标准。
    */
   inheritedRules?: string;
+  /** 本轮真实用户原话：宿主据此强制绑定被点名的角色，并给子代理补全任务上下文。 */
+  userRequest?: string;
   sessionId?: string;
   templates: SubagentTemplate[];
   store: SubagentConversationStore;
@@ -248,6 +250,8 @@ export function createSubagentTools(params: {
   roleRuntimes?: ReadonlyMap<string, SubagentRoleRuntime>;
   /** 父会话实际生效的规则文本，随每次子代理 run 下传（见 SubagentRuntimeConfig）。 */
   inheritedRules?: string;
+  /** 本轮真实用户原话（宿主注入，见 SubagentRuntimeConfig.userRequest）。 */
+  userRequest?: string;
   runtimePlatform?: RuntimePlatform;
   workdir: string;
   resolveHomeDir?: () => Promise<string>;
@@ -311,6 +315,7 @@ export function createSubagentTools(params: {
       "For project-sized work with several role-sized workstreams, prefer the Dispatch tool: submit the whole plan once and let the host order the waves deterministically.",
       "Subagents always run in the background: this tool returns a dispatch receipt immediately and their final reports arrive as a new message in a later turn, so you can keep working or talking to the user. Do not poll or re-call Agent just to wait; continue with independent work, or end your turn and the delivered results will bring you back.",
       "Each agent has a stable `id` inside this conversation. `id` is optional: when dispatching by role or name you may omit it and the host derives a stable role id for you (omitted `id` starts a fresh context per dispatch; pass `resume: true` to reuse the role's previous sub-conversation). Pass an existing `id` to resume that specific agent (default), or a new `id` for a separate persona/instance.",
+      "HOST-ENFORCED dispatch rules (violations reject the whole call with a structured error): when configured roles exist, every entry must resolve to an enabled role — an unknown `role` label is rejected instead of falling back, and an entry with no resolvable role is rejected (no anonymous subagents on the session model). If the user's message names a role, the dispatch must use that role (the host also binds it automatically when `role` is omitted).",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
       "mode=readonly (default for new agents) gives inspect-only tools — use it for research, review, and discussion. mode=worktree gives file+shell tools inside an isolated git worktree — use it only when file changes are expected or explicitly requested. A resumed agent keeps its previous mode unless you set mode.",
       "apply_policy controls merge-back from a worktree: none (default) never applies, auto applies the patch automatically, explicit applies only when every changed file matches allowed_output_paths.",
@@ -369,6 +374,7 @@ export function createSubagentTools(params: {
       templates,
       roles: enabledRoles,
       forceReadonly: params.forceReadonly,
+      userRequest: params.userRequest,
     });
     if (!parsed.ok) {
       return rejectBatch(parsed.issues);
@@ -629,7 +635,26 @@ export function createSubagentTools(params: {
           concurrency,
           totalDurationMs: 0,
           mode: agents.every((entry) => entry.spec.mode === "readonly") ? "readonly" : "worktree",
-          agents: [],
+          // 回执带上宿主解析后的派发快照（含自动派生的 id / 角色名）：历史重建卡片时
+          // 不再依赖模型原样传入 id（省略 id 的派发以前会在回合结束后从历史里消失）。
+          agents: agents.map((resolved, index) => {
+            const identity = identityFor(resolved);
+            return {
+              id: resolved.spec.id,
+              runId: buildSubagentRunId(toolCall.id, resolved.spec.id, index),
+              name: identity.name,
+              role: identity.role,
+              roleUnmatched: resolved.roleUnmatched === true ? true : undefined,
+              prompt: resolved.spec.prompt,
+              templateId: resolved.spec.templateId,
+              mode: resolved.spec.mode,
+              status: "dispatched",
+              summary: "",
+              durationMs: 0,
+              rounds: 0,
+              toolCalls: 0,
+            };
+          }),
         },
         isError: false,
         timestamp: Date.now(),

@@ -462,6 +462,7 @@ export async function createSubagentHarness(options = {}) {
     workdir: options.workdir ?? "/tmp/liveagent-subagent-test",
     sessionId: options.sessionId === null ? undefined : (options.sessionId ?? "parent-session"),
     roles: options.roles,
+    userRequest: options.userRequest,
     templates: options.templates ?? [
       {
         id: "reviewer",

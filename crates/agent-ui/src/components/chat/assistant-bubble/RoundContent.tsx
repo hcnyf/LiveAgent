@@ -397,6 +397,16 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
   return (
     <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
       <div className="space-y-2">
+        {/* 多批次合并成一块画布，放在回复最上方（主模型输出之前）：正文始终在画布下方，
+            流式输出与收尾切换时不会来回顶动正文。 */}
+        {mergedSubagentGroup ? (
+          <SubagentCanvas
+            key={mergedSubagentGroup.parentToolCallId}
+            group={mergedSubagentGroup}
+            readOnly={readOnly}
+            redactToolContent={redactToolContent}
+          />
+        ) : null}
         {showWorkTrace ? (
           <AssistantWorkTrace
             attentionRequired={attentionRequired}
@@ -439,15 +449,6 @@ export const AssistantTurnContent = memo(function AssistantTurnContent(props: {
         {layout.interaction.map((entry) => renderEntry(entry, false, true))}
         {layout.answer.map((entry) => renderEntry(entry, false))}
 
-        {/* 多批次合并成一块画布，放在主会话正文之后：不挡正文、不在底部堆成一堵卡片墙。 */}
-        {mergedSubagentGroup ? (
-          <SubagentCanvas
-            key={mergedSubagentGroup.parentToolCallId}
-            group={mergedSubagentGroup}
-            readOnly={readOnly}
-            redactToolContent={redactToolContent}
-          />
-        ) : null}
         {previewArtifacts.length > 0 && !redactToolContent ? (
           <PreviewArtifactsRow items={previewArtifacts} readOnly={readOnly} />
         ) : null}

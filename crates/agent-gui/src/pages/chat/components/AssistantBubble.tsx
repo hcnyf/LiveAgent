@@ -135,7 +135,14 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
           {row.mutable && retryAttempts && retryAttempts.length > 0 ? (
             <RetryDetailsBlock attempts={retryAttempts} />
           ) : null}
-
+          {/* 子代理画布放在回复最上方（主模型输出之前）：流式正文/最终正文始终在它下面，
+              不会随着正文从过程区挪到回答区而把输出顶上去又落回底部。 */}
+          {unit.kind === "work-trace" && mergedSubagentGroup ? (
+            <SubagentCanvas
+              key={mergedSubagentGroup.parentToolCallId}
+              group={mergedSubagentGroup}
+            />
+          ) : null}
           {unit.kind === "block" ? (
             <RoundBlockContent
               block={unit.block}
@@ -149,7 +156,6 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
               onOpenFileLink={onOpenFileLink}
             />
           ) : null}
-
           {unit.kind === "work-trace" ? (
             <AssistantWorkTrace
               className="mt-0"
@@ -185,13 +191,6 @@ export const AssistantBubbleUnit = memo(function AssistantBubbleUnit(props: {
                 <LiveAssistantStatus status={toolStatus} isCompaction className="w-full py-1.5" />
               ) : null}
             </AssistantWorkTrace>
-          ) : null}
-
-          {unit.kind === "work-trace" && mergedSubagentGroup ? (
-            <SubagentCanvas
-              key={mergedSubagentGroup.parentToolCallId}
-              group={mergedSubagentGroup}
-            />
           ) : null}
         </div>
       </div>

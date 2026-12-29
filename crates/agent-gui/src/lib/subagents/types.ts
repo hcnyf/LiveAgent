@@ -33,6 +33,8 @@ export type SubagentSpec = {
   role?: string;
   /** 解析到的配置角色 id（settings.system.subagentRoles）；未命中角色时为空。 */
   roleId?: string;
+  /** 宿主注入的本轮用户原话（仅用于让子代理补齐被截断的任务上下文，不进运行摘要）。 */
+  userRequest?: string;
   identity?: string;
   templateId?: string;
   mode: SubagentMode;

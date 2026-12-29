@@ -214,18 +214,21 @@ test("desktop transcript bubble provides the canvas lookup", () => {
   assert.match(source, /useSubagentCanvasLookupFromBlocks/);
 });
 
-test("the canvas renders outside the collapsible work trace", () => {
+test("the canvas renders outside the collapsible work trace, above the reply body", () => {
   // 回归点：画布曾经挂在 work trace 里面，主会话一回复、过程收起，后台任务入口和
-  // 「停止后台」按钮就一起消失（1.3.84 的反馈）。两条渲染链都必须放在 trace 之外。
+  // 「停止后台」按钮就一起消失（1.3.84 的反馈）；后来又放在正文之后，流式输出从过程区
+  // 切到回答区时画布在文字上下跳动。两条渲染链都必须放在 trace 之外、正文之前。
   for (const relative of [
     "../../src/pages/chat/components/AssistantBubble.tsx",
     "../../../agent-ui/src/components/chat/assistant-bubble/RoundContent.tsx",
   ]) {
     const source = readFileSync(new URL(relative, import.meta.url), "utf8");
-    const traceEnd = source.indexOf("</AssistantWorkTrace>");
     const canvas = source.search(/<SubagentCanvas\s+key=/);
-    assert.ok(traceEnd > 0, `${relative} must render the work trace`);
-    assert.ok(canvas > traceEnd, `${relative} must render the canvas after the work trace`);
+    const traceStart = source.search(/<AssistantWorkTrace/);
+    const traceEnd = source.indexOf("</AssistantWorkTrace>");
+    assert.ok(traceStart > 0 && traceEnd > traceStart, `${relative} must render the work trace`);
+    assert.ok(canvas > 0, `${relative} must render the canvas`);
+    assert.ok(canvas < traceStart, `${relative} must render the canvas before the work trace`);
   }
 });
 

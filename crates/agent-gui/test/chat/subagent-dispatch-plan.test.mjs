@@ -51,7 +51,7 @@ test("dependencies become sequential waves and keep upstream order", () => {
       tasks: [
         { key: "api", prompt: "写接口", role: "老陈" },
         { key: "page", prompt: "写页面", role: "大肥鱼", depends_on: ["api"] },
-        { key: "docs", prompt: "整理需求文档" },
+        { key: "docs", prompt: "整理需求文档", role: "大肥鱼" },
       ],
     },
     { roles: [frontend, backend] },
@@ -84,7 +84,7 @@ test("unknown roles, duplicate keys, missing deps and cycles are rejected", () =
   assert.match(duplicate.issues.join("\n"), /duplicated/);
 
   const missingDep = normalizeDispatchPlan(
-    { tasks: [{ key: "a", prompt: "x", depends_on: ["nope"] }] },
+    { tasks: [{ key: "a", prompt: "x", role: "大肥鱼", depends_on: ["nope"] }] },
     { roles: [frontend] },
   );
   assert.equal(missingDep.ok, false);
@@ -93,8 +93,8 @@ test("unknown roles, duplicate keys, missing deps and cycles are rejected", () =
   const cycle = normalizeDispatchPlan(
     {
       tasks: [
-        { key: "a", prompt: "x", depends_on: ["b"] },
-        { key: "b", prompt: "y", depends_on: ["a"] },
+        { key: "a", prompt: "x", role: "大肥鱼", depends_on: ["b"] },
+        { key: "b", prompt: "y", role: "大肥鱼", depends_on: ["a"] },
       ],
     },
     { roles: [frontend] },
@@ -103,7 +103,7 @@ test("unknown roles, duplicate keys, missing deps and cycles are rejected", () =
   assert.match(cycle.issues.join("\n"), /cycle/);
 });
 
-test("roles fall back to strength matching and can stay unassigned", () => {
+test("roles fall back to strength matching and reject unassigned tasks (hard rule)", () => {
   const matched = normalizeDispatchPlan(
     { tasks: [{ key: "fe", prompt: "把 React 前端页面改一下" }] },
     { roles: [frontend, backend] },
@@ -115,20 +115,28 @@ test("roles fall back to strength matching and can stay unassigned", () => {
     { tasks: [{ key: "misc", prompt: "整理一下需求清单" }] },
     { roles: [frontend, backend] },
   );
-  assert.equal(unassigned.ok, true);
-  assert.equal(unassigned.plan.tasks[0].roleId, undefined);
+  assert.equal(unassigned.ok, false);
+  assert.match(unassigned.issues.join("\n"), /role is required/);
+
+  // 没配角色表时不强制角色（自由派发保持可用）。
+  const noRoles = normalizeDispatchPlan(
+    { tasks: [{ key: "misc", prompt: "整理一下需求清单" }] },
+    { roles: [] },
+  );
+  assert.equal(noRoles.ok, true);
+  assert.equal(noRoles.plan.tasks[0].roleId, undefined);
 });
 
 test("plan mode forces readonly and rejects worktree tasks", () => {
   const forced = normalizeDispatchPlan(
-    { tasks: [{ key: "a", prompt: "调研", mode: "readonly" }] },
+    { tasks: [{ key: "a", prompt: "调研", role: "大肥鱼", mode: "readonly" }] },
     { roles: [frontend], forceReadonly: true },
   );
   assert.equal(forced.ok, true);
   assert.equal(forced.plan.tasks[0].mode, "readonly");
 
   const rejected = normalizeDispatchPlan(
-    { tasks: [{ key: "a", prompt: "改代码", mode: "worktree" }] },
+    { tasks: [{ key: "a", prompt: "改代码", role: "大肥鱼", mode: "worktree" }] },
     { roles: [frontend], forceReadonly: true },
   );
   assert.equal(rejected.ok, false);
@@ -137,7 +145,7 @@ test("plan mode forces readonly and rejects worktree tasks", () => {
 
 test("explicit apply policy requires allowed output paths", () => {
   const missing = normalizeDispatchPlan(
-    { tasks: [{ key: "a", prompt: "x", apply_policy: "explicit" }] },
+    { tasks: [{ key: "a", prompt: "x", role: "大肥鱼", apply_policy: "explicit" }] },
     { roles: [frontend] },
   );
   assert.equal(missing.ok, false);
@@ -146,7 +154,13 @@ test("explicit apply policy requires allowed output paths", () => {
   const ok = normalizeDispatchPlan(
     {
       tasks: [
-        { key: "a", prompt: "x", apply_policy: "explicit", allowed_output_paths: ["src/**"] },
+        {
+          key: "a",
+          prompt: "x",
+          role: "大肥鱼",
+          apply_policy: "explicit",
+          allowed_output_paths: ["src/**"],
+        },
       ],
     },
     { roles: [frontend] },

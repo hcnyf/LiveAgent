@@ -77,7 +77,7 @@ test("parseSubagentBatch derives stable valid ids for omitted id and normalizes 
   // 中文/空格等非法 id 自动规范化且不报错
   const chinese = parseSubagentBatch(
     { agents: [{ id: "小大老师", prompt: "改样式" }, { id: "后端开发", prompt: "改接口" }] },
-    opts,
+    { identities: new Map(), templates: [] },
   );
   assert.equal(chinese.ok, true, JSON.stringify(chinese));
   for (const entry of chinese.batch.agents) {
@@ -86,7 +86,7 @@ test("parseSubagentBatch derives stable valid ids for omitted id and normalizes 
 });
 
 test("end-to-end Agent execution without id completes with the same stable agentId but a fresh context by default", async () => {
-  const harness = await createSubagentHarness({ roles });
+  const harness = await createSubagentHarness({ roles, userRequest: "帮我派个活" });
 
   const first = await harness.bundle.executeToolCall(
     createAgentToolCall({ background: false, agents: [{ role: "档案管理员", prompt: "第一次任务" }] }, "call-1"),
@@ -107,6 +107,10 @@ test("end-to-end Agent execution without id completes with the same stable agent
   assert.equal(firstAgentId, secondAgentId);
   assert.equal(harness.runnerCalls.length, 2);
   assert.notEqual(harness.runnerCalls[0].sessionId, harness.runnerCalls[1].sessionId);
+
+  // 子代理首轮用户消息里带上了宿主注入的用户原话，即使模型 prompt 被截断也能恢复上下文。
+  const firstPrompt = harness.runnerCalls[0].context?.messages?.[0]?.content;
+  assert.match(typeof firstPrompt === "string" ? firstPrompt : JSON.stringify(firstPrompt), /Authoritative end-user request/);
 
   // 显式 resume:true 时复用该角色上一次的子会话上下文（同一个 sessionId）
   const third = await harness.bundle.executeToolCall(
@@ -130,7 +134,10 @@ test("parseSubagentBatch: omitted id defaults resume=false, explicit id defaults
   assert.equal(omitted.ok, true);
   assert.equal(omitted.batch.agents[0].spec.resume, false);
 
-  const explicit = parseSubagentBatch({ agents: [{ id: "expert-a", prompt: "A" }] }, opts);
+  const explicit = parseSubagentBatch(
+    { agents: [{ id: "expert-a", role: "档案管理员", prompt: "A" }] },
+    opts,
+  );
   assert.equal(explicit.ok, true);
   assert.equal(explicit.batch.agents[0].spec.resume, true);
 
@@ -142,7 +149,7 @@ test("parseSubagentBatch: omitted id defaults resume=false, explicit id defaults
   assert.equal(omittedResume.batch.agents[0].spec.resume, true);
 
   const explicitFresh = parseSubagentBatch(
-    { agents: [{ id: "expert-a", prompt: "A", resume: false }] },
+    { agents: [{ id: "expert-a", role: "档案管理员", prompt: "A", resume: false }] },
     opts,
   );
   assert.equal(explicitFresh.ok, true);

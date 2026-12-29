@@ -58,10 +58,11 @@ test("dispatch snapshots are rebuilt from the parent Agent call arguments", () =
     agents: [
       { id: "scout-1", name: "档案管理员", role: "scout", prompt: "查新闻" },
       { id: "scout-2", prompt: "查天气", mode: "worktree" },
-      { id: "", prompt: "缺少 id 的条目会被丢弃" },
+      { id: "", name: "档案员", prompt: "缺少 id 的条目也要保留（省略 id 派发）" },
+      { id: "", role: "HAC", prompt: "只有角色、没有名字" },
     ],
   });
-  assert.equal(reports.length, 2);
+  assert.equal(reports.length, 4);
   assert.equal(reports[0].id, "scout-1");
   assert.equal(reports[0].name, "档案管理员");
   assert.equal(reports[0].role, "scout");
@@ -69,6 +70,10 @@ test("dispatch snapshots are rebuilt from the parent Agent call arguments", () =
   assert.equal(reports[0].prompt, "查新闻");
   assert.equal(reports[1].role, undefined);
   assert.equal(reports[1].mode, "worktree");
+  // 省略 id 的派发（1.5.4 起 id 可省略）以前会被丢弃，导致回合结束后历史卡片消失。
+  assert.equal(reports[2].id, "档案员");
+  assert.equal(reports[2].name, "档案员");
+  assert.equal(reports[3].id, "HAC");
   assert.deepEqual(buildSubagentDispatchReports(undefined), []);
   assert.deepEqual(buildSubagentDispatchReports({ agents: "nope" }), []);
 });

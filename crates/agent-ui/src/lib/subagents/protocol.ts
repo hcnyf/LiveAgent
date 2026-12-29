@@ -177,11 +177,15 @@ export function buildSubagentDispatchReports(args: unknown): SubagentReportDetai
     if (!rawAgent || typeof rawAgent !== "object" || Array.isArray(rawAgent)) continue;
     const agent = rawAgent as Record<string, unknown>;
     const id = typeof agent.id === "string" ? agent.id.trim() : "";
-    if (!id) continue;
+    const nameText = typeof agent.name === "string" ? agent.name.trim() : "";
+    const roleText = typeof agent.role === "string" ? agent.role.trim() : "";
+    // 旧数据/省略 id 的派发（1.5.4 起 id 可省略）没有 id 字段：仍要还原出卡片，
+    // 否则回合结束后历史里整组委派记录会消失（详情也就无从点开）。
+    const fallbackId = nameText || roleText || `agent-${reports.length + 1}`;
     reports.push({
-      id,
+      id: id || fallbackId,
       runId: "",
-      name: typeof agent.name === "string" ? agent.name : id,
+      name: nameText || id || fallbackId,
       role: typeof agent.role === "string" ? agent.role : undefined,
       prompt: typeof agent.prompt === "string" ? agent.prompt : "",
       mode: agent.mode === "worktree" ? "worktree" : "readonly",

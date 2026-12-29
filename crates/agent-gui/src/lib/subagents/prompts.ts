@@ -118,6 +118,15 @@ function buildSubagentUserPrompt(params: {
   messageBusSnapshot?: string;
   messageBusEnabled?: boolean;
 }) {
+  const hostUserRequest = params.spec.userRequest?.trim();
+  const requestContext =
+    hostUserRequest && !params.spec.prompt.includes(hostUserRequest)
+      ? [
+          "",
+          "Authoritative end-user request from the parent conversation (host-injected; the task above may be a shortened or partially captured instruction — use this to recover missing context):",
+          hostUserRequest,
+        ]
+      : [];
   return [
     `${DELEGATED_AGENT_NAME_LABEL} ${params.identity.name}`,
     `Delegated agent id: ${params.identity.agentId}`,
@@ -125,6 +134,7 @@ function buildSubagentUserPrompt(params: {
     "",
     "Current task:",
     params.spec.prompt,
+    ...requestContext,
     params.messageBusSnapshot ? ["", params.messageBusSnapshot].join("\n") : "",
     "",
     params.spec.mode === "worktree" && params.spec.applyPolicy !== "none"

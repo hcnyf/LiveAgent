@@ -13,7 +13,12 @@ import {
   type SubagentSpec,
   type SubagentTemplate,
 } from "./types";
+import { rolesNamedInUserRequest } from "./userRequest";
 import { asObject, clampInteger, optionalString } from "./utils";
+
+const MAX_USER_REQUEST_CHARS = 4_000;
+
+type RoleSource = "explicit" | "name" | "identity" | "user" | "strengths";
 
 export type ResolvedSubagentSpec = {
   spec: SubagentSpec;
@@ -22,7 +27,7 @@ export type ResolvedSubagentSpec = {
   /** 解析到的配置角色（显式点名 / 名字命中 / 身份继承 / 强项兜底）。 */
   role?: SubagentRole;
   /** 角色来自哪一级解析，用于排障与卡片提示。 */
-  roleSource?: "explicit" | "name" | "identity" | "strengths";
+  roleSource?: RoleSource;
   /** 模型给了角色标签却没匹配到任何配置角色（卡片要说明"跟随主会话模型"）。 */
   roleUnmatched?: boolean;
   /** 强项兜底命中时带上匹配详情，卡片据此解释“为什么是它”。 */
@@ -211,6 +216,8 @@ export function parseSubagentBatch(
     roles?: SubagentRole[];
     /** Plan mode:强制一切子代理 readonly(worktree 请求成为错误而非静默降级)。 */
     forceReadonly?: boolean;
+    /** 本轮用户原话（宿主注入）：用户点名角色时强制使用该角色。 */
+    userRequest?: string;
   },
 ): ParseBatchResult {
   const issues: SubagentIssue[] = [];
@@ -250,6 +257,16 @@ export function parseSubagentBatch(
   const templateLookup = createTemplateLookup(options.templates);
 
   const configuredRoles = options.roles ?? [];
+  // 用户本轮点名的启用角色：由宿主强制绑定（不依赖模型记得传 role）。
+  const namedRoles = rolesNamedInUserRequest(options.userRequest, configuredRoles);
+  const singleNamedRole = namedRoles.length === 1 ? namedRoles[0] : undefined;
+  const roleListText = configuredRoles
+    .filter((role) => role.enabled)
+    .map((role) => `${role.name} (${role.id})`)
+    .join(", ");
+  const hostUserRequest = options.userRequest?.trim()
+    ? options.userRequest.trim().slice(0, MAX_USER_REQUEST_CHARS)
+    : undefined;
   const resolved: ResolvedSubagentSpec[] = [];
   const seenIds = new Map<string, string>();
 
@@ -266,6 +283,9 @@ export function parseSubagentBatch(
     const templateRef = optionalString(entry.template);
     const explicitRole = resolveRoleRef(configuredRoles, role);
     const nameRole = explicitRole ? undefined : resolveRoleRef(configuredRoles, name);
+    // 用户原话点名了唯一角色、模型又没指定角色时，宿主直接把角色绑上（后面解析优先级里体现）。
+    const userBoundRole =
+      !explicitRole && !nameRole && singleNamedRole ? singleNamedRole : undefined;
 
     // id 可选：省略/空串时按角色（或 name）派生稳定 id；含中文等非法字符时自动规范化。
     // 不再因 id 写法问题拒绝整批派发（模型以角色名自然派发时经常省略 id 或写中文 id）。
@@ -274,7 +294,7 @@ export function parseSubagentBatch(
     let id = providedId
       ? normalizeProvidedAgentId(providedId)
       : deriveOmittedAgentId({
-          roleId: (explicitRole ?? nameRole)?.id,
+          roleId: (explicitRole ?? nameRole ?? userBoundRole)?.id,
           role,
           name,
           index,
@@ -351,8 +371,9 @@ export function parseSubagentBatch(
       explicitRole || nameRole
         ? undefined
         : resolveRoleRef(configuredRoles, existingIdentity?.role);
+    const boundUserRole = explicitRole || nameRole || identityRole ? undefined : userBoundRole;
     const autoRole =
-      existingIdentity || explicitRole || nameRole || identityRole
+      existingIdentity || explicitRole || nameRole || identityRole || boundUserRole
         ? undefined
         : resolveSubagentRole({ roles: configuredRoles, roleRef: role, prompt });
     const resolvedRole = explicitRole
@@ -361,14 +382,48 @@ export function parseSubagentBatch(
         ? { role: nameRole, source: "name" as const }
         : identityRole
           ? { role: identityRole, source: "identity" as const }
-          : autoRole
-            ? { role: autoRole.role, source: "strengths" as const, match: autoRole.match }
-            : undefined;
+          : boundUserRole
+            ? { role: boundUserRole, source: "user" as const }
+            : autoRole
+              ? { role: autoRole.role, source: "strengths" as const, match: autoRole.match }
+              : undefined;
     const effectiveRole = resolvedRole?.role;
     const roleSource = resolvedRole?.source;
     const roleMatch = resolvedRole && "match" in resolvedRole ? resolvedRole.match : undefined;
     // 只有在"确实配了角色表"时才提示未匹配：没配置角色的用户写自由文本 role 是正常用法。
     const roleUnmatched = Boolean(role?.trim() && !effectiveRole && configuredRoles.length > 0);
+
+    // 派发规则的工程硬约束（配了角色表时）：
+    // - role 必须命中一个启用的配置角色（未知角色直接拒绝，不再静默回落到主会话模型）；
+    // - 任何路径都没解析出角色也拒绝（不允许匿名子代理用主会话模型跑）；
+    // - 用户原话点名了唯一角色时，解析结果必须是它（点名 HAC 却派给别人/不传都会被拒）。
+    if (configuredRoles.length > 0) {
+      if (role?.trim() && !explicitRole) {
+        issues.push(
+          issue(
+            "unknown_role",
+            `Unknown role "${role}". Use role=<name or id> from enabled roles: ${roleListText}.`,
+            agentRef,
+          ),
+        );
+      } else if (!effectiveRole) {
+        issues.push(
+          issue(
+            "role_required",
+            `Every delegated agent must resolve to an enabled role. Pass role=<name or id> from: ${roleListText}.`,
+            agentRef,
+          ),
+        );
+      } else if (singleNamedRole && effectiveRole.id !== singleNamedRole.id) {
+        issues.push(
+          issue(
+            "role_mismatch",
+            `The latest user message names role "${singleNamedRole.name}". Use role="${singleNamedRole.name}" (id=${singleNamedRole.id}) for this dispatch instead of "${effectiveRole.name}".`,
+            agentRef,
+          ),
+        );
+      }
+    }
 
     if (existingIdentity) {
       const mismatches = conflictFields({
@@ -485,6 +540,7 @@ export function parseSubagentBatch(
         name: effectiveRole?.name ?? name,
         role: effectiveRole?.name ?? role,
         roleId: effectiveRole?.id,
+        userRequest: hostUserRequest,
         identity: identityText,
         templateId: template?.id ?? existingIdentity?.templateId,
         mode,

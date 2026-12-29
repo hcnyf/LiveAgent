@@ -87,6 +87,7 @@ import {
 } from "../../../lib/subagents";
 import { buildSubagentRoleRuntimes } from "../../../lib/subagents/roleRuntimes";
 import { buildRolesIdentitySection } from "../../../lib/subagents/roster";
+import { latestUserRequestFromState } from "../../../lib/subagents/userRequest";
 import type { AdditionalProjectRoot } from "../../../lib/tools/additionalProjectRoots";
 import { buildBuiltinToolRegistry } from "../../../lib/tools/builtinRegistry";
 import type { BuiltinToolExecutionContext } from "../../../lib/tools/builtinTypes";
@@ -714,6 +715,8 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
           roleRuntimes: buildSubagentRoleRuntimes(subagentRoles, getImageProviders?.()),
           // 规则随派发下传：子代理看不到父会话提示词，宿主替它带上。
           inheritedRules: agentRulesPrompt,
+          // 本轮真实用户原话：宿主据此强制绑定被点名的角色，并给子代理补全任务上下文。
+          userRequest: latestUserRequestFromState(getNextConversationState()),
           sessionId,
           templates: enabledSubagentTemplates(agentTemplates),
           store: subagentStore,
