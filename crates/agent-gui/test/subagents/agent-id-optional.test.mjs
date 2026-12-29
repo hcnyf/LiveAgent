@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { validateToolCall } from "@earendil-works/pi-ai";
+import {
+  createAgentToolCall,
+  createSubagentHarness,
+} from "./harness.mjs";
+
+// 复刻线上报错：
+//   Validation failed for tool "Agent":
+//     - agents.0.id: must have required properties id
+// 模型按角色自然派发时经常只给 { role, prompt }（或 { name, prompt }）省略 id，
+// 或给中文 id。宿主应在 Schema 层放行并在解析层确定性地生成合法、可续跑的 id。
+
+const role = (overrides) => ({
+  id: "role-hac",
+  name: "档案管理员",
+  description: "检索与查询",
+  strengths: ["检索"],
+  prompt: "",
+  followSessionModel: true,
+  providerId: "",
+  model: "",
+  mode: "readonly",
+  enabled: true,
+  ...overrides,
+});
+
+const roles = [role({}), role({ id: "role-frontend", name: "前端小能手" })];
+
+test("real pi-ai schema validator accepts Agent calls without id or with empty/non-ASCII id", async () => {
+  const harness = await createSubagentHarness({ roles });
+  const tools = harness.bundle.tools;
+  const agentTool = tools.find((tool) => tool.name === "Agent");
+  assert.ok(agentTool, "Agent tool must be registered");
+
+  const payloads = [
+    { agents: [{ role: "档案管理员", prompt: "查一下今天的天气" }] },
+    { agents: [{ name: "档案管理员", prompt: "查新闻" }] },
+    { agents: [{ role: "档案管理员", prompt: "查新闻", id: "" }] },
+    { agents: [{ role: "档案管理员", prompt: "查天气" }] },
+    { agents: [{ id: "小大老师", prompt: "写个页面", role: "前端小能手" }] },
+  ];
+
+  for (const payload of payloads) {
+    const toolCall = { type: "toolCall", id: "call-schema", name: "Agent", arguments: payload };
+    assert.doesNotThrow(() => validateToolCall(tools, toolCall), JSON.stringify(payload));
+  }
+});
+
+test("parseSubagentBatch derives stable valid ids for omitted id and normalizes non-ASCII ids", async () => {
+  const harness = await createSubagentHarness({ roles });
+  const loader = harness.loader;
+  const { parseSubagentBatch } = loader.loadModule("src/lib/subagents/validate.ts");
+  const { SUBAGENT_ID_PATTERN } = loader.loadModule("src/lib/subagents/types.ts");
+
+  const opts = { identities: new Map(), templates: [], roles };
+  const first = parseSubagentBatch({ agents: [{ role: "档案管理员", prompt: "A" }] }, opts);
+  const second = parseSubagentBatch({ agents: [{ role: "档案管理员", prompt: "B" }] }, opts);
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  // 同一角色省略 id → 同一稳定 id（便于续跑同一个角色子会话）
+  assert.equal(first.batch.agents[0].spec.id, second.batch.agents[0].spec.id);
+  assert.match(first.batch.agents[0].spec.id, SUBAGENT_ID_PATTERN);
+
+  // 同一批里给同一角色并行派两个任务都没写 id → 拆成不同合法 id，不报 duplicate_agent_id
+  const parallel = parseSubagentBatch(
+    { agents: [{ role: "档案管理员", prompt: "A" }, { role: "档案管理员", prompt: "B" }] },
+    opts,
+  );
+  assert.equal(parallel.ok, true, JSON.stringify(parallel));
+  const [id1, id2] = parallel.batch.agents.map((entry) => entry.spec.id);
+  assert.notEqual(id1, id2);
+  assert.match(id1, SUBAGENT_ID_PATTERN);
+  assert.match(id2, SUBAGENT_ID_PATTERN);
+
+  // 中文/空格等非法 id 自动规范化且不报错
+  const chinese = parseSubagentBatch(
+    { agents: [{ id: "小大老师", prompt: "改样式" }, { id: "后端开发", prompt: "改接口" }] },
+    opts,
+  );
+  assert.equal(chinese.ok, true, JSON.stringify(chinese));
+  for (const entry of chinese.batch.agents) {
+    assert.match(entry.spec.id, SUBAGENT_ID_PATTERN);
+  }
+});
+
+test("end-to-end Agent execution without id completes and reuses the role sub-conversation on repeat dispatch", async () => {
+  const harness = await createSubagentHarness({ roles });
+
+  const first = await harness.bundle.executeToolCall(
+    createAgentToolCall({ background: false, agents: [{ role: "档案管理员", prompt: "第一次任务" }] }, "call-1"),
+  );
+  assert.equal(first.isError, false, first.content?.[0]?.text);
+  assert.equal(first.details.status, "ok");
+  assert.equal(first.details.agents[0].status, "completed");
+
+  const second = await harness.bundle.executeToolCall(
+    createAgentToolCall({ background: false, agents: [{ role: "档案管理员", prompt: "接着做第二步" }] }, "call-2"),
+  );
+  assert.equal(second.isError, false, second.content?.[0]?.text);
+  assert.equal(second.details.agents[0].status, "completed");
+
+  // 同一个稳定 agentId → 同一个子代理 sessionId（角色子会话被复用，不会每次开新会话）
+  const firstAgentId = first.details.agents[0].id;
+  const secondAgentId = second.details.agents[0].id;
+  assert.equal(firstAgentId, secondAgentId);
+  assert.equal(harness.runnerCalls.length, 2);
+  assert.equal(harness.runnerCalls[0].sessionId, harness.runnerCalls[1].sessionId);
+});

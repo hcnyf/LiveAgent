@@ -93,14 +93,20 @@ test("unknown agent field is rejected with the allowed field list", () => {
   assert.equal(result.issues[0].agentId, "a");
 });
 
-test("id must match the stable id pattern", () => {
-  for (const id of ["", "-leading-dash", ".dot", "has space", "a".repeat(65)]) {
+test("non-standard or omitted ids are normalized to stable valid ids instead of rejected", () => {
+  const pattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+  for (const id of ["", "-leading-dash", ".dot", "has space", "a".repeat(65), "小大老师"]) {
     const result = parse({ agents: [{ id, prompt: "ok" }] });
-    assert.equal(result.ok, false, `id ${JSON.stringify(id)} should be rejected`);
-    assert.match(result.issues[0].message, /id is required and must match/);
+    assert.equal(result.ok, true, `id ${JSON.stringify(id)} must not reject the batch`);
+    assert.match(result.batch.agents[0].spec.id, pattern);
   }
+  const omitted = parse({ agents: [{ prompt: "ok" }] });
+  assert.equal(omitted.ok, true);
+  assert.match(omitted.batch.agents[0].spec.id, pattern);
+  // 合法 id 原样保留
   const ok = parse({ agents: [{ id: "A1._-x", prompt: "ok" }] });
   assert.equal(ok.ok, true);
+  assert.equal(ok.batch.agents[0].spec.id, "A1._-x");
 });
 
 test("prompt is required and must be non-empty", () => {
@@ -295,12 +301,12 @@ test("batch validation is atomic: one bad agent rejects every agent", () => {
   const result = parse({
     agents: [
       { id: "good-agent", prompt: "fine" },
-      { id: "bad agent id", prompt: "fine" },
+      { id: "bad-one", prompt: "fine", mode: "yolo" },
     ],
   });
   assert.equal(result.ok, false);
   assert.equal(result.issues.length, 1);
-  assert.equal(result.issues[0].agentId, "bad agent id");
+  assert.equal(result.issues[0].agentId, "bad-one");
 });
 
 test("concurrency clamps to [1, MAX_AGENTS] and never exceeds the agent count", () => {

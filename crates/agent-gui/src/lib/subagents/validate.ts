@@ -44,6 +44,55 @@ export function normalizeLookupKey(value: string) {
   return value.trim().toLowerCase();
 }
 
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+function fitAgentId(prefix: string, hash: string): string {
+  const slug = prefix
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[^A-Za-z0-9]+/, "")
+    .slice(0, 48)
+    .replace(/[-.]+$/, "");
+  const candidate = `${slug || "agent"}-${hash}`;
+  if (SUBAGENT_ID_PATTERN.test(candidate)) return candidate;
+  return `agent-${hash}`;
+}
+
+/** 显式给了 id 但含中文/空格/超长等不符合规范字符时，确定性地转成一个合法 id（同输入同结果）。 */
+function normalizeProvidedAgentId(raw: string): string {
+  if (SUBAGENT_ID_PATTERN.test(raw)) return raw;
+  return fitAgentId(raw, fnv1aHex(normalizeLookupKey(raw)));
+}
+
+/**
+ * 省略 id（或空串）时按角色/name 派生稳定 id：同一角色反复「省略 id 派发」会命中同一个
+ * 子会话身份（可自然续跑、上下文连续），同时严格符合 SUBAGENT_ID_PATTERN。
+ */
+function deriveOmittedAgentId(params: {
+  roleId?: string;
+  role?: string;
+  name?: string;
+  index: number;
+}): string {
+  if (params.roleId) {
+    const compact = params.roleId.replace(/[^A-Za-z0-9]/g, "");
+    return fitAgentId(`role-${compact.slice(0, 20) || "r"}`, fnv1aHex(params.roleId));
+  }
+  if (params.role) {
+    return fitAgentId("role", fnv1aHex(normalizeLookupKey(params.role)));
+  }
+  if (params.name) {
+    return fitAgentId(params.name, fnv1aHex(normalizeLookupKey(params.name)));
+  }
+  return fitAgentId(`agent-${params.index + 1}`, fnv1aHex(String(params.index)));
+}
+
 export function createTemplateLookup(templates: SubagentTemplate[]) {
   const byKey = new Map<string, SubagentTemplate>();
   for (const template of templates) {
@@ -200,6 +249,7 @@ export function parseSubagentBatch(
   }
   const templateLookup = createTemplateLookup(options.templates);
 
+  const configuredRoles = options.roles ?? [];
   const resolved: ResolvedSubagentSpec[] = [];
   const seenIds = new Map<string, string>();
 
@@ -209,8 +259,36 @@ export function parseSubagentBatch(
       continue;
     }
     const entry = asObject(rawEntry);
-    const id = optionalString(entry.id) ?? "";
-    const agentRef = id || `agents[${index}]`;
+    const prompt = optionalString(entry.prompt) ?? "";
+    const name = optionalString(entry.name);
+    const role = optionalString(entry.role);
+    const identityText = optionalString(entry.identity);
+    const templateRef = optionalString(entry.template);
+    const explicitRole = resolveRoleRef(configuredRoles, role);
+    const nameRole = explicitRole ? undefined : resolveRoleRef(configuredRoles, name);
+
+    // id 可选：省略/空串时按角色（或 name）派生稳定 id；含中文等非法字符时自动规范化。
+    // 不再因 id 写法问题拒绝整批派发（模型以角色名自然派发时经常省略 id 或写中文 id）。
+    const providedId = optionalString(entry.id) ?? "";
+    const autoDerivedId = providedId.length === 0;
+    let id = providedId
+      ? normalizeProvidedAgentId(providedId)
+      : deriveOmittedAgentId({
+          roleId: (explicitRole ?? nameRole)?.id,
+          role,
+          name,
+          index,
+        });
+    if (autoDerivedId) {
+      // 同批对同一角色并行派多个任务且都没写 id：自动拆成独立实例后缀，不报重复 id。
+      let ordinal = 2;
+      while (seenIds.has(normalizeLookupKey(id))) {
+        const suffix = `-${ordinal}`;
+        id = `${id.slice(0, 64 - suffix.length)}${suffix}`;
+        ordinal += 1;
+      }
+    }
+    const agentRef = id;
 
     for (const key of Object.keys(entry)) {
       if (!KNOWN_AGENT_KEYS.has(key)) {
@@ -224,17 +302,6 @@ export function parseSubagentBatch(
       }
     }
 
-    if (!id || !SUBAGENT_ID_PATTERN.test(id)) {
-      issues.push(
-        issue(
-          "invalid_arguments",
-          "id is required and must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ (stable, reusable agent id).",
-          agentRef,
-        ),
-      );
-    }
-
-    const prompt = optionalString(entry.prompt) ?? "";
     if (!prompt) {
       issues.push(
         issue("invalid_arguments", "prompt is required and must be non-empty.", agentRef),
@@ -242,7 +309,7 @@ export function parseSubagentBatch(
     }
 
     const duplicateKey = normalizeLookupKey(id);
-    if (id && seenIds.has(duplicateKey)) {
+    if (seenIds.has(duplicateKey)) {
       issues.push(
         issue(
           "duplicate_agent_id",
@@ -250,14 +317,9 @@ export function parseSubagentBatch(
           agentRef,
         ),
       );
-    } else if (id) {
+    } else {
       seenIds.set(duplicateKey, id);
     }
-
-    const name = optionalString(entry.name);
-    const role = optionalString(entry.role);
-    const identityText = optionalString(entry.identity);
-    const templateRef = optionalString(entry.template);
 
     let template: SubagentTemplate | undefined;
     if (templateRef) {
@@ -273,7 +335,7 @@ export function parseSubagentBatch(
       }
     }
 
-    const existingIdentity = id ? identitiesByKey.get(normalizeLookupKey(id)) : undefined;
+    const existingIdentity = identitiesByKey.get(normalizeLookupKey(id));
 
     // 角色解析优先级：显式点名 > name 命中 > 既有身份上的角色 > 强项兜底（仅新身份）。
     //
@@ -284,11 +346,7 @@ export function parseSubagentBatch(
     //
     // 仍然保留一条约束：复用已有身份时不做强项兜底（续跑被静默换人比"没匹配上"更难查）。
     //
-    // 顺序很重要：name→role 的查找必须先用**原始** name 完成，身份冲突检查与展示名归一
-    // 都排在它之后（见下方 spec.name / conflictFields）。
-    const configuredRoles = options.roles ?? [];
-    const explicitRole = resolveRoleRef(configuredRoles, role);
-    const nameRole = explicitRole ? undefined : resolveRoleRef(configuredRoles, name);
+    // 顺序说明：name→role 查找用**原始** name（上面已完成）；展示名归一排在冲突检查之前。
     const identityRole =
       explicitRole || nameRole
         ? undefined
