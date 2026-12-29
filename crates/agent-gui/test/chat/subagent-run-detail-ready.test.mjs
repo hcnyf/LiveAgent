@@ -308,7 +308,9 @@ test("background results are delivered one at a time, never dropped", () => {
   assert.match(page, /subagentResultDelivery\.enqueue\(event\)/);
   assert.match(page, /createSubagentResultDelivery\(\{/);
   assert.match(delivery, /for \(let attempt = 0; attempt < SEND_RETRY_ATTEMPTS && !sent/);
-  assert.match(delivery, /if \(!sent\) await deps\.deliverViaBus\(event\)/);
+  assert.match(delivery, /if \(!sent\) await deps\.deliverViaBus\(coalesced\)/);
+  // 主会话本轮结束后，同会话积压的多批结果合并成一条结果回传。
+  assert.match(delivery, /takeQueuedSameConversation\(event\)/);
   assert.match(delivery, /while \(\s*deps\.isConversationRunning\(event\.conversationId\)/);
   assert.match(delivery, /SUBAGENT_RESULT_TURN_WAIT_MS/);
   // 批次 runId 幂等：重复事件绝不二次投递。

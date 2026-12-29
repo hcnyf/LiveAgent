@@ -63,6 +63,50 @@ export function createSubagentResultDelivery(deps: SubagentResultDeliveryDeps) {
     }
   };
 
+  /**
+   * 主会话本轮结束后，把队列里同一会话、同一时刻都在等待投递的其它批次并进来：
+   * 多个子代理批次几乎同时结束时，只发一条「结果回传」给主会话（不是每批一条）。
+   * 被合并的事件同样登记为已投递（幂等），之后绝不会再单独投一次。
+   */
+  const takeQueuedSameConversation = (
+    base: BackgroundBatchSettledEvent,
+  ): BackgroundBatchSettledEvent => {
+    const merged: BackgroundBatchSettledEvent[] = [];
+    for (let index = 0; index < queue.length; ) {
+      const candidate = queue[index];
+      if (
+        candidate &&
+        !candidate.internal &&
+        candidate.conversationId === base.conversationId &&
+        !deliveredKeys.has(subagentResultBatchKey(candidate))
+      ) {
+        merged.push(candidate);
+        queue.splice(index, 1);
+      } else {
+        index += 1;
+      }
+    }
+    if (merged.length === 0) return base;
+    for (const other of merged) rememberDelivered(subagentResultBatchKey(other));
+    const seen = new Set<string>();
+    const reports = [...base.reports, ...merged.flatMap((entry) => entry.reports)].filter(
+      (report) => {
+        const identity = (report.runId || report.id || "").trim();
+        if (!identity) return true;
+        if (seen.has(identity)) return false;
+        seen.add(identity);
+        return true;
+      },
+    );
+    return {
+      conversationId: base.conversationId,
+      parentToolCallId: base.parentToolCallId,
+      reports,
+      cancelled: base.cancelled || merged.some((entry) => entry.cancelled),
+      internal: false,
+    };
+  };
+
   const deliverOne = async (event: BackgroundBatchSettledEvent) => {
     // 编排器的中间波次只给编排器自己用：进度照常显示，但不写总线、不续跑。
     if (event.internal) return;
@@ -102,15 +146,16 @@ export function createSubagentResultDelivery(deps: SubagentResultDeliveryDeps) {
       return;
     }
 
+    const coalesced = takeQueuedSameConversation(event);
     autoContinueChain += 1;
     // 上一轮刚结束的一瞬间，发送链路可能还没释放 isSending：重试几次再退回总线。
     // send 返回 false 只发生在消息未落库/回合未启动之前，因此重试不会重复开轮。
     let sent = false;
     for (let attempt = 0; attempt < SEND_RETRY_ATTEMPTS && !sent; attempt += 1) {
       if (attempt > 0) await sleep(SEND_RETRY_DELAY_MS);
-      sent = await deps.sendResultsMessage(event);
+      sent = await deps.sendResultsMessage(coalesced);
     }
-    if (!sent) await deps.deliverViaBus(event);
+    if (!sent) await deps.deliverViaBus(coalesced);
   };
 
   const drain = async () => {

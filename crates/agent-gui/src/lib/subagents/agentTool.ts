@@ -113,7 +113,7 @@ const AGENT_PARAMETERS = Type.Object(
           resume: Type.Optional(
             Type.Boolean({
               description:
-                "Defaults to true. Set false to start a fresh private context for the same stable id.",
+                "Defaults to true for an explicit id; defaults to false when id is omitted (fresh context per dispatch). Set false to start a fresh private context for the same stable id, or true to resume it.",
             }),
           ),
           retain_worktree: Type.Optional(
@@ -310,7 +310,7 @@ export function createSubagentTools(params: {
       "Pass one entry per job in `agents`; independent entries run in parallel up to `concurrency`. Reports arrive in a later turn, so if a later job depends on an earlier one, dispatch it after that report has arrived.",
       "For project-sized work with several role-sized workstreams, prefer the Dispatch tool: submit the whole plan once and let the host order the waves deterministically.",
       "Subagents always run in the background: this tool returns a dispatch receipt immediately and their final reports arrive as a new message in a later turn, so you can keep working or talking to the user. Do not poll or re-call Agent just to wait; continue with independent work, or end your turn and the delivered results will bring you back.",
-      "Each agent has a stable `id` inside this conversation. `id` is optional: when dispatching by role or name you may omit it and the host derives a stable role id for you (repeating the same role without `id` resumes that role's sub-conversation; pass `resume: false` to start fresh). Pass an existing `id` to resume that specific agent, or a new `id` for a separate persona/instance.",
+      "Each agent has a stable `id` inside this conversation. `id` is optional: when dispatching by role or name you may omit it and the host derives a stable role id for you (omitted `id` starts a fresh context per dispatch; pass `resume: true` to reuse the role's previous sub-conversation). Pass an existing `id` to resume that specific agent (default), or a new `id` for a separate persona/instance.",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
       "mode=readonly (default for new agents) gives inspect-only tools — use it for research, review, and discussion. mode=worktree gives file+shell tools inside an isolated git worktree — use it only when file changes are expected or explicitly requested. A resumed agent keeps its previous mode unless you set mode.",
       "apply_policy controls merge-back from a worktree: none (default) never applies, auto applies the patch automatically, explicit applies only when every changed file matches allowed_output_paths.",

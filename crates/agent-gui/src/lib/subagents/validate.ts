@@ -469,7 +469,9 @@ export function parseSubagentBatch(
       );
     }
 
-    const resume = parseOptionalBoolean(entry.resume, "resume", agentRef, issues) ?? true;
+    // 省略 id（宿主自动派生稳定角色 id）时默认新上下文：反复按角色派发任务不继承旧会话，
+    // 避免一次异常派发污染后续；显式 id 仍默认续跑，显式传 resume 时以传值为准。
+    const resume = parseOptionalBoolean(entry.resume, "resume", agentRef, issues) ?? !autoDerivedId;
     const retainWorktree =
       parseOptionalBoolean(entry.retain_worktree, "retain_worktree", agentRef, issues) ?? false;
 

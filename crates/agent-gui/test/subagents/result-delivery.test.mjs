@@ -28,6 +28,7 @@ function makeEvent(conversationId, runId, overrides = {}) {
 
 function createHarness(overrides = {}) {
   const calls = [];
+  const sentEvents = [];
   let currentConversationId = "conv-1";
   let running = false;
   let autoContinue = true;
@@ -49,6 +50,7 @@ function createHarness(overrides = {}) {
     },
     sendResultsMessage: async (event) => {
       calls.push({ type: "send", runId: event.reports[0].runId });
+      sentEvents.push(event);
       if (sendResults.length === 0) return true;
       return sendResults.shift();
     },
@@ -61,6 +63,7 @@ function createHarness(overrides = {}) {
   return {
     delivery,
     calls,
+    sentEvents,
     async settle() {
       // 让异步 drain 链跑完（多轮 sleep 即时 resolve）
       for (let index = 0; index < 20; index += 1) {
@@ -216,6 +219,35 @@ test("连续多批结果串行投递且互不覆盖、不重复", async () => {
     { type: "send", runId: "run-a" },
     { type: "send", runId: "run-b" },
   ]);
+});
+
+test("主会话运行期间积压的多批结果：本轮结束后合并成一条结果回传，被合并的批次不再单独投递", async () => {
+  const harness = createHarness();
+  harness.setRunning(true);
+  harness.setRunningSequence([true, true, true, true, false]);
+  const a = makeEvent("conv-1", "run-a");
+  const b = makeEvent("conv-1", "run-b");
+  const c = makeEvent("conv-1", "run-c", { cancelled: true });
+
+  harness.delivery.enqueue(a);
+  harness.delivery.enqueue(b);
+  harness.delivery.enqueue(c);
+  await harness.settle();
+
+  // 只发一次结果消息，里面同时带三条子代理报告
+  assert.equal(harness.calls.length, 1);
+  assert.equal(harness.calls[0].type, "send");
+  assert.deepEqual(
+    harness.sentEvents[0].reports.map((report) => report.runId),
+    ["run-a", "run-b", "run-c"],
+  );
+  assert.equal(harness.sentEvents[0].cancelled, true);
+
+  // 被合并的批次再次入队：全部幂等拦截，不再产生第二条结果消息
+  harness.delivery.enqueue(b);
+  harness.delivery.enqueue(c);
+  await harness.settle();
+  assert.equal(harness.calls.length, 1);
 });
 
 test("批次去重键按 runId 集合排序稳定", () => {

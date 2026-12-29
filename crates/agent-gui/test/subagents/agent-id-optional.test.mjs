@@ -85,7 +85,7 @@ test("parseSubagentBatch derives stable valid ids for omitted id and normalizes 
   }
 });
 
-test("end-to-end Agent execution without id completes and reuses the role sub-conversation on repeat dispatch", async () => {
+test("end-to-end Agent execution without id completes with the same stable agentId but a fresh context by default", async () => {
   const harness = await createSubagentHarness({ roles });
 
   const first = await harness.bundle.executeToolCall(
@@ -101,10 +101,50 @@ test("end-to-end Agent execution without id completes and reuses the role sub-co
   assert.equal(second.isError, false, second.content?.[0]?.text);
   assert.equal(second.details.agents[0].status, "completed");
 
-  // 同一个稳定 agentId → 同一个子代理 sessionId（角色子会话被复用，不会每次开新会话）
+  // 同一个稳定 agentId；省略 id 自动派生时默认新上下文（resume:false），不串上一次的子会话
   const firstAgentId = first.details.agents[0].id;
   const secondAgentId = second.details.agents[0].id;
   assert.equal(firstAgentId, secondAgentId);
   assert.equal(harness.runnerCalls.length, 2);
-  assert.equal(harness.runnerCalls[0].sessionId, harness.runnerCalls[1].sessionId);
+  assert.notEqual(harness.runnerCalls[0].sessionId, harness.runnerCalls[1].sessionId);
+
+  // 显式 resume:true 时复用该角色上一次的子会话上下文（同一个 sessionId）
+  const third = await harness.bundle.executeToolCall(
+    createAgentToolCall(
+      { background: false, agents: [{ role: "档案管理员", prompt: "继续上次的上下文", resume: true }] },
+      "call-3",
+    ),
+  );
+  assert.equal(third.isError, false, third.content?.[0]?.text);
+  assert.equal(third.details.agents[0].status, "completed");
+  assert.equal(harness.runnerCalls.length, 3);
+  assert.equal(harness.runnerCalls[2].sessionId, harness.runnerCalls[1].sessionId);
+});
+
+test("parseSubagentBatch: omitted id defaults resume=false, explicit id defaults resume=true, explicit resume wins", async () => {
+  const harness = await createSubagentHarness({ roles });
+  const { parseSubagentBatch } = harness.loader.loadModule("src/lib/subagents/validate.ts");
+  const opts = { identities: new Map(), templates: [], roles };
+
+  const omitted = parseSubagentBatch({ agents: [{ role: "档案管理员", prompt: "A" }] }, opts);
+  assert.equal(omitted.ok, true);
+  assert.equal(omitted.batch.agents[0].spec.resume, false);
+
+  const explicit = parseSubagentBatch({ agents: [{ id: "expert-a", prompt: "A" }] }, opts);
+  assert.equal(explicit.ok, true);
+  assert.equal(explicit.batch.agents[0].spec.resume, true);
+
+  const omittedResume = parseSubagentBatch(
+    { agents: [{ role: "档案管理员", prompt: "A", resume: true }] },
+    opts,
+  );
+  assert.equal(omittedResume.ok, true);
+  assert.equal(omittedResume.batch.agents[0].spec.resume, true);
+
+  const explicitFresh = parseSubagentBatch(
+    { agents: [{ id: "expert-a", prompt: "A", resume: false }] },
+    opts,
+  );
+  assert.equal(explicitFresh.ok, true);
+  assert.equal(explicitFresh.batch.agents[0].spec.resume, false);
 });
