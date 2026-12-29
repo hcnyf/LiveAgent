@@ -524,6 +524,9 @@ struct SystemProxyState {
     async_client: RwLock<Option<CachedAsyncClient>>,
     /// 跟随系统代理时的 OS 读数缓存（30s）。
     os_proxy: RwLock<Option<(std::time::Instant, OsProxy)>>,
+    /// 跟随系统时上一次参与 revision 计算的 OS 代理读数：读数变化要 bump
+    /// revision（见 `sync_system_proxy_revision`）。
+    os_proxy_applied: RwLock<Option<OsProxy>>,
 }
 
 fn state() -> &'static SystemProxyState {
@@ -535,6 +538,7 @@ fn state() -> &'static SystemProxyState {
         }),
         async_client: RwLock::new(None),
         os_proxy: RwLock::new(None),
+        os_proxy_applied: RwLock::new(None),
     })
 }
 
@@ -593,12 +597,61 @@ pub fn set_config(raw: Option<&Value>) {
         .os_proxy
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    // 下次 System 模式同步重新记录 OS 读数，确保模式切换后一定做一次比较。
+    *state()
+        .os_proxy_applied
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// 判断一次新的 OS 代理读数是否改变了「生效中的系统代理」；变化时更新记录并
+/// 返回 true。抽成纯函数便于单测（不依赖本机真实的系统代理设置）。
+fn apply_os_proxy_reading(applied: &mut Option<OsProxy>, os: OsProxy) -> bool {
+    if applied.as_ref() == Some(&os) {
+        return false;
+    }
+    *applied = Some(os);
+    true
+}
+
+/// 跟随系统代理时，OS 系统代理变化（开关系统代理、代理软件换端口）必须像应用内
+/// 代理改配置一样 bump revision：`cached_client()`、MCP HTTP client 和 stdio
+/// 子进程 env 都在创建时固化了代理，不重建就会一直走已经失效的旧通道。
+/// 只在 System 模式下读 OS 读数；`os_proxy_snapshot()` 自带 30s 缓存，不会每次
+/// 都去读系统设置。
+fn sync_system_proxy_revision() {
+    let is_system = state()
+        .snapshot
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .mode
+        == ProxyMode::System;
+    if !is_system {
+        return;
+    }
+    let os = os_proxy_snapshot();
+    let changed = {
+        let mut applied = state()
+            .os_proxy_applied
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        apply_os_proxy_reading(&mut applied, os)
+    };
+    if !changed {
+        return;
+    }
+    let mut snapshot = state()
+        .snapshot
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    snapshot.revision = snapshot.revision.wrapping_add(1);
 }
 
 /// 当前代理配置的变更计数。长驻连接（如 MCP client）在建立时记录，
 /// 复用前与当前值比较即可感知代理配置变更并重建。
 /// 直接在读锁下拷贝 u64，不克隆整个快照（本函数在 MCP 命令路径上高频调用）。
 pub fn revision() -> u64 {
+    sync_system_proxy_revision();
     state()
         .snapshot
         .read()
@@ -607,6 +660,7 @@ pub fn revision() -> u64 {
 }
 
 fn current_snapshot() -> ProxySnapshot {
+    sync_system_proxy_revision();
     state()
         .snapshot
         .read()
@@ -1138,5 +1192,24 @@ mod tests {
 
         // reset so other tests in this module observe the default disabled state
         set_config(None);
+    }
+
+    #[test]
+    fn os_proxy_reading_change_is_detected_once() {
+        // System 模式下的 revision 同步：OS 代理读数（直连 ↔ 经 127.0.0.1:7890）
+        // 变化一次只算一次变更；相同读数重复同步不得反复 bump revision。
+        let mut applied: Option<OsProxy> = None;
+        let direct = OsProxy::none("windows-registry");
+        let via_proxy = OsProxy {
+            url: Some("http://127.0.0.1:7890".to_string()),
+            no_proxy: Some(NO_PROXY_DEFAULT.to_string()),
+            pac_url: None,
+            source: "windows-registry".to_string(),
+        };
+
+        assert!(apply_os_proxy_reading(&mut applied, direct.clone()));
+        assert!(!apply_os_proxy_reading(&mut applied, direct));
+        assert!(apply_os_proxy_reading(&mut applied, via_proxy.clone()));
+        assert!(!apply_os_proxy_reading(&mut applied, via_proxy));
     }
 }

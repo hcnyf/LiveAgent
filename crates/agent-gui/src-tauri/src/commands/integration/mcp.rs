@@ -197,7 +197,7 @@ fn windows_cmd_quote_arg(value: &str) -> String {
     escaped
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpToolInfo {
     pub server_id: String,
@@ -236,9 +236,24 @@ pub struct McpCallToolResponse {
     pub details: Value,
 }
 
+#[derive(Clone)]
+struct CachedServerTools {
+    /// 成功拉取时该 server 的配置：配置变了（换 URL / 换 key / 改 transport）
+    /// 旧工具表就不再代表当前 server，不能回退使用。
+    config: McpServerConfig,
+    tools: Vec<McpToolInfo>,
+}
+
 #[derive(Default)]
 pub struct McpRuntimeManager {
     clients: Mutex<HashMap<String, Arc<Mutex<McpClient>>>>,
+    /// 每台 server 最近一次成功 tools/list 的结果。server 偶发失败（限流、
+    /// 远端 5xx、网络抖动）时沿用它，避免整轮工具表静默缺一台：续跑的子代理
+    /// 仍记得旧工具名，会连续报 `Tool ... not found`。
+    cached_tools: Mutex<HashMap<String, CachedServerTools>>,
+    /// 最近一次 list 时看到的 server 配置。list 失败逐出 client 后，
+    /// `mcp_call_tool` 仍能据此重建连接，而不是直接报 Unknown MCP server。
+    known_configs: Mutex<HashMap<String, McpServerConfig>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2228,9 +2243,9 @@ impl McpRuntimeManager {
         let client = match McpClient::spawn(cfg) {
             Ok(client) => client,
             Err(error) => {
-                // 重建失败必须逐出已判定过期的旧 client：mcp_call_tool 直读 map
-                // 不经本函数，留着旧 client 会让失效配置（如无效应用代理）下的
-                // 调用继续走旧通道，违背 fail fast 不静默直连的语义。
+                // 重建失败必须逐出已判定过期的旧 client：mcp_call_tool 优先直读
+                // map，留着旧 client 会让失效配置（如无效应用代理）下的调用继续
+                // 走旧通道，违背 fail fast 不静默直连的语义。
                 // 仅在 map 里仍是同一个 Arc 时移除，避免误杀并发换上的新 client。
                 if let Some(stale) = existing {
                     if let Ok(mut map) = self.clients.lock() {
@@ -2263,6 +2278,135 @@ impl McpRuntimeManager {
             .lock()
             .map_err(|_| "MCP state lock failed".to_string())?;
         Ok(map.remove(id).is_some())
+    }
+
+    fn evict_client(&self, server_id: &str) {
+        if let Ok(mut map) = self.clients.lock() {
+            map.remove(server_id.trim());
+        }
+    }
+
+    fn list_server_tools(&self, cfg: &McpServerConfig) -> Result<Vec<McpToolInfo>, String> {
+        let client = self.ensure_client(cfg.clone())?;
+        let mut locked = client.lock().map_err(|_| "MCP client 锁失败".to_string())?;
+        locked.tools_list()
+    }
+
+    /// 拉取所有启用 server 的工具表（`mcp_list_tools` 的实现主体）。
+    ///
+    /// 单台 server 失败时不能让它整轮静默消失：续跑的子代理/主会话上下文里还
+    /// 记着旧工具名，会连续报 `Tool ... not found`。做法是：逐出可能已失效的
+    /// 连接（下次调用或下一轮重建），并沿用该 server 上次成功的工具表（配置
+    /// 未变时）。只有从未成功过且当前也失败的 server 才按原语义跳过。
+    fn list_tools(&self, servers: Vec<McpServerConfig>) -> Result<Vec<McpToolInfo>, String> {
+        let mut out: Vec<McpToolInfo> = Vec::new();
+        let mut succeeded = 0usize;
+        let mut failures: Vec<String> = Vec::new();
+
+        for cfg in servers.into_iter().filter(|s| s.enabled) {
+            let server_id = cfg.id.trim().to_string();
+            if let Ok(mut known) = self.known_configs.lock() {
+                known.insert(server_id.clone(), cfg.clone());
+            }
+
+            match self.list_server_tools(&cfg) {
+                Ok(tools) => {
+                    succeeded += 1;
+                    if let Ok(mut cache) = self.cached_tools.lock() {
+                        cache.insert(
+                            server_id.clone(),
+                            CachedServerTools {
+                                config: cfg.clone(),
+                                tools: tools.clone(),
+                            },
+                        );
+                    }
+                    out.extend(tools);
+                }
+                Err(err) => {
+                    // 连接可能已断（stdio 进程退出 / 系统代理切换后 HTTP 连接
+                    // 仍走旧代理）：逐出旧 client，后续用最新配置重建。
+                    self.evict_client(&server_id);
+
+                    let cached = self
+                        .cached_tools
+                        .lock()
+                        .ok()
+                        .and_then(|cache| cache.get(&server_id).cloned())
+                        .filter(|entry| entry.config == cfg);
+                    if let Some(entry) = cached {
+                        eprintln!(
+                            "[MCP] server `{}` tools/list 暂时失败，沿用上次成功缓存的 {} 个工具：{}",
+                            server_id,
+                            entry.tools.len(),
+                            err
+                        );
+                        succeeded += 1;
+                        out.extend(entry.tools);
+                    } else {
+                        eprintln!(
+                            "[MCP] 跳过 server `{}` 的 tools/list，继续对话流程：{}",
+                            server_id, err
+                        );
+                        failures.push(format!("{server_id}: {err}"));
+                    }
+                }
+            }
+        }
+
+        // 部分失败沿用跳过语义；全军覆没（如应用代理配置异常一次性击毁全部
+        // server）必须让前端可见（onLoadError/throw），否则工具静默消失无从排查。
+        if succeeded == 0 && !failures.is_empty() {
+            return Err(format!(
+                "所有已启用的 MCP server 都不可用：\n{}",
+                failures.join("\n")
+            ));
+        }
+
+        Ok(out)
+    }
+
+    /// `mcp_call_tool` 的实现主体：直读已连接 client；若上一轮 list 失败把它
+    /// 逐出了，则用最近一次已知配置重建连接，让调用本身去报告真实错误或恢复
+    /// 可用，而不是报 "Unknown MCP server"。
+    fn call_tool(
+        &self,
+        server_id: &str,
+        tool_name: &str,
+        arguments: Value,
+    ) -> Result<McpCallToolResponse, String> {
+        let id = server_id.trim().to_string();
+        if id.is_empty() {
+            return Err("server_id cannot be empty".to_string());
+        }
+        let client = {
+            let map = self
+                .clients
+                .lock()
+                .map_err(|_| "Failed to lock MCP state".to_string())?;
+            map.get(&id).cloned()
+        };
+        let client = match client {
+            Some(client) => client,
+            None => {
+                let cfg = self
+                    .known_configs
+                    .lock()
+                    .ok()
+                    .and_then(|known| known.get(&id).cloned())
+                    .ok_or_else(|| {
+                        format!(
+                            "Unknown MCP server: {id} (it may have been reconfigured or stopped; \
+                             the tool list refreshes on the next conversation turn)"
+                        )
+                    })?;
+                self.ensure_client(cfg)?
+            }
+        };
+        let mut locked = client
+            .lock()
+            .map_err(|_| "Failed to lock MCP client".to_string())?;
+        locked.tools_call(tool_name.trim(), arguments)
     }
 
     fn runtime_status(&self, server_id: &str) -> Result<McpRuntimeStatus, String> {
@@ -2398,48 +2542,7 @@ pub async fn mcp_list_tools(
 ) -> Result<Vec<McpToolInfo>, String> {
     // IMPORTANT: tool listing can block (process spawn / network / pipes). Offload.
     let manager = state.inner().clone();
-    run_blocking("mcp_list_tools", move || {
-        let mut out: Vec<McpToolInfo> = Vec::new();
-
-        let mut succeeded = 0usize;
-        let mut failures: Vec<String> = Vec::new();
-        for cfg in servers.into_iter().filter(|s| s.enabled) {
-            let server_id = cfg.id.clone();
-            let tools = match manager.ensure_client(cfg.clone()) {
-                Ok(client) => {
-                    let mut locked = client.lock().map_err(|_| "MCP client 锁失败".to_string())?;
-                    locked.tools_list()
-                }
-                Err(err) => Err(err),
-            };
-
-            match tools {
-                Ok(tools) => {
-                    succeeded += 1;
-                    out.extend(tools);
-                }
-                Err(err) => {
-                    eprintln!(
-                        "[MCP] 跳过 server `{}` 的 tools/list，继续对话流程：{}",
-                        server_id, err
-                    );
-                    failures.push(format!("{server_id}: {err}"));
-                }
-            }
-        }
-
-        // 部分失败沿用跳过语义；全军覆没（如应用代理配置异常一次性击毁全部
-        // server）必须让前端可见（onLoadError/throw），否则工具静默消失无从排查。
-        if succeeded == 0 && !failures.is_empty() {
-            return Err(format!(
-                "所有已启用的 MCP server 都不可用：\n{}",
-                failures.join("\n")
-            ));
-        }
-
-        Ok(out)
-    })
-    .await
+    run_blocking("mcp_list_tools", move || manager.list_tools(servers)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -2461,27 +2564,7 @@ pub async fn mcp_call_tool(
         .map(|id| run_registry.register(id));
     let registered_token = cancel_token.clone();
     let mut task = tauri::async_runtime::spawn_blocking(move || {
-        let id = server_id.trim().to_string();
-        if id.is_empty() {
-            return Err("server_id cannot be empty".to_string());
-        }
-
-        let map = manager
-            .clients
-            .lock()
-            .map_err(|_| "Failed to lock MCP state".to_string())?;
-        let client = map.get(&id).cloned().ok_or_else(|| {
-            format!(
-                "Unknown MCP server: {id} (it may have been reconfigured or stopped; \
-                 the tool list refreshes on the next conversation turn)"
-            )
-        })?;
-        drop(map);
-
-        let mut locked = client
-            .lock()
-            .map_err(|_| "Failed to lock MCP client".to_string())?;
-        locked.tools_call(tool_name.trim(), arguments)
+        manager.call_tool(&server_id, &tool_name, arguments)
     });
     let result = if let Some(cancel_token) = cancel_token {
         tokio::select! {
@@ -3500,5 +3583,123 @@ done"#
         let spawns = std::fs::read_to_string(&counter).unwrap_or_default().len();
         let _ = std::fs::remove_file(&counter);
         assert_eq!(spawns, 2);
+    }
+
+    // ---- 工具表稳定性（偶发 server 失败不再静默丢工具）----
+
+    #[test]
+    fn list_tools_falls_back_to_cached_tools_when_a_server_temporarily_fails() {
+        let fail = Arc::new(AtomicBool::new(false));
+        let fail_for_handler = fail.clone();
+        let (url, _log) = spawn_mock_http(move |req| match req.method() {
+            "server/discover" => ok_result(
+                req,
+                json!({ "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": { "tools": {} } }),
+            ),
+            "tools/list" if fail_for_handler.load(Ordering::SeqCst) => {
+                error_response(req, 500, -32603, Value::Null)
+            }
+            "tools/list" => ok_result(
+                req,
+                json!({ "resultType": "complete", "tools": [{
+                    "name": "tavily_search",
+                    "description": "Search",
+                    "inputSchema": { "type": "object" }
+                }] }),
+            ),
+            _ => error_response(req, 404, -32601, Value::Null),
+        });
+
+        let manager = McpRuntimeManager::default();
+        let cfg = url_config("tavily", "http", Some(&url));
+
+        let first = manager.list_tools(vec![cfg.clone()]).expect("first list");
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].name, "tavily_search");
+
+        fail.store(true, Ordering::SeqCst);
+        let second = manager
+            .list_tools(vec![cfg.clone()])
+            .expect("transient failure must fall back to the cached tool list");
+        assert_eq!(second.len(), 1, "cached tools keep the tool surface stable");
+        assert_eq!(second[0].name, "tavily_search");
+        assert!(
+            !manager.clients.lock().unwrap().contains_key("tavily"),
+            "the stale client must be evicted after a tools/list failure"
+        );
+
+        fail.store(false, Ordering::SeqCst);
+        let third = manager
+            .list_tools(vec![cfg])
+            .expect("recovers on next list");
+        assert_eq!(third.len(), 1);
+    }
+
+    #[test]
+    fn list_tools_skips_an_unreachable_server_without_cache_but_keeps_others() {
+        let (url, _log) = spawn_mock_http(|req| match req.method() {
+            "server/discover" => ok_result(
+                req,
+                json!({ "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {} }),
+            ),
+            "tools/list" => ok_result(
+                req,
+                json!({ "resultType": "complete", "tools": [{ "name": "ok_tool", "inputSchema": { "type": "object" } }] }),
+            ),
+            _ => error_response(req, 404, -32601, Value::Null),
+        });
+        let manager = McpRuntimeManager::default();
+        let good = url_config("good", "http", Some(&url));
+        let bad = url_config("dead", "http", Some("http://127.0.0.1:9/mcp"));
+
+        let tools = manager
+            .list_tools(vec![good, bad])
+            .expect("partial failure still returns the healthy server's tools");
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].server_id, "good");
+
+        // 断开且从无缓存的 server 仍记录已知配置：调用时尝试重连并得到真实
+        // 连接错误，而不是直接报 Unknown MCP server。
+        let err = manager
+            .call_tool("dead", "anything", json!({}))
+            .expect_err("dead server must fail");
+        assert!(
+            !err.contains("Unknown MCP server"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn call_tool_rebuilds_an_evicted_client_from_the_last_known_config() {
+        let (url, _log) = spawn_mock_http(|req| match req.method() {
+            "server/discover" => ok_result(
+                req,
+                json!({ "resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": { "tools": {} } }),
+            ),
+            "tools/list" => ok_result(
+                req,
+                json!({ "resultType": "complete", "tools": [{ "name": "search", "inputSchema": { "type": "object" } }] }),
+            ),
+            "tools/call" => ok_result(
+                req,
+                json!({ "resultType": "complete", "content": [{ "type": "text", "text": "fresh" }] }),
+            ),
+            _ => error_response(req, 404, -32601, Value::Null),
+        });
+        let manager = McpRuntimeManager::default();
+        let cfg = url_config("tavily", "http", Some(&url));
+        let tools = manager.list_tools(vec![cfg]).expect("list");
+        assert_eq!(tools.len(), 1);
+
+        // 模拟上一轮 tools/list 失败后 client 已被逐出。
+        manager.evict_client("tavily");
+        assert!(!manager.clients.lock().unwrap().contains_key("tavily"));
+
+        let result = manager
+            .call_tool("tavily", "search", json!({}))
+            .expect("rebuild + call");
+        assert!(!result.is_error);
+        assert!(matches!(&result.content[0], McpContent::Text { text } if text == "fresh"));
+        assert!(manager.clients.lock().unwrap().contains_key("tavily"));
     }
 }
