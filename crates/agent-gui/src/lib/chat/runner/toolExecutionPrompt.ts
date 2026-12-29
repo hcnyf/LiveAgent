@@ -290,6 +290,7 @@ export function buildToolsSuffix(
           ? "- PLAN MODE: every subagent is readonly this turn — mode=worktree is rejected. Delegate research/review only; file changes happen after the plan is approved."
           : "- Default to mode=readonly for research, review, and discussion agents. Use mode=worktree (with apply_policy) only when the subagent is expected to produce file changes or the user explicitly asked for file output.",
         "- To continue with an existing delegated agent or a previously formed team, call Agent again with the same stable id(s) and only the new prompt — do not impersonate those agents from this transcript and do not restate their identity fields.",
+        "- When delegating, pass only the goal, scope, constraints and acceptance criteria. Do NOT pre-check or enumerate MCP servers/tools (no McpManager list/tools/test/diagnose, no ToolSearch) before dispatching: each subagent has its own tool registry with enabled MCP business tools and decides which tools to use. Tool-availability pre-checks apply only to work you do yourself — even if a general rule requires an availability pre-check before searching, the subagent performs that check with its own tools.",
         "- If an Agent call is rejected, no subagents were started; fix every listed issue and retry with one corrected call.",
       ].join("\n"),
     );

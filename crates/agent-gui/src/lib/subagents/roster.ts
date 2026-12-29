@@ -272,6 +272,7 @@ export function buildRolesIdentitySection(params: {
     "- If the latest user message names a role, use that exact role. A different role is rejected.",
     "- `prompt` MUST be a non-empty, self-contained task description (include the user's goal and key constraints).",
     "- Use only documented fields; omit `id` for a fresh agent, pass an existing `id` only to resume it.",
+    "- Do NOT pre-check tool/MCP availability for a delegated job: do not call McpManager (list/tools/test/diagnose) or ToolSearch just to inspect what a subagent might use. Dispatch first with only the task, constraints and acceptance criteria — every subagent has its own tool registry (including enabled MCP business tools) and decides which tools to use. Availability pre-checks apply only to work you perform yourself — this overrides any general rule that requires checking tool availability before searching or delegating.",
     "Default to delegating: the parent session routes work to a role and reviews the result rather than doing the work itself.",
     "If the user names a role (by its name or id), the dispatch MUST use that role — the host enforces this and rejects a mismatch.",
     "Pass role on EVERY delegated agent entry — including when you resume an existing agent id or only restate the task. The host enforces this: an unknown role label or an entry that resolves to no enabled role rejects the whole call with a structured error (there is no silent fallback to the session model).",

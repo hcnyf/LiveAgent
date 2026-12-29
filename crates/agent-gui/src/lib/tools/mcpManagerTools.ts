@@ -1001,6 +1001,11 @@ export function createMcpManagerTools(params: {
 
     if (RUNTIME_CONNECTING_ACTIONS.has(action)) {
       const hasInlineServer = Boolean(args.server);
+      if (action === "tools" && !hasInlineServer && !optionalString(args.server_id)) {
+        throw new Error(
+          "McpManager action=tools requires server_id. Do not inspect MCP servers before delegating: subagents receive enabled MCP business tools directly and choose their own tools — dispatch the task and constraints first.",
+        );
+      }
       const server = hasInlineServer
         ? await resolveServerCwd(normalizeServerInput(args.server), "McpManager.server.cwd")
         : requireExistingServer(currentSettings(), requireServerId(args.server_id));
@@ -1063,7 +1068,7 @@ export function createMcpManagerTools(params: {
   const toolMcpManager: Tool = {
     name: "McpManager",
     description:
-      "Manage LiveAgent MCP Server configuration. Use this built-in tool for MCP server CRUD, enable/disable, static validation, connection tests, diagnostics, restart/stop, and tools/list. Enabled MCP servers are automatically loaded as dynamic mcp_* tools. It does not call arbitrary MCP business tools; use the dynamically loaded mcp_* tools for actual MCP tool execution.",
+      "Manage LiveAgent MCP Server configuration. Use this built-in tool for MCP server CRUD, enable/disable, static validation, connection tests, diagnostics, restart/stop, and tools/list. Enabled MCP servers are automatically loaded as dynamic mcp_* tools. It does not call arbitrary MCP business tools; use the dynamically loaded mcp_* tools for actual MCP tool execution. Do not call it to pre-check MCP availability before delegating to a subagent — subagents receive enabled MCP business tools directly and choose their own tools.",
     parameters: MCP_MANAGER_PARAMETERS,
   };
 

@@ -65,6 +65,7 @@ export function buildSubagentSystemPrompt(params: {
           "You are running in an isolated git worktree.",
           "Complete only the assigned agent job and report concise findings back to the parent agent.",
           "Do not address the end user directly. Do not ask follow-up questions.",
+          "You own tool selection for this job: built-in tools and all enabled MCP business tools are available directly in your toolset — choose whichever tools fit the task. The parent only passes the task and constraints; it does not preselect or inspect your tools.",
           "You may inspect, edit, create, and delete files, run non-interactive shell commands inside your assigned worktree, and use enabled MCP business tools when available. Do not spawn more subagents.",
           "The worktree isolates workspace file changes from the parent agent, but it does not isolate global application state. Do not modify LiveAgent settings, MCP server configuration, cron tasks, or user-level skills. MCP configuration management is not available; only enabled MCP business tools may be used.",
           params.messageBusEnabled
@@ -84,6 +85,7 @@ export function buildSubagentSystemPrompt(params: {
           "You are running in an isolated read-only context.",
           "Complete only the assigned agent job and report concise findings back to the parent agent.",
           "Do not address the end user directly. Do not ask follow-up questions. Do not claim to have edited files or run shell commands.",
+          "You own tool selection for this job: built-in tools and all enabled MCP business tools are available directly in your toolset — choose whichever tools fit the task. The parent only passes the task and constraints; it does not preselect or inspect your tools.",
           "You may inspect the workspace with the read/search/image tools available to you and use enabled MCP business tools when available. You cannot write files, delete files, run shell commands, manage settings, manage MCP server configuration, manage cron tasks, or spawn more subagents.",
           params.messageBusEnabled
             ? "Use SendMessage for cross-agent messages, decisions, and questions. Do not use workspace files as a mailbox. Messages sent to parent are private to the parent; send to=* when peer agents need to read a report or summary."
