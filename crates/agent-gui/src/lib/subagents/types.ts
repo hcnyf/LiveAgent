@@ -9,7 +9,11 @@ export const SUBAGENT_BROADCAST_RECIPIENT = "*";
 
 export const MAX_AGENTS = 8;
 export const DEFAULT_CONCURRENCY = MAX_AGENTS;
-export const MAX_SUMMARY_CHARS = 8_000;
+/**
+ * 单份子代理最终报告的字符上限。回传给主会话的报告默认完整带上；超过上限才截断并
+ * 明确标注已显示/总长。取 32k：常见调研/审查报告（2–3 万字）可完整回传，不会在表格中途被切。
+ */
+export const MAX_SUMMARY_CHARS = 32_000;
 export const MAX_DIFF_CHARS = 20_000;
 
 /**

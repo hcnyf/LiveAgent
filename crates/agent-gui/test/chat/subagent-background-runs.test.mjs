@@ -161,25 +161,23 @@ test("completion message carries reports, status and the report-size cap", () =>
   assert.match(text, /\[已取消\]/);
 
   const long = buildSubagentCompletionMessage({
-    reports: [report("x", { summary: "x".repeat(2_000) })],
+    reports: [report("x", { summary: "x".repeat(20_000) })],
     cancelled: false,
     title: "t",
     hint: "h",
     cancelledLabel: "c",
   });
-  // 结果卡片可以展开看全文：中等长度不再被腰斩。
-  assert.ok(long.includes("x".repeat(2_000)), "2000 chars must survive");
+  // 结果卡片可以展开看全文：常见长度（2 万字）完整回传，不再被 8000 字上限截断。
+  assert.ok(long.includes("x".repeat(20_000)), "20000 chars must survive");
   assert.ok(!long.endsWith("…"));
 
-  const huge = buildSubagentCompletionMessage({
-    reports: [report("y", { summary: "y".repeat(9_000) })],
-    cancelled: false,
-    title: "t",
-    hint: "h",
-    cancelledLabel: "c",
-  });
-  assert.ok(huge.length < 8_300);
-  assert.ok(huge.endsWith("…"));
+  const { MAX_SUMMARY_CHARS } = loader.loadModule("src/lib/subagents/types.ts");
+  const { truncateText } = loader.loadModule("src/lib/subagents/utils.ts");
+  assert.ok(MAX_SUMMARY_CHARS >= 32_000);
+  const raw = "y".repeat(MAX_SUMMARY_CHARS + 500);
+  const capped = truncateText(raw);
+  assert.ok(capped.startsWith("y".repeat(MAX_SUMMARY_CHARS)));
+  assert.match(capped, new RegExp(`\\[truncated: kept first ${MAX_SUMMARY_CHARS} of ${MAX_SUMMARY_CHARS + 500} chars\\]`));
 });
 
 test("Agent dispatches in the background unless background=false", () => {

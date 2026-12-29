@@ -4,8 +4,10 @@ import {
   type SubagentMessageRecord,
 } from "./types";
 
+// Bus 正文（子代理常用 SendMessage 把完整报告发给 parent）同样按单份报告上限放行，
+// 避免回传在 2400 字处被腰斩；超过上限仍截断并标注原始字符数。
 const DEFAULT_MAX_MESSAGES = 24;
-const DEFAULT_MAX_BODY_CHARS = 2_400;
+const DEFAULT_MAX_BODY_CHARS = 32_000;
 
 function normalizeAgentId(value: string | undefined) {
   return (value ?? "").trim();

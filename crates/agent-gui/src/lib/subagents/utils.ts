@@ -23,7 +23,7 @@ export function clampInteger(value: unknown, fallback: number, min: number, max:
 
 export function truncateText(text: string, maxChars = MAX_SUMMARY_CHARS) {
   if (text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars)}\n... [truncated, total chars=${text.length}]`;
+  return `${text.slice(0, maxChars)}\n... [truncated: kept first ${maxChars} of ${text.length} chars]`;
 }
 
 export function sanitizeLabelPart(value: string, fallback: string) {

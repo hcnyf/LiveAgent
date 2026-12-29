@@ -27,8 +27,11 @@ test("expanding must not make the toggle disappear", () => {
   assert.match(card, /if \(!element \|\| expanded\) return;/);
 });
 
-test("the completion message keeps the full report instead of cutting at 1200 chars", () => {
+test("the completion message carries the full report without re-clipping or losing the truncation marker", () => {
   const message = readSource("../../src/lib/subagents/backgroundMessage.ts");
+  // 报告在 run.ts 已按 MAX_SUMMARY_CHARS 做过一次兜底截断（带 kept first/total 标注）；
+  // 回传消息不再二次裁切，否则会把标注替换成 "…"。
   assert.doesNotMatch(message, /MAX_SUMMARY_CHARS\s*=\s*1_200/);
-  assert.match(message, /import \{ MAX_SUMMARY_CHARS \} from "\.\/types"/);
+  assert.doesNotMatch(message, /slice\(0,\s*MAX_SUMMARY_CHARS\)/);
+  assert.match(message, /summary = report\.summary\.trim\(\)/);
 });
