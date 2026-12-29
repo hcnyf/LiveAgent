@@ -268,7 +268,7 @@ export function buildRolesIdentitySection(params: {
     ...lines,
     "",
     "Before calling Agent/Dispatch (host-enforced; violating any item rejects the whole call with a structured error):",
-    "- `agents[]` entries (and Dispatch `tasks[]`) MUST include `role` set to an enabled role id or exact name from the list above. The tool schema requires it and restricts it to these values, so never omit it or invent a label.",
+    "- `agents[]` entries (and Dispatch `tasks[]`) MUST include `role` set to an enabled role id or exact name from the list above. The tool schema lists the allowed values, so never invent a label; if `role` is missing, the host can only recover a role explicitly named in the latest user message, otherwise the whole call is rejected.",
     "- If the latest user message names a role, use that exact role. A different role is rejected.",
     "- `prompt` MUST be a non-empty, self-contained task description (include the user's goal and key constraints).",
     "- Use only documented fields; omit `id` for a fresh agent, pass an existing `id` only to resume it.",

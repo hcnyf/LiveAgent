@@ -42,14 +42,15 @@ test("real pi-ai schema validator accepts Agent calls without id or with empty/n
     { agents: [{ id: "小大老师", prompt: "写个页面", role: "前端小能手" }] },
   ];
 
-  // 规则在调用前就暴露在 schema 里：启用角色时 role 必填且限定在启用角色名单内。
+  // 规则在调用前就暴露在 schema 里：启用角色时 role 限定在启用角色名单内；
+  // 但故意不做 schema 级必填——上游流式截断会丢掉 role，留给宿主按用户原话补回或拒绝。
   const agentsSchema = agentTool.parameters.properties.agents;
   const roleSchema = agentsSchema.items.properties.role;
   assert.ok(Array.isArray(roleSchema.enum), "role must expose an enum of enabled roles");
   assert.ok(roleSchema.enum.includes("档案管理员"));
   assert.ok(roleSchema.enum.includes("role-hac"));
-  assert.equal(roleSchema.optional, undefined, "role must be required in the schema");
-  assert.match(roleSchema.description, /REQUIRED/);
+  assert.match(roleSchema.description, /Include this on every entry/);
+  assert.match(roleSchema.description, /host can only bind the role explicitly named/);
   assert.match(agentsSchema.items.properties.prompt.description, /REQUIRED/);
 
   const dispatchTool = tools.find((tool) => tool.name === "Dispatch");
@@ -57,7 +58,7 @@ test("real pi-ai schema validator accepts Agent calls without id or with empty/n
   const taskRole = dispatchTool.parameters.properties.tasks.items.properties.role;
   assert.ok(Array.isArray(taskRole.enum), "Dispatch task role must expose the enabled roles");
   assert.ok(taskRole.enum.includes("档案管理员"));
-  assert.equal(taskRole.optional, undefined, "Dispatch task role must be required in the schema");
+  assert.match(taskRole.description, /Include on every task/);
 
   for (const payload of payloads) {
     const toolCall = { type: "toolCall", id: "call-schema", name: "Agent", arguments: payload };
@@ -140,6 +141,35 @@ test("end-to-end Agent execution without id completes with the same stable agent
   assert.equal(third.details.agents[0].status, "completed");
   assert.equal(harness.runnerCalls.length, 3);
   assert.equal(harness.runnerCalls[2].sessionId, harness.runnerCalls[1].sessionId);
+});
+
+test("host recovers a missing role from the user's message when streamed arguments lose the prefix", async () => {
+  // 现场：trae-cn/kimi 流式截断丢掉了 JSON 前缀，收到的参数只有 { prompt: "<半句>" }，
+  // 没有 role。宿主按最新用户原话把被点名的角色补回来，并注入完整用户原话兜底任务上下文。
+  const harness = await createSubagentHarness({
+    roles,
+    userRequest: "档案管理员帮我查一下今天的新闻",
+  });
+  const result = await harness.bundle.executeToolCall(
+    createAgentToolCall(
+      { background: false, agents: [{ prompt: "、来源链接和发布时间；不要编造。" }] },
+      "call-recover",
+    ),
+  );
+  assert.equal(result.isError, false, result.content?.[0]?.text);
+  assert.equal(result.details.agents[0].status, "completed");
+  assert.equal(result.details.agents[0].role, "档案管理员");
+  assert.equal(result.details.agents[0].name, "档案管理员");
+  assert.equal(harness.runnerCalls.length, 1);
+  const childPrompt = harness.runnerCalls[0].context?.messages?.[0]?.content;
+  assert.match(
+    typeof childPrompt === "string" ? childPrompt : JSON.stringify(childPrompt),
+    /Authoritative end-user request/,
+  );
+  assert.match(
+    typeof childPrompt === "string" ? childPrompt : JSON.stringify(childPrompt),
+    /档案管理员帮我查一下今天的新闻/,
+  );
 });
 
 test("parseSubagentBatch: omitted id defaults resume=false, explicit id defaults resume=true, explicit resume wins", async () => {

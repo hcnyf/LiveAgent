@@ -1,6 +1,7 @@
 import type { SubagentRole } from "@liveagent/ui/lib/settings";
 import { resolveRoleRef, routeRoleByStrengths } from "./roleRouting";
 import { MAX_AGENTS, type SubagentApplyPolicy, type SubagentMode } from "./types";
+import { rolesNamedInUserRequest } from "./userRequest";
 
 /**
  * 派发计划的解析与分波。
@@ -61,6 +62,8 @@ export function normalizeDispatchPlan(
   options: {
     roles?: readonly SubagentRole[];
     forceReadonly?: boolean;
+    /** 本轮用户原话：任务漏传 role 时按用户点名的唯一角色补回。 */
+    userRequest?: string;
   } = {},
 ): DispatchPlanResult {
   const record = asRecord(args);
@@ -148,9 +151,13 @@ export function normalizeDispatchPlan(
         return;
       }
     } else {
-      // 没点名就按这条任务自己的描述匹配强项；打平/无匹配且配了角色表 → 直接拒绝，
-      // 不允许匿名子代理（否则会静默用主会话模型执行，且历史卡片/详情对不上）。
+      // 没点名就按这条任务自己的描述匹配强项；仍匹配不到时，如果用户原话点名了
+      // 唯一角色，宿主直接补回该角色（上游截断可能把 role 字段整个丢掉）。
       role = routeRoleByStrengths(options.roles, prompt)?.role;
+      if (!role) {
+        const named = rolesNamedInUserRequest(options.userRequest, options.roles);
+        if (named.length === 1) role = named[0];
+      }
       if (!role && (options.roles ?? []).some((item) => item.enabled)) {
         const roleList = (options.roles ?? [])
           .filter((item) => item.enabled)

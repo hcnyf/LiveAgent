@@ -62,11 +62,17 @@ function buildAgentParameters(enabledRoles: readonly SubagentRole[]) {
   const hasRoles = enabledRoles.length > 0;
   const roleList = enabledRoles.map((role) => `${role.name} (${role.id})`).join(", ");
   const roleDescription = hasRoles
-    ? `REQUIRED on every entry. Use one of the enabled roles: ${roleList}. If the user names a role, use that exact role. A missing or unknown role rejects the whole call.`
+    ? `Include this on every entry. Use one of the enabled roles: ${roleList}. If the user names a role, use that exact role. The host rejects calls that resolve to no role; if this field is missing, the host can only bind the role explicitly named in the latest user message.`
     : "Configured role id or display name. When it matches an enabled role, that role prompt, default mode and model apply. Creation field: only valid when the id is first created.";
-  const roleSchema = hasRoles
-    ? Type.String({ enum: roleChoicesFor(enabledRoles), description: roleDescription })
-    : Type.Optional(Type.String({ description: roleDescription }));
+  // 故意不做 schema 级必填：上游流式截断会丢掉 JSON 前缀（连带 role），宿主仍能按
+  // 「用户原话点名的角色」补回；若补不回来，parseSubagentBatch 的硬约束会整批拒绝。
+  const roleSchema = Type.Optional(
+    Type.String(
+      hasRoles
+        ? { enum: roleChoicesFor(enabledRoles), description: roleDescription }
+        : { description: roleDescription },
+    ),
+  );
   return Type.Object(
     {
       agents: Type.Array(
@@ -325,7 +331,7 @@ export function createSubagentTools(params: {
       "For project-sized work with several role-sized workstreams, prefer the Dispatch tool: submit the whole plan once and let the host order the waves deterministically.",
       "Subagents always run in the background: this tool returns a dispatch receipt immediately and their final reports arrive as a new message in a later turn, so you can keep working or talking to the user. Do not poll or re-call Agent just to wait; continue with independent work, or end your turn and the delivered results will bring you back.",
       "Each agent has a stable `id` inside this conversation. `id` is optional: when dispatching by role or name you may omit it and the host derives a stable role id for you (omitted `id` starts a fresh context per dispatch; pass `resume: true` to reuse the role's previous sub-conversation). Pass an existing `id` to resume that specific agent (default), or a new `id` for a separate persona/instance.",
-      "HOST-ENFORCED dispatch rules (violations reject the whole call with a structured error): when configured roles exist, `role` is REQUIRED on every entry and must be one of the enabled roles listed in the schema (name or id) — unknown or missing roles are rejected instead of falling back (no anonymous subagents on the session model). If the user's message names a role, use that exact role.",
+      "HOST-ENFORCED dispatch rules (violations reject the whole call with a structured error): when configured roles exist, every entry must resolve to one of the enabled roles listed in the schema (name or id) — unknown roles are rejected instead of falling back (no anonymous subagents on the session model). Always include `role`; if it is missing, the host can only recover the role named in the latest user message, otherwise the call is rejected. If the user's message names a role, use that exact role.",
       "Creation fields (name, role, identity, template) apply only when an id is first created; sending different values for an existing id is an error. For an existing id, send only id and the new prompt.",
       "mode=readonly (default for new agents) gives inspect-only tools — use it for research, review, and discussion. mode=worktree gives file+shell tools inside an isolated git worktree — use it only when file changes are expected or explicitly requested. A resumed agent keeps its previous mode unless you set mode.",
       "apply_policy controls merge-back from a worktree: none (default) never applies, auto applies the patch automatically, explicit applies only when every changed file matches allowed_output_paths.",
@@ -720,18 +726,19 @@ export function createSubagentTools(params: {
               description:
                 "Complete task for the subagent. Restate the scope and constraints; subagents cannot see this conversation.",
             }),
-            role:
-              enabledRoles.length > 0
-                ? Type.String({
-                    enum: roleChoicesFor(enabledRoles),
-                    description: `REQUIRED. Use one of the enabled roles: ${enabledRoles.map((role) => `${role.name} (${role.id})`).join(", ")}.`,
-                  })
-                : Type.Optional(
-                    Type.String({
+            role: Type.Optional(
+              Type.String(
+                enabledRoles.length > 0
+                  ? {
+                      enum: roleChoicesFor(enabledRoles),
+                      description: `Include on every task. Use one of the enabled roles: ${enabledRoles.map((role) => `${role.name} (${role.id})`).join(", ")}. The host rejects tasks that resolve to no role.`,
+                    }
+                  : {
                       description:
                         "Configured role name or id. Omit to match one by the prompt text and the role strengths.",
-                    }),
-                  ),
+                    },
+              ),
+            ),
             mode: Type.Optional(
               Type.Union([Type.Literal("readonly"), Type.Literal("worktree")], {
                 description:
@@ -773,7 +780,7 @@ export function createSubagentTools(params: {
       "Use this instead of answering a multi-part request yourself: split the request into role-sized tasks, then submit the plan once.",
       "The host validates the plan, resolves roles, orders tasks by depends_on, runs independent tasks in parallel and dependent tasks after their upstream. Intermediate waves do NOT wake this conversation; the final wave's reports arrive as a new message.",
       "This tool returns immediately, so keep handling other requests while the plan runs. Do not poll or re-dispatch the same work.",
-      "Each task runs as a normal background subagent: restate the full task (subagents cannot see this conversation). When roles are configured, `role` is REQUIRED on every task and must be one of the enabled roles listed in the schema.",
+      "Each task runs as a normal background subagent: restate the full task (subagents cannot see this conversation). When roles are configured, include `role` on every task (one of the enabled roles listed in the schema); tasks that resolve to no role are rejected.",
       "Do not pre-check or enumerate MCP servers/tools before submitting the plan; subagents choose their own tools.",
       "Configured roles:",
       formatRoles(roleEntries),
@@ -918,6 +925,7 @@ export function createSubagentTools(params: {
     const parsed = normalizeDispatchPlan(toolCall.arguments, {
       roles: enabledRoles,
       forceReadonly: params.forceReadonly,
+      userRequest: params.userRequest,
     });
     if (!parsed.ok) {
       return toolErrorResult(

@@ -127,6 +127,15 @@ test("roles fall back to strength matching and reject unassigned tasks (hard rul
   assert.equal(noRoles.plan.tasks[0].roleId, undefined);
 });
 
+test("a missing task role falls back to the role named in the latest user message", () => {
+  const result = normalizeDispatchPlan(
+    { tasks: [{ key: "misc", prompt: "整理一下需求清单" }] },
+    { roles: [frontend, backend], userRequest: "大肥鱼帮我整理一下需求清单" },
+  );
+  assert.equal(result.ok, true, result.issues?.join("\n"));
+  assert.equal(result.plan.tasks[0].roleId, "frontend");
+});
+
 test("plan mode forces readonly and rejects worktree tasks", () => {
   const forced = normalizeDispatchPlan(
     { tasks: [{ key: "a", prompt: "调研", role: "大肥鱼", mode: "readonly" }] },
