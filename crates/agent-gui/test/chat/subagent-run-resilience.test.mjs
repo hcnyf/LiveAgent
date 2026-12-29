@@ -132,6 +132,6 @@ test("background results wait for the running turn instead of dropping into the 
   // 等待期间用户切走：只写一次总线（不挂起补发，避免回来后同一结果被二次投递）。
   assert.match(
     source,
-    /deps\.getCurrentConversationId\(\) !== event\.conversationId[\s\S]{0,160}await deps\.deliverViaBus\(event\);\s*return;/,
+    /deps\.getCurrentConversationId\(\) !== current\.conversationId[\s\S]{0,160}await deps\.deliverViaBus\(current\);\s*return;/,
   );
 });

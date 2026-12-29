@@ -308,10 +308,13 @@ test("background results are delivered one at a time, never dropped", () => {
   assert.match(page, /subagentResultDelivery\.enqueue\(event\)/);
   assert.match(page, /createSubagentResultDelivery\(\{/);
   assert.match(delivery, /for \(let attempt = 0; attempt < SEND_RETRY_ATTEMPTS && !sent/);
-  assert.match(delivery, /if \(!sent\) await deps\.deliverViaBus\(coalesced\)/);
+  assert.match(delivery, /if \(!sent\) await deps\.deliverViaBus\(deliverable\)/);
   // 主会话本轮结束后，同会话积压的多批结果合并成一条结果回传。
-  assert.match(delivery, /takeQueuedSameConversation\(event\)/);
-  assert.match(delivery, /while \(\s*deps\.isConversationRunning\(event\.conversationId\)/);
+  assert.match(delivery, /takeQueuedSameConversation\(current\)/);
+  assert.match(delivery, /while \(\s*deps\.isConversationRunning\(current\.conversationId\)/);
+  // 子代理已通过 SendMessage 发给 parent 且主会话已消费的结果不再补发回传。
+  assert.match(delivery, /withoutConsumedReports\(/);
+  assert.match(page, /getConsumedReportIds:/);
   assert.match(delivery, /SUBAGENT_RESULT_TURN_WAIT_MS/);
   // 批次 runId 幂等：重复事件绝不二次投递。
   assert.match(delivery, /if \(deliveredKeys\.has\(key\)\) return/);

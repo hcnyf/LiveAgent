@@ -214,22 +214,37 @@ test("desktop transcript bubble provides the canvas lookup", () => {
   assert.match(source, /useSubagentCanvasLookupFromBlocks/);
 });
 
-test("the canvas renders outside the collapsible work trace, above the reply body", () => {
+test("the canvas renders outside the collapsible work trace and stays below the reply body", () => {
   // 回归点：画布曾经挂在 work trace 里面，主会话一回复、过程收起，后台任务入口和
-  // 「停止后台」按钮就一起消失（1.3.84 的反馈）；后来又放在正文之后，流式输出从过程区
-  // 切到回答区时画布在文字上下跳动。两条渲染链都必须放在 trace 之外、正文之前。
-  for (const relative of [
-    "../../src/pages/chat/components/AssistantBubble.tsx",
-    "../../../agent-ui/src/components/chat/assistant-bubble/RoundContent.tsx",
-  ]) {
-    const source = readFileSync(new URL(relative, import.meta.url), "utf8");
-    const canvas = source.search(/<SubagentCanvas\s+key=/);
-    const traceStart = source.search(/<AssistantWorkTrace/);
-    const traceEnd = source.indexOf("</AssistantWorkTrace>");
-    assert.ok(traceStart > 0 && traceEnd > traceStart, `${relative} must render the work trace`);
-    assert.ok(canvas > 0, `${relative} must render the canvas`);
-    assert.ok(canvas < traceStart, `${relative} must render the canvas before the work trace`);
-  }
+  // 「停止后台」按钮就一起消失（1.3.84 的反馈）。两条渲染链都必须放在 trace 之外；
+  // 同时画布要始终位于正文下方（运行中跟在工作区之后、收尾后放在 footer 行），
+  // 正文永远在画布上方，流式输出与收尾切换时不会跨过画布跳动。
+  const bubble = readFileSync(
+    new URL("../../src/pages/chat/components/AssistantBubble.tsx", import.meta.url),
+    "utf8",
+  );
+  const liveCanvas = bubble.search(/<SubagentCanvas\s+key=/);
+  const traceEnd = bubble.indexOf("</AssistantWorkTrace>");
+  assert.ok(traceEnd > 0, "AssistantBubble must render the work trace");
+  assert.ok(liveCanvas > traceEnd, "live canvas must render after the work trace");
+
+  const renderUnit = readFileSync(
+    new URL("../../src/pages/chat/transcript/AssistantRenderUnit.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(renderUnit, /useSubagentCanvasLookupFromRounds\(unit\.rounds\)/);
+  assert.match(renderUnit, /<SubagentCanvas\s+key=/);
+
+  const round = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/RoundContent.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const answer = round.indexOf("layout.answer.map");
+  const sharedCanvas = round.search(/<SubagentCanvas\s+key=/);
+  assert.ok(answer > 0 && sharedCanvas > answer, "shared canvas must render after the answer");
 });
 
 test("ordered groups dedupe by parent call and keep first-seen order", () => {

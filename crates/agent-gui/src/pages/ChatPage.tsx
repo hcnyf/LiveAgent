@@ -173,7 +173,7 @@ import {
 import { tauriSftpClient } from "../lib/sftp/tauriSftpClient";
 import { createGuiSidebarBackend } from "../lib/sidebar/guiSidebarBackend";
 import { desktopSttTransport } from "../lib/stt/desktopSttTransport";
-import { createSubagentStoreManager } from "../lib/subagents";
+import { createSubagentStoreManager, SUBAGENT_PARENT_ID } from "../lib/subagents";
 import { buildSubagentCompletionMessage } from "../lib/subagents/backgroundMessage";
 import {
   onBackgroundBatchSettled,
@@ -188,6 +188,7 @@ import {
   subscribeSubagentDetailTabs,
 } from "../lib/subagents/detailPanel";
 import { setSubagentRunDetailSource } from "../lib/subagents/liveRunDetail";
+import { getParentBusConsumedSeq } from "../lib/subagents/parentBusConsumption";
 import { createSubagentResultDelivery } from "../lib/subagents/resultDelivery";
 import { setNotificationPrefs } from "../lib/system/notifications";
 import { tauriTerminalClient } from "../lib/terminal/tauriTerminalClient";
@@ -740,6 +741,34 @@ function ChatPageContent(props: ChatPageProps) {
           textOverride: withSubagentResultsMarker(text),
           preserveComposerOnStart: true,
         });
+      },
+      getConsumedReportIds: async (event) => {
+        const store = subagentStoresRef.current.get(event.conversationId);
+        if (!store) return new Set<string>();
+        const consumedSeq = getParentBusConsumedSeq(event.conversationId);
+        if (consumedSeq <= 0) return new Set<string>();
+        let messages: Awaited<ReturnType<typeof store.listBusMessages>> = [];
+        try {
+          messages = await store.listBusMessages(SUBAGENT_PARENT_ID);
+        } catch {
+          return new Set<string>();
+        }
+        // 只把「发给 parent 的 direct 消息全部已被主会话消费」的 run 视为已回传；
+        // 只要还有未读的后续消息，就仍补发结果回传，避免丢掉子代理最后的补充内容。
+        const lastDirectSeqByRun = new Map<string, number>();
+        for (const message of messages) {
+          if (message.recipientId !== SUBAGENT_PARENT_ID) continue;
+          if (message.channel !== "direct") continue;
+          const runId = message.sourceRunId?.trim();
+          if (!runId) continue;
+          const previous = lastDirectSeqByRun.get(runId) ?? 0;
+          if (message.seq > previous) lastDirectSeqByRun.set(runId, message.seq);
+        }
+        const consumed = new Set<string>();
+        for (const [runId, lastSeq] of lastDirectSeqByRun) {
+          if (lastSeq <= consumedSeq) consumed.add(runId);
+        }
+        return consumed;
       },
     });
     subagentResultDeliveryRef.current = delivery;

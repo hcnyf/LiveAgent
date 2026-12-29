@@ -85,6 +85,7 @@ import {
   type SubagentConversationStore,
   type SubagentTemplate,
 } from "../../../lib/subagents";
+import { noteParentBusConsumed } from "../../../lib/subagents/parentBusConsumption";
 import { buildSubagentRoleRuntimes } from "../../../lib/subagents/roleRuntimes";
 import { buildRolesIdentitySection } from "../../../lib/subagents/roster";
 import { latestUserRequestFromState } from "../../../lib/subagents/userRequest";
@@ -547,6 +548,8 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
     // 也不会再被 delta 投递，静默丢失。
     frozenBusSeq = snapshot.renderedSeq;
     renderedBusSeq = frozenBusSeq;
+    // 快照会随 systemPrompt 注入本轮上下文：快照覆盖到的消息视为主会话已消费。
+    noteParentBusConsumed(conversationId, renderedBusSeq);
   };
   if (subagentStore) {
     try {
@@ -1447,6 +1450,7 @@ export async function runAgentConversationTurn(params: RunAgentConversationTurnP
             }
             // 只有确认能挂上才推进游标与基线；没有安全锚点时下一轮重试，避免丢内容。
             renderedBusSeq = busDelta.lastSeq;
+            noteParentBusConsumed(conversationId, renderedBusSeq);
             if (rosterRunStatusDelta) {
               renderedRosterRunStatus = rosterRunStatusDelta;
             }

@@ -2,11 +2,20 @@ import {
   collectWorkPreviewItems,
   resolveAssistantTurnLayout,
 } from "@liveagent/ui/components/chat/assistant-bubble/assistantBubbleUtils";
+import {
+  SubagentCanvas,
+  SubagentCanvasLookupProvider,
+  useSubagentCanvasLookupFromRounds,
+} from "@liveagent/ui/components/chat/assistant-bubble/SubagentCanvas";
 import { ChangedFilesCard } from "@liveagent/ui/components/chat/ChangedFilesCard";
 import { PreviewArtifactsRow } from "@liveagent/ui/components/chat/PreviewArtifactsRow";
 import { collectChangedFiles } from "@liveagent/ui/lib/chat/changedFiles";
 import type { ChatFileLink } from "@liveagent/ui/lib/chat/chatFileLinks";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
+import {
+  mergeSubagentCanvasGroups,
+  orderedSubagentCanvasGroups,
+} from "@liveagent/ui/lib/chat/subagentCanvas";
 import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { memo, useMemo } from "react";
@@ -68,6 +77,13 @@ const AssistantFooterUnit = memo(function AssistantFooterUnit(props: {
         : undefined,
     [showUsage, unit.rounds],
   );
+  // 收尾后的子代理画布：放在 footer 行（正文之后、产物预览/操作栏之前），
+  // 让画布始终留在回复底部；运行中的画布由 AssistantBubbleUnit 的 work-trace 行渲染。
+  const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(unit.rounds);
+  const mergedSubagentGroup = useMemo(
+    () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
+    [subagentCanvasLookup],
+  );
 
   return (
     <div
@@ -75,6 +91,18 @@ const AssistantFooterUnit = memo(function AssistantFooterUnit(props: {
       data-assistant-row
       className={cn("group/assistant w-full max-w-full", compacted && "opacity-70")}
     >
+      {mergedSubagentGroup && subagentCanvasLookup ? (
+        <div className="mb-2 w-full max-w-full">
+          <div className="min-w-0">
+            <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
+              <SubagentCanvas
+                key={mergedSubagentGroup.parentToolCallId}
+                group={mergedSubagentGroup}
+              />
+            </SubagentCanvasLookupProvider>
+          </div>
+        </div>
+      ) : null}
       {previewArtifacts.length > 0 ? (
         <div className="mb-2 w-full max-w-full">
           <div className="min-w-0">

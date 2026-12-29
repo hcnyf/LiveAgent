@@ -35,6 +35,7 @@ function createHarness(overrides = {}) {
   let sendResults = [true];
   let clock = 0;
   const runningSequence = [];
+  let consumedReportIds = new Set();
 
   const delivery = createSubagentResultDelivery({
     getCurrentConversationId: () => currentConversationId,
@@ -54,6 +55,7 @@ function createHarness(overrides = {}) {
       if (sendResults.length === 0) return true;
       return sendResults.shift();
     },
+    getConsumedReportIds: async () => consumedReportIds,
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;
@@ -84,6 +86,9 @@ function createHarness(overrides = {}) {
     },
     setSendResults(values) {
       sendResults = values;
+    },
+    setConsumedReportIds(values) {
+      consumedReportIds = new Set(values);
     },
   };
 }
@@ -210,15 +215,16 @@ test("自动续跑关闭或编排器内部波次：只按各自规则走一次�
   assert.deepEqual(harness.calls, [{ type: "bus", runId: "run-6" }]);
 });
 
-test("连续多批结果串行投递且互不覆盖、不重复", async () => {
+test("连续多批结果同一时刻入队时合并为一条回传，互不覆盖、不重复", async () => {
   const harness = createHarness();
   harness.delivery.enqueue(makeEvent("conv-1", "run-a"));
   harness.delivery.enqueue(makeEvent("conv-1", "run-b"));
   await harness.settle();
-  assert.deepEqual(harness.calls, [
-    { type: "send", runId: "run-a" },
-    { type: "send", runId: "run-b" },
-  ]);
+  assert.deepEqual(harness.calls, [{ type: "send", runId: "run-a" }]);
+  assert.deepEqual(
+    harness.sentEvents[0].reports.map((report) => report.runId),
+    ["run-a", "run-b"],
+  );
 });
 
 test("主会话运行期间积压的多批结果：本轮结束后合并成一条结果回传，被合并的批次不再单独投递", async () => {
@@ -248,6 +254,36 @@ test("主会话运行期间积压的多批结果：本轮结束后合并成一�
   harness.delivery.enqueue(c);
   await harness.settle();
   assert.equal(harness.calls.length, 1);
+});
+
+test("子代理已通过 SendMessage 发给 parent 且主会话已消费的结果不再重复回传", async () => {
+  // 现场：子代理运行中用 SendMessage 把结果发给 parent，主会话在运行中经 bus delta 读到并处理；
+  // 主会话停下后投递器不能再补发「结果回传」消息（否则同一结果把主会话再唤醒一次）。
+  const harness = createHarness();
+  harness.setRunning(true);
+  harness.setRunningSequence([true, true, false]);
+  harness.setConsumedReportIds(["run-1", "run-2"]);
+  harness.delivery.enqueue(makeEvent("conv-1", "run-1"));
+  harness.delivery.enqueue(makeEvent("conv-1", "run-2"));
+  await harness.settle();
+  assert.deepEqual(harness.calls, []);
+
+  // 只消费了其中一条：只把剩下那条发回主会话，已消费的不重复。
+  const partial = createHarness();
+  partial.setConsumedReportIds(["run-1"]);
+  const mixed = makeEvent("conv-1", "run-1", {
+    reports: [
+      { id: "agent-1", runId: "run-1", name: "HAC", status: "completed", summary: "一" },
+      { id: "agent-2", runId: "run-2", name: "千千", status: "completed", summary: "二" },
+    ],
+  });
+  partial.delivery.enqueue(mixed);
+  await partial.settle();
+  assert.equal(partial.calls.length, 1);
+  assert.deepEqual(
+    partial.sentEvents[0].reports.map((report) => report.runId),
+    ["run-2"],
+  );
 });
 
 test("批次去重键按 runId 集合排序稳定", () => {
