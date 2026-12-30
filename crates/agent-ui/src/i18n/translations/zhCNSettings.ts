@@ -263,6 +263,7 @@ export const ZH_CN_SETTINGS_TRANSLATIONS = {
   "settings.memoryDelete": "删除",
   "settings.memoryRowSelect": "选择这条记忆",
   "settings.memorySelectAll": "全选当前列表",
+  "settings.memoryGroupSelectAll": "全选该项目的记忆",
   "settings.memoryBatchSelected": "已选 {count} 项",
   "settings.memoryBatchAccept": "通过",
   "settings.memoryBatchDelete": "删除",

@@ -276,6 +276,7 @@ export const EN_US_SETTINGS_TRANSLATIONS = {
   "settings.memoryDelete": "Delete",
   "settings.memoryRowSelect": "Select this memory",
   "settings.memorySelectAll": "Select all in this list",
+  "settings.memoryGroupSelectAll": "Select all memories in this project",
   "settings.memoryBatchSelected": "{count} selected",
   "settings.memoryBatchAccept": "Accept",
   "settings.memoryBatchDelete": "Delete",

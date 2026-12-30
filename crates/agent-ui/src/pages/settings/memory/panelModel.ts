@@ -90,6 +90,40 @@ export function entryKey(entry: MemoryMeta) {
   return `${entry.scope}:${entry.workdirHash || ""}:${entry.slug}`;
 }
 
+/** 项目（文件夹）分组头的全选勾选框状态：全未选 / 部分选中（半选）/ 全选。 */
+export type GroupSelectionState = "none" | "some" | "all";
+
+export function groupSelectionState(
+  entries: readonly MemoryMeta[],
+  selectedKeys: ReadonlySet<string>,
+): GroupSelectionState {
+  if (entries.length === 0) return "none";
+  let selected = 0;
+  for (const entry of entries) {
+    if (selectedKeys.has(entryKey(entry))) selected += 1;
+  }
+  if (selected === 0) return "none";
+  return selected === entries.length ? "all" : "some";
+}
+
+/**
+ * 项目分组级全选：组内全部已选 → 全取消；否则（全未选或半选）→ 全选组内条目。
+ * 返回新集合，不修改传入的集合。
+ */
+export function nextGroupSelectionKeys(
+  entries: readonly MemoryMeta[],
+  selectedKeys: ReadonlySet<string>,
+): Set<string> {
+  const keys = entries.map((entry) => entryKey(entry));
+  const allSelected = keys.length > 0 && keys.every((key) => selectedKeys.has(key));
+  const next = new Set(selectedKeys);
+  for (const key of keys) {
+    if (allSelected) next.delete(key);
+    else next.add(key);
+  }
+  return next;
+}
+
 export function selectedEntryWorkdir(entry: MemoryMeta | null, fallbackWorkdir?: string) {
   if (!entry || entry.scope !== "project") return fallbackWorkdir;
   return entry.workdirPath?.trim() || fallbackWorkdir;

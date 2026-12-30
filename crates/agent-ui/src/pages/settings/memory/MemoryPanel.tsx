@@ -54,11 +54,13 @@ import {
   entryTitle,
   fallbackScopeQuotas,
   formatTime,
+  groupSelectionState,
   type MemoryModelOption,
   type MemoryTab,
   matchesFilter,
   memoryScopeLabel,
   memoryTypeLabel,
+  nextGroupSelectionKeys,
   projectLabel,
   selectedTitle,
   strongestQuotaLevel,
@@ -285,6 +287,12 @@ export function MemoryPanel(props: {
     setSelectedKeys(() =>
       allVisibleSelected ? new Set() : new Set(visibleEntries.map((entry) => entryKey(entry))),
     );
+  }
+
+  // 项目（文件夹）级全选：与顶部「全选当前列表」互不冲突——顶部全选作用于当前
+  // 页签全部可见条目，分组勾选框只作用于该文件夹下的可见条目（半选时点一下变全选）。
+  function toggleGroupSelection(groupEntries: MemoryMeta[]) {
+    setSelectedKeys((prev) => nextGroupSelectionKeys(groupEntries, prev));
   }
 
   async function handleBatchAccept() {
@@ -694,28 +702,43 @@ export function MemoryPanel(props: {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {projectGroups.map((group) => (
-                    <details key={group.key} className="group rounded-lg" open>
-                      <summary
-                        className={cn(
-                          "flex cursor-pointer list-none",
-                          "items-center gap-2 px-3 py-2.5 text-left text-xs [&::-webkit-details-marker]:hidden",
-                        )}
-                      >
-                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-0 -rotate-90" />
-                        <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate font-medium" title={group.label}>
-                          {group.label}
-                        </span>
-                        <span className="shrink-0 rounded bg-background px-1.5 py-0.5 text-tiny text-muted-foreground">
-                          {group.entries.length}
-                        </span>
-                      </summary>
-                      <div className="space-y-1.5 border-t border-border/40 p-2">
-                        {group.entries.map((entry) => renderEntryButton(entry))}
-                      </div>
-                    </details>
-                  ))}
+                  {projectGroups.map((group) => {
+                    const groupState = groupSelectionState(group.entries, selectedKeys);
+                    return (
+                      <details key={group.key} className="group rounded-lg" open>
+                        <summary
+                          className={cn(
+                            "flex cursor-pointer list-none",
+                            "items-center gap-2 px-3 py-2.5 text-left text-xs [&::-webkit-details-marker]:hidden",
+                          )}
+                        >
+                          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-0 -rotate-90" />
+                          {/* 勾选框是 summary 里的交互控件：阻止默认行为与冒泡，点它只勾选，不折叠分组。 */}
+                          <Checkbox
+                            checked={groupState === "all"}
+                            indeterminate={groupState === "some"}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                            }}
+                            onCheckedChange={() => toggleGroupSelection(group.entries)}
+                            aria-label={t("settings.memoryGroupSelectAll")}
+                            title={t("settings.memoryGroupSelectAll")}
+                          />
+                          <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 flex-1 truncate font-medium" title={group.label}>
+                            {group.label}
+                          </span>
+                          <span className="shrink-0 rounded bg-background px-1.5 py-0.5 text-tiny text-muted-foreground">
+                            {group.entries.length}
+                          </span>
+                        </summary>
+                        <div className="space-y-1.5 border-t border-border/40 p-2">
+                          {group.entries.map((entry) => renderEntryButton(entry))}
+                        </div>
+                      </details>
+                    );
+                  })}
                 </div>
               )}
             </div>
