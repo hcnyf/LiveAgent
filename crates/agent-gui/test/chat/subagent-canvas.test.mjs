@@ -362,8 +362,8 @@ test("subagent canvas can collapse into one compact bar while keeping stop and c
 });
 
 test("canvas max height caps the scroll area to two child rows plus padding", () => {
-  // 上限沿用原公式（childHeight * N + 40），N 从 3 降到 2，不写死像素。
-  assert.equal(SUBAGENT_CANVAS_MAX_HEIGHT, SUBAGENT_CANVAS_METRICS.childHeight * 2 + 40);
+  // 上限沿用原公式（childHeight * N + 内边距），N 从 3 降到 2，不写死像素。
+  assert.equal(SUBAGENT_CANVAS_MAX_HEIGHT, SUBAGENT_CANVAS_METRICS.childHeight * 2 + 60);
   const source = readFileSync(
     new URL(
       "../../../agent-ui/src/components/chat/assistant-bubble/SubagentCanvas.tsx",

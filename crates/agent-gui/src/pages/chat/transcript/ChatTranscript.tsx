@@ -129,11 +129,12 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
     config: { reattachZonePx: 0 },
   });
 
-  // 子代理画布停靠区（以及输入区让位等）在正文滚动视口之外：鼠标停在画布卡片
-  // 或周围留白上滚轮时，原生滚轮事件不会落到正文视口，会话就滚不动。这里把
+  // 子代理画布停靠区（以及输入区让位等）在正文滚动视口之外：鼠标停在停靠区
+  // 留白或周围滚轮时，原生滚轮事件不会落到正文视口，会话就滚不动。这里把
   // 视口之外、仍属于转录区域的滚轮转发成正文的滚动手势：
   // - 正文视口内的滚轮天然生效，不介入；
-  // - 卡片内部还能滚的嵌套区域（画布内容）在对应方向优先自行滚动，到边再链给正文；
+  // - 卡片内部还能滚的嵌套区域（画布内容）在对应方向优先自行滚动；
+  // - 鼠标在子代理画布卡片内时滚到边界也不再转发正文，避免翻卡片时把会话滚走；
   // - Ctrl/⌘+滚轮留给画布缩放，不拦截；
   // - 在正文视口上派发一次合成的 wheel（不带冒泡，避免触发外层无关监听），让
   //   滚动跟随引擎按真实用户手势处理「用户接管/贴底/加载更早历史」，再同步滚
@@ -163,6 +164,11 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
           }
         }
         node = node.parentElement;
+      }
+      // 鼠标在画布卡片内：滚到顶/底也不把滚轮链给正文（同时阻止链式滚动）。
+      if (target?.closest("[data-subagent-canvas]")) {
+        event.preventDefault();
+        return;
       }
       const deltaPx = wheelDeltaToPx(event.deltaY, event.deltaMode, scrollViewport.clientHeight);
       if (deltaPx === 0) return;

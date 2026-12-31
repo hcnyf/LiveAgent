@@ -4,8 +4,8 @@
 // dock listener uses these helpers to decide when to forward.
 
 /**
- * 嵌套滚动区域在当前滚轮方向还能继续滚动时返回 true（让卡片内部先自行滚动，
- * 到边后再由外部把滚轮链给正文）。只认纵向滚动。
+ * 嵌套滚动区域在当前滚轮方向还能继续滚动时返回 true（让卡片内部先自行滚动）。
+ * 只认纵向滚动；滚到边界后由调用方决定是否转发，卡片内一律不转发正文。
  */
 export function nestedScrollerCanConsumeWheel(
   overflowY: string,

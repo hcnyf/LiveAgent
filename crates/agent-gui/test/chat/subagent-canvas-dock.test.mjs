@@ -252,7 +252,7 @@ test("dock wheel helpers convert deltas and respect nested canvas scroll", () =>
   // 非滚动容器 / 内容未溢出：不消费，交回正文。
   assert.equal(wheel.nestedScrollerCanConsumeWheel("visible", 0, 100, 400, -100), false);
   assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 100, -100), false);
-  // 画布内部可滚动：对应方向还有余量才由画布自己消费，到边后链给正文。
+  // 画布内部可滚动：对应方向还有余量才由画布自己消费；到边后是否转发由调用方决定。
   assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 20, 100, 400, -100), true);
   assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 400, -100), false);
   assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 400, 100), true);
@@ -281,8 +281,10 @@ test("wheel over the canvas dock band scrolls the transcript viewport", () => {
     transcript,
     /if \(event\.defaultPrevented \|\| event\.ctrlKey \|\| event\.metaKey\) return;/,
   );
-  // 卡片内部还能滚的区域先自己滚；否则在正文视口派发合成 wheel 并同步 scrollTop。
+  // 卡片内部还能滚的区域先自己滚；滚到边界后也不再转发正文。
   assert.match(transcript, /nestedScrollerCanConsumeWheel\(/);
+  assert.match(transcript, /if \(target\?\.closest\("\[data-subagent-canvas\]"\)\) \{/);
+  assert.match(transcript, /event\.preventDefault\(\);\s*return;\s*\}\s*const deltaPx/);
   assert.match(transcript, /scrollViewport\.dispatchEvent\(\s*new WheelEvent\("wheel",/);
   assert.match(transcript, /scrollViewport\.scrollTop \+= deltaPx/);
 });
