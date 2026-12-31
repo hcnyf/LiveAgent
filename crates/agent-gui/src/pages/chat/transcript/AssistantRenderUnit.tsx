@@ -145,16 +145,27 @@ const AssistantCanvasUnit = memo(function AssistantCanvasUnit(props: {
 });
 
 /**
- * 停靠在正文视口下方的画布（最新回复的画布）。由 TranscriptList 通过 portal
- * 渲染进 ChatTranscript 的停靠区：正文视口随停靠区高度缩短，流式消息不再把
- * 卡片往上顶、再回落。
+ * 停靠在正文视口下方的会话级画布：把会话里**所有**回复的子代理卡片合并成一张
+ * 画布（一个主节点连接全部子代理），由 TranscriptList 通过 portal 渲染进
+ * ChatTranscript 的停靠区：正文视口随停靠区高度缩短，消息不再把卡片顶动。
  */
 export const DockedSubagentCanvas = memo(function DockedSubagentCanvas(props: {
-  unit: AssistantCanvasRenderUnit;
+  units: readonly AssistantCanvasRenderUnit[];
 }) {
+  const rounds = useMemo(() => props.units.flatMap((unit) => unit.rounds), [props.units]);
+  const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(rounds);
+  const mergedSubagentGroup = useMemo(
+    () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
+    [subagentCanvasLookup],
+  );
+  if (!mergedSubagentGroup || !subagentCanvasLookup) return null;
   return (
     <div className="w-full max-w-full" data-assistant-row data-subagent-canvas-dock="">
-      <SubagentCanvasBody unit={props.unit} />
+      <div className="min-w-0">
+        <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
+          <SubagentCanvas key={mergedSubagentGroup.parentToolCallId} group={mergedSubagentGroup} />
+        </SubagentCanvasLookupProvider>
+      </div>
     </div>
   );
 });

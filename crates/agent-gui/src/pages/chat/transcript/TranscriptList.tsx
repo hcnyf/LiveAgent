@@ -764,7 +764,7 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
       {canvasDock && canvasDockTarget
         ? createPortal(
             <div className="layer-popover mx-auto w-full max-w-transcript-web px-5 pt-1 pb-2">
-              <DockedSubagentCanvas key={canvasDock.replyKey} unit={canvasDock.unit} />
+              <DockedSubagentCanvas units={canvasDock.entries.map((entry) => entry.unit)} />
             </div>,
             canvasDockTarget,
           )

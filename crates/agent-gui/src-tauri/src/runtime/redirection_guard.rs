@@ -23,6 +23,12 @@
 //! 这里在**显示窗口之前**自检，发现带着该位就借 shell 重新拉起自己并退出：shell 创建
 //! 出来的实例是干净的，而它不会再触发一次重启（收敛）。放在窗口创建之前做，用户看不到
 //! 白屏或窗口跳动。
+//!
+//! 另一类同样在这里自愈的情况：**提权启动**（安装器拉起、或在管理员终端/快捷方式里
+//! 启动）。Windows 的 UIPI 会拒绝非提权 Explorer 向高完整性窗口投递文件拖放：鼠标
+//! 显示圆圈斜杠的禁止光标，wry 的 DropTarget 收不到任何 enter/over/drop 事件，表现
+//! 为「拖文件到窗口没反应」。本应用不需要管理员权限（沙箱也按免管理员设计），因此
+//! 检测到当前进程已提权时同样借 shell（explorer.exe，Medium 完整性）以普通权限重启。
 
 use std::time::{Duration, SystemTime};
 
@@ -46,6 +52,12 @@ fn redirection_guard_enforced_from_flags(flags: u32) -> bool {
     flags & ENFORCE_REDIRECTION_TRUST != 0
 }
 
+/// 是否需要借 shell 换一个干净、非提权的创建者重启（纯函数，便于单测）。
+/// 带 Redirection Guard 或处于管理员提权状态都要重启，但冷却期内不再重试。
+fn should_clean_relaunch(enforced: bool, elevated: bool, guard_hot: bool) -> bool {
+    (enforced || elevated) && !guard_hot
+}
+
 /// 应用**显示窗口之前**调用：若本进程带着 Redirection Guard，就借 shell 重启一次并退出。
 /// 非 Windows 平台为空操作。
 pub fn ensure_clean_relaunch() {
@@ -56,7 +68,8 @@ pub fn ensure_clean_relaunch() {
 #[cfg(windows)]
 mod windows_impl {
     use super::{
-        relaunch_guard_is_hot, redirection_guard_enforced_from_flags, RELAUNCH_GUARD_WINDOW,
+        relaunch_guard_is_hot, redirection_guard_enforced_from_flags, should_clean_relaunch,
+        RELAUNCH_GUARD_WINDOW,
     };
     use std::ffi::c_void;
     use std::path::PathBuf;
@@ -76,6 +89,45 @@ mod windows_impl {
             buffer: *mut c_void,
             size: usize,
         ) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
+        fn GetTokenInformation(
+            token: *mut c_void,
+            class: i32,
+            info: *mut c_void,
+            len: u32,
+            ret: *mut u32,
+        ) -> i32;
+    }
+
+    const TOKEN_QUERY: u32 = 0x0008;
+    /// `TOKEN_INFORMATION_CLASS::TokenElevation`。
+    const TOKEN_ELEVATION: i32 = 20;
+
+    /// 当前进程是否以管理员（高完整性）令牌运行。查询失败一律当作「未提权」。
+    fn elevated() -> bool {
+        let mut token: *mut c_void = std::ptr::null_mut();
+        let opened = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+        if opened == 0 || token.is_null() {
+            return false;
+        }
+        let mut value: u32 = 0;
+        let mut returned: u32 = 0;
+        let ok = unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_ELEVATION,
+                &mut value as *mut u32 as *mut c_void,
+                std::mem::size_of::<u32>() as u32,
+                &mut returned,
+            )
+        };
+        unsafe { CloseHandle(token) };
+        ok != 0 && value != 0
     }
 
     /// 本进程是否开启了 Redirection Guard。查询失败一律当作「没开」——绝不因为探测
@@ -130,22 +182,30 @@ mod windows_impl {
     }
 
     pub(super) fn ensure_clean_relaunch() {
-        if !enforced() {
+        let enforced = enforced();
+        let elevated = elevated();
+        if !enforced && !elevated {
             return;
         }
-        if guard_is_hot() {
-            diag("本进程仍带 Redirection Guard，但刚刚已经自愈重启过，不再重试");
+        if !should_clean_relaunch(enforced, elevated, guard_is_hot()) {
+            diag("本进程仍带 Redirection Guard 或提权状态，但刚刚已经自愈重启过，不再重试");
             return;
         }
         match relaunch_via_shell() {
             Ok(()) => {
                 mark_relaunched();
-                diag("本进程带 Redirection Guard（junction 不可穿越），已交由 shell 拉起干净实例");
+                if elevated {
+                    diag(
+                        "本进程以管理员提权运行（文件拖放会被 UIPI 拦截），已交由 shell 以普通权限重启",
+                    );
+                } else {
+                    diag("本进程带 Redirection Guard（junction 不可穿越），已交由 shell 拉起干净实例");
+                }
                 // 必须在窗口创建前退出：此时 Tauri 尚未初始化、单实例锁也未获取，
                 // 新实例不会被转发到本进程后自己退出。
                 std::process::exit(0);
             }
-            Err(error) => diag(&format!("自愈重启失败，继续以受限状态启动：{error}")),
+            Err(error) => diag(&format!("自愈重启失败，继续以当前状态启动：{error}")),
         }
     }
 }
@@ -194,5 +254,16 @@ mod tests {
         assert!(redirection_guard_enforced_from_flags(0x1 | 0x100));
         assert!(!redirection_guard_enforced_from_flags(0x0));
         assert!(!redirection_guard_enforced_from_flags(0x2));
+    }
+
+    #[test]
+    fn clean_relaunch_triggers_for_guard_or_elevation_and_respects_cooldown() {
+        assert!(!should_clean_relaunch(false, false, false));
+        assert!(should_clean_relaunch(true, false, false));
+        // 提权进程（管理员启动）同样要借 shell 以普通权限重启：否则 UIPI 会拦截拖放。
+        assert!(should_clean_relaunch(false, true, false));
+        assert!(should_clean_relaunch(true, true, false));
+        assert!(!should_clean_relaunch(true, false, true));
+        assert!(!should_clean_relaunch(false, true, true));
     }
 }

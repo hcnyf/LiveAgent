@@ -1,6 +1,6 @@
 // crates/agent-gui/test/chat/subagent-canvas-dock.test.mjs
-// 最新回复的子代理画布从正文滚动流里抽出，停靠在正文视口下方（输入区上方）：
-// 正文视口随停靠区缩短，消息滚动/流式增长不再把卡片往上顶再回落。
+// 会话级子代理画布：所有回复的子代理卡片从正文滚动流抽出，汇总进底部同一张
+// 停靠卡片（一个主节点连接全部子代理）；正文视口随停靠区缩短，不被消息顶动。
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
@@ -97,9 +97,10 @@ test("the last history reply's canvas is lifted out of the rows and docked", () 
 
   const snapshot = model.build(history, idleLive);
 
-  assert.ok(snapshot.canvasDock, "last reply's canvas must be docked");
-  assert.equal(snapshot.canvasDock.replyKey, "a1");
-  assert.equal(snapshot.canvasDock.unit.kind, "canvas");
+  assert.ok(snapshot.canvasDock, "canvas must be docked");
+  assert.equal(snapshot.canvasDock.entries.length, 1);
+  assert.equal(snapshot.canvasDock.entries[0].replyKey, "a1");
+  assert.equal(snapshot.canvasDock.entries[0].unit.kind, "canvas");
   // 正文行里不再保留画布行；正文视口因此不会把画布当成滚动内容。
   assert.ok(
     allUnitRows(snapshot).every((row) => row.unit.kind !== "canvas"),
@@ -109,50 +110,68 @@ test("the last history reply's canvas is lifted out of the rows and docked", () 
   assert.equal(snapshot.rows.at(-1).gapAfter, 24);
 });
 
-test("an earlier reply keeps its canvas inline when a newer reply has no cards", () => {
+test("canvases from every reply join the same dock instead of separate inline cards", () => {
   const model = createTranscriptRowModel();
+  // 用户连续多轮分别派发任务：每条回复各带一个子代理卡片。
   const history = [
     userItem("u1"),
     assistantItem("a1", [replyRound([subagentCardBlock("card-1", "call-1", 1)])]),
     userItem("u2"),
     assistantItem("a2", [replyRound([textBlock("t2", "普通回答")])]),
+    userItem("u3"),
+    assistantItem("a3", [replyRound([subagentCardBlock("card-2", "call-2", 1)])]),
+    userItem("u4"),
+    assistantItem("a4", [replyRound([subagentCardBlock("card-3", "call-3", 1)])]),
   ];
 
   const snapshot = model.build(history, idleLive);
 
-  assert.equal(snapshot.canvasDock, null);
+  // 三次派发全部汇总到同一张停靠卡片，按时间顺序保留各自回复来源。
+  assert.ok(snapshot.canvasDock, "dispatches from all replies must share one canvas");
+  assert.deepEqual(
+    snapshot.canvasDock.entries.map((entry) => entry.replyKey),
+    ["a1", "a3", "a4"],
+  );
   assert.ok(
-    allUnitRows(snapshot).some(
-      (row) => row.unit.kind === "canvas" && row.key.startsWith("a1:subagent-canvas"),
-    ),
-    "older reply's canvas must stay inline as history",
+    allUnitRows(snapshot).every((row) => row.unit.kind !== "canvas"),
+    "no reply should keep an inline canvas card when the dock is active",
   );
 });
 
-test("a live turn docks its canvas and keeps the same docked reply while streaming", () => {
+test("a live turn joins older docked canvases in chronological order", () => {
   const model = createTranscriptRowModel();
-  const card = subagentCardBlock("card-1", "call-1", 1);
+  const older = [userItem("u1"), assistantItem("a1", [replyRound([subagentCardBlock("old-card", "call-old", 1)])])];
 
-  const live = model.build([userItem("u1")], {
+  const live = model.build([...older, userItem("u2")], {
     ...idleLive,
     isSending: true,
-    liveRounds: [replyRound([card])],
+    liveRounds: [replyRound([subagentCardBlock("new-card", "call-new", 1)])],
   });
 
-  assert.ok(live.canvasDock, "live turn canvas must be docked");
-  assert.match(live.canvasDock.replyKey, /^live-turn-/);
+  assert.ok(live.canvasDock);
+  assert.equal(live.canvasDock.entries.length, 2);
+  assert.equal(live.canvasDock.entries[0].replyKey, "a1");
+  assert.match(live.canvasDock.entries[1].replyKey, /^live-turn-/);
   const activity = live.rows.at(-1);
   assert.equal(activity.kind, "assistant-activity");
   assert.ok(activity.units.every((unit) => unit.unit.kind !== "canvas"));
-  // 流式正文增长只改变正文行，停靠画布仍是同一个回复。
-  const grown = model.build([userItem("u1")], {
+
+  // 流式正文增长只改变正文行；停靠条目与回复归属保持稳定。
+  const grown = model.build([...older, userItem("u2")], {
     ...idleLive,
     isSending: true,
     liveRounds: [
-      replyRound([card, textBlock("t1", "第一段输出"), textBlock("t2", "第二段输出")]),
+      replyRound([
+        subagentCardBlock("new-card", "call-new", 1),
+        textBlock("t1", "第一段输出"),
+        textBlock("t2", "第二段输出"),
+      ]),
     ],
   });
-  assert.equal(grown.canvasDock.replyKey, live.canvasDock.replyKey);
+  assert.deepEqual(
+    grown.canvasDock.entries.map((entry) => entry.replyKey),
+    live.canvasDock.entries.map((entry) => entry.replyKey),
+  );
   assert.ok(grown.rows.at(-1).units.every((unit) => unit.unit.kind !== "canvas"));
 });
 
@@ -172,7 +191,8 @@ test("the docked canvas survives settlement into the persisted twin", () => {
 
   assert.equal(settled.liveStartIndex, -1);
   assert.ok(settled.canvasDock, "canvas stays docked after the turn settles");
-  assert.equal(settled.canvasDock.replyKey, live.canvasDock.replyKey);
+  assert.equal(settled.canvasDock.entries.length, 1);
+  assert.equal(settled.canvasDock.entries[0].replyKey, live.canvasDock.entries[0].replyKey);
   assert.ok(
     allUnitRows(settled).every((row) => row.unit.kind !== "canvas"),
     "settled activity row must not keep the canvas inline",
@@ -202,14 +222,24 @@ test("ChatTranscript reserves a separate dock band outside the scroll viewport",
   assert.match(transcript, /const transcriptBottomReservePx = shouldReserveTranscriptBottomSpace\s*\?\s*hasCanvasDock\s*\?\s*16\s*:/);
   assert.match(transcript, /canvasDockTarget=\{canvasDockEl\}/);
 
-  // 画布通过 portal 渲染进停靠区，输出区不再因消息增长推动它。
+  // 画布通过 portal 渲染进停靠区，输出区不再因消息增长推动它；所有条目汇入
+  // 同一个 DockedSubagentCanvas（不是每个回复各一张卡片）。
   assert.match(list, /createPortal\(/);
-  assert.match(list, /<DockedSubagentCanvas key=\{canvasDock\.replyKey\} unit=\{canvasDock\.unit\} \/>/);
+  assert.match(
+    list,
+    /<DockedSubagentCanvas units=\{canvasDock\.entries\.map\(\(entry\) => entry\.unit\)\} \/>/,
+  );
   assert.match(list, /canvasDock && canvasDockTarget/);
 
-  // 停靠画布与内联画布共用同一套 lookup / 合并逻辑，只是渲染位置不同。
+  // 停靠画布把各回复的 rounds 拍平后统一 lookup / 合并成一张画布（单主节点 + 多子代理）。
   assert.match(renderUnit, /data-subagent-canvas-dock=""/);
   assert.match(renderUnit, /export const DockedSubagentCanvas/);
-  assert.match(renderUnit, /useSubagentCanvasLookupFromRounds\(props\.unit\.rounds\)/);
+  assert.match(renderUnit, /props\.units\.flatMap\(\(unit\) => unit\.rounds\)/);
   assert.match(renderUnit, /mergeSubagentCanvasGroups\(orderedSubagentCanvasGroups\(subagentCanvasLookup\)\)/);
+  const dockedSource = renderUnit.slice(renderUnit.indexOf("export const DockedSubagentCanvas"));
+  assert.equal(
+    (dockedSource.match(/<SubagentCanvas\b/g) ?? []).length,
+    1,
+    "the dock renders one merged canvas for every dispatched task",
+  );
 });

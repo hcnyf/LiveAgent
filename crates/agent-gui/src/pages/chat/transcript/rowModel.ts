@@ -227,13 +227,17 @@ export type AssistantActivityRow = {
 export type TranscriptRow = SummaryRow | UserRow | AssistantUnitRow | AssistantActivityRow;
 
 /**
- * 最新回复的子代理画布：不参与正文滚动流，停靠在正文视口下方、输入框上方。
- * `AssistantCanvasRenderUnit` 的数据仍来自该回复的 rounds，只是渲染位置改由
- * TranscriptList 通过 portal 放进 ChatTranscript 的底部停靠区。
+ * 会话级子代理画布条目：某条回复里的子代理卡片集合。
+ * 全部回复的条目都会拿到会话底部同一张停靠卡片里合并渲染
+ * （一个主节点连接所有子代理），不再按回复各出一张卡片。
  */
-export type DockedSubagentCanvas = {
+export type DockedSubagentCanvasEntry = {
   replyKey: string;
   unit: AssistantCanvasRenderUnit;
+};
+
+export type DockedSubagentCanvas = {
+  entries: DockedSubagentCanvasEntry[];
 };
 
 export type TranscriptRowsSnapshot = {
@@ -757,11 +761,18 @@ export function createTranscriptRowModel(): TranscriptRowModel {
     /** 去掉停靠画布后的活动行 units（按源数组身份缓存，保持 memo 稳定）。 */
     activityUnits: AssistantUnitRow[] | null;
     activitySourceUnits: AssistantUnitRow[] | null;
-    dockedCanvas: DockedSubagentCanvas | null;
+    dockedCanvas: DockedSubagentCanvasEntry | null;
   } | null = null;
   let pendingSettle: { replyKey: string; historyLenAtStart: number } | null = null;
   let deferredSettles: { replyKey: string; historyLenAtStart: number }[] = [];
   let draftRoundCache: { text: string; round: LiveRound } | null = null;
+  // 历史行抽画布结果（按源数组身份缓存）：流式期间历史行不变时，去画布后的
+  // 行对象保持同一引用，历史行不会因底部停靠画布变化而整体重渲染。
+  let historyCanvasDockCache: {
+    source: TranscriptRow[];
+    rows: TranscriptRow[];
+    entries: DockedSubagentCanvasEntry[];
+  } | null = null;
 
   const reset = () => {
     rowCache = new WeakMap();
@@ -772,6 +783,7 @@ export function createTranscriptRowModel(): TranscriptRowModel {
     pendingSettle = null;
     deferredSettles = [];
     draftRoundCache = null;
+    historyCanvasDockCache = null;
   };
 
   const draftRound = (text: string): LiveRound => {
@@ -915,6 +927,54 @@ export function createTranscriptRowModel(): TranscriptRowModel {
     return rows;
   };
 
+  /**
+   * 把历史行里的所有画布抽出来（独立 canvas 行；收尾后 activity 行 units 末尾），
+   * 汇总进会话底部同一张停靠卡片——多个派发任务共用一张主节点连接所有子代理。
+   * 按 source 数组身份缓存结果，流式期间历史行对象引用保持不变。
+   */
+  const extractHistoryCanvasDock = (source: TranscriptRow[]) => {
+    if (historyCanvasDockCache?.source === source) return historyCanvasDockCache;
+    let changed = false;
+    const entries: DockedSubagentCanvasEntry[] = [];
+    const next: TranscriptRow[] = [];
+    for (const row of source) {
+      if (row.kind === "assistant-unit" && row.unit.kind === "canvas") {
+        entries.push({ replyKey: row.replyKey, unit: row.unit });
+        changed = true;
+        const previousTail = next.at(-1);
+        if (previousTail) {
+          // 画布行原本承担回复与下一条消息之间的间隙；抽出后由前一行接手。
+          next[next.length - 1] = { ...previousTail, gapAfter: row.gapAfter };
+        }
+        continue;
+      }
+      if (row.kind === "assistant-activity" && row.units.length > 0) {
+        const lastUnit = row.units[row.units.length - 1];
+        if (lastUnit && lastUnit.unit.kind === "canvas") {
+          entries.push({ replyKey: row.replyKey, unit: lastUnit.unit });
+          changed = true;
+          const remainingUnits = row.units.slice(0, -1);
+          if (remainingUnits.length === 0) {
+            const previousTail = next.at(-1);
+            if (previousTail) {
+              next[next.length - 1] = { ...previousTail, gapAfter: row.gapAfter };
+            }
+          } else {
+            const activity = buildAssistantActivityRow(row.replyKey, remainingUnits);
+            next.push({ ...activity, gapAfter: row.gapAfter });
+          }
+          continue;
+        }
+      }
+      next.push(row);
+    }
+    const result = changed
+      ? { source, rows: next, entries }
+      : { source, rows: source, entries: [] };
+    historyCanvasDockCache = result;
+    return result;
+  };
+
   const build = (
     historyItems: RenderTimelineItem[],
     live: LiveTailInput,
@@ -1006,7 +1066,7 @@ export function createTranscriptRowModel(): TranscriptRowModel {
 
     let rows = historyRows;
     let liveStartIndex = -1;
-    let canvasDock: DockedSubagentCanvas | null = null;
+    const dockEntries: DockedSubagentCanvasEntry[] = [];
     if ((liveTailVisible || pendingSettle) && activeTurn) {
       // 运行中压缩：前半段回复已经作为历史项落库（assistant → summary），后半段
       // 仍在流式。把从本 turn 起点开始的尾部历史项（只允许 assistant/summary，
@@ -1086,41 +1146,20 @@ export function createTranscriptRowModel(): TranscriptRowModel {
           ? activeTurn.lastActivityRow
           : buildAssistantActivityRow(activeTurn.replyKey, activityUnits);
       activeTurn.lastActivityRow = liveActivity;
-      rows = [...visibleHistoryRows, liveActivity];
+      const historyExtraction = extractHistoryCanvasDock(visibleHistoryRows);
+      rows = [...historyExtraction.rows, liveActivity];
+      dockEntries.push(...historyExtraction.entries);
+      if (activeTurn.dockedCanvas) dockEntries.push(activeTurn.dockedCanvas);
       liveStartIndex = rows.length - 1;
-      canvasDock = activeTurn.dockedCanvas;
     } else {
-      // 没有运行中回复时：只有「最后一条回复」自带的画布才停靠；更早回复里的
-      // 画布继续留在原位作为历史（后面还有用户消息等时不动）。
-      const lastRow = rows.at(-1);
-      if (lastRow && lastRow.kind === "assistant-unit" && lastRow.unit.kind === "canvas") {
-        canvasDock = { replyKey: lastRow.replyKey, unit: lastRow.unit };
-        rows = rows.slice(0, -1);
-        const previousTail = rows.at(-1);
-        if (previousTail) {
-          // 画布行原本承担回复与下一条消息之间的间隙；抽出后由前一行接手。
-          rows[rows.length - 1] = { ...previousTail, gapAfter: lastRow.gapAfter };
-        }
-      } else if (lastRow && lastRow.kind === "assistant-activity" && lastRow.units.length > 0) {
-        // 收尾后认领回历史的回复（或会话重开后加载的历史）是整行 activity，
-        // 画布在 units 末尾，同样抽出来停靠。
-        const lastUnit = lastRow.units[lastRow.units.length - 1];
-        if (lastUnit && lastUnit.unit.kind === "canvas") {
-          canvasDock = { replyKey: lastRow.replyKey, unit: lastUnit.unit };
-          const remainingUnits = lastRow.units.slice(0, -1);
-          if (remainingUnits.length === 0) {
-            rows = rows.slice(0, -1);
-            const previousTail = rows.at(-1);
-            if (previousTail) {
-              rows[rows.length - 1] = { ...previousTail, gapAfter: lastRow.gapAfter };
-            }
-          } else {
-            const activity = buildAssistantActivityRow(lastRow.replyKey, remainingUnits);
-            rows = [...rows.slice(0, -1), { ...activity, gapAfter: lastRow.gapAfter }];
-          }
-        }
-      }
+      // 没有运行中回复时：把历史里所有回复的画布一并抽出，汇总进会话底部同一张
+      // 停靠卡片（不再按回复拆分多张画布）。
+      const historyExtraction = extractHistoryCanvasDock(rows);
+      rows = historyExtraction.rows;
+      dockEntries.push(...historyExtraction.entries);
     }
+    const canvasDock: DockedSubagentCanvas | null =
+      dockEntries.length > 0 ? { entries: dockEntries } : null;
 
     return { rows, liveStartIndex, canvasDock };
   };
