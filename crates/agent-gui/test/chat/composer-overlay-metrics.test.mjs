@@ -164,7 +164,7 @@ test("jump-to-bottom centers on the composer card and clears its floating chrome
   );
   assert.match(
     jumpButton,
-    /bottom:\s*Math\.ceil\(bottomReservePx\)\s*\+\s*Math\.ceil\(floatingOverhangPx\)\s*\+\s*16/,
+    /bottom:\s*hasCanvasDock\s*\?\s*canvasDockHeight\s*\+\s*composerSpacerPx\s*\+\s*16\s*:\s*Math\.ceil\(bottomReservePx\)\s*\+\s*Math\.ceil\(floatingOverhangPx\)\s*\+\s*16/,
   );
 
   assert.match(paneHostSource, /onFloatingOverhangChange=\{setComposerFloatingOverhang\}/);

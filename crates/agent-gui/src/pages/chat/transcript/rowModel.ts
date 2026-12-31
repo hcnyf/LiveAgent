@@ -226,11 +226,23 @@ export type AssistantActivityRow = {
 
 export type TranscriptRow = SummaryRow | UserRow | AssistantUnitRow | AssistantActivityRow;
 
+/**
+ * 最新回复的子代理画布：不参与正文滚动流，停靠在正文视口下方、输入框上方。
+ * `AssistantCanvasRenderUnit` 的数据仍来自该回复的 rounds，只是渲染位置改由
+ * TranscriptList 通过 portal 放进 ChatTranscript 的底部停靠区。
+ */
+export type DockedSubagentCanvas = {
+  replyKey: string;
+  unit: AssistantCanvasRenderUnit;
+};
+
 export type TranscriptRowsSnapshot = {
   rows: TranscriptRow[];
   // Exactly one stable activity row is force-mounted for the active reply.
   // Its completed and mutable child units reconcile inside that outer row.
   liveStartIndex: number;
+  /** 最新回复若带子代理画布，则从 rows 中抽出并作为底部停靠区渲染。 */
+  canvasDock: DockedSubagentCanvas | null;
 };
 
 export type LiveTailInput = LiveTranscriptState & {
@@ -742,6 +754,10 @@ export function createTranscriptRowModel(): TranscriptRowModel {
     lastLiveUnits: AssistantUnitRow[];
     settlingUnits: AssistantUnitRow[] | null;
     lastActivityRow: AssistantActivityRow | null;
+    /** 去掉停靠画布后的活动行 units（按源数组身份缓存，保持 memo 稳定）。 */
+    activityUnits: AssistantUnitRow[] | null;
+    activitySourceUnits: AssistantUnitRow[] | null;
+    dockedCanvas: DockedSubagentCanvas | null;
   } | null = null;
   let pendingSettle: { replyKey: string; historyLenAtStart: number } | null = null;
   let deferredSettles: { replyKey: string; historyLenAtStart: number }[] = [];
@@ -918,6 +934,9 @@ export function createTranscriptRowModel(): TranscriptRowModel {
         lastLiveUnits: [],
         settlingUnits: null,
         lastActivityRow: null,
+        activityUnits: null,
+        activitySourceUnits: null,
+        dockedCanvas: null,
       };
     } else if (liveTailVisible && !activeTurn) {
       pendingSettle = null;
@@ -928,6 +947,9 @@ export function createTranscriptRowModel(): TranscriptRowModel {
         lastLiveUnits: [],
         settlingUnits: null,
         lastActivityRow: null,
+        activityUnits: null,
+        activitySourceUnits: null,
+        dockedCanvas: null,
       };
     } else if (!liveTailVisible && activeTurn) {
       // 落定交接：丢弃 activeTurn 的判据是「历史自 historyLenAtStart 起有没有
@@ -984,6 +1006,7 @@ export function createTranscriptRowModel(): TranscriptRowModel {
 
     let rows = historyRows;
     let liveStartIndex = -1;
+    let canvasDock: DockedSubagentCanvas | null = null;
     if ((liveTailVisible || pendingSettle) && activeTurn) {
       // 运行中压缩：前半段回复已经作为历史项落库（assistant → summary），后半段
       // 仍在流式。把从本 turn 起点开始的尾部历史项（只允许 assistant/summary，
@@ -1043,16 +1066,63 @@ export function createTranscriptRowModel(): TranscriptRowModel {
         }
         liveUnits = activeTurn.settlingUnits;
       }
+      // 画布从活动行 units 末尾抽出，停靠到正文视口之外（见 TranscriptList 的
+      // portal 渲染）：流式消息增长只会撑开正文视口，不再推着画布上下跳。
+      // 按源 units 数组缓存去画布后的结果，保证无变化帧的活动行身份稳定。
+      if (activeTurn.activitySourceUnits !== liveUnits) {
+        const lastUnit = liveUnits.at(-1);
+        if (lastUnit && lastUnit.unit.kind === "canvas") {
+          activeTurn.activityUnits = liveUnits.slice(0, -1);
+          activeTurn.dockedCanvas = { replyKey: activeTurn.replyKey, unit: lastUnit.unit };
+        } else {
+          activeTurn.activityUnits = liveUnits;
+          activeTurn.dockedCanvas = null;
+        }
+        activeTurn.activitySourceUnits = liveUnits;
+      }
+      const activityUnits = activeTurn.activityUnits ?? liveUnits;
       const liveActivity =
-        activeTurn.lastActivityRow && activeTurn.lastActivityRow.units === liveUnits
+        activeTurn.lastActivityRow && activeTurn.lastActivityRow.units === activityUnits
           ? activeTurn.lastActivityRow
-          : buildAssistantActivityRow(activeTurn.replyKey, liveUnits);
+          : buildAssistantActivityRow(activeTurn.replyKey, activityUnits);
       activeTurn.lastActivityRow = liveActivity;
       rows = [...visibleHistoryRows, liveActivity];
       liveStartIndex = rows.length - 1;
+      canvasDock = activeTurn.dockedCanvas;
+    } else {
+      // 没有运行中回复时：只有「最后一条回复」自带的画布才停靠；更早回复里的
+      // 画布继续留在原位作为历史（后面还有用户消息等时不动）。
+      const lastRow = rows.at(-1);
+      if (lastRow && lastRow.kind === "assistant-unit" && lastRow.unit.kind === "canvas") {
+        canvasDock = { replyKey: lastRow.replyKey, unit: lastRow.unit };
+        rows = rows.slice(0, -1);
+        const previousTail = rows.at(-1);
+        if (previousTail) {
+          // 画布行原本承担回复与下一条消息之间的间隙；抽出后由前一行接手。
+          rows[rows.length - 1] = { ...previousTail, gapAfter: lastRow.gapAfter };
+        }
+      } else if (lastRow && lastRow.kind === "assistant-activity" && lastRow.units.length > 0) {
+        // 收尾后认领回历史的回复（或会话重开后加载的历史）是整行 activity，
+        // 画布在 units 末尾，同样抽出来停靠。
+        const lastUnit = lastRow.units[lastRow.units.length - 1];
+        if (lastUnit && lastUnit.unit.kind === "canvas") {
+          canvasDock = { replyKey: lastRow.replyKey, unit: lastUnit.unit };
+          const remainingUnits = lastRow.units.slice(0, -1);
+          if (remainingUnits.length === 0) {
+            rows = rows.slice(0, -1);
+            const previousTail = rows.at(-1);
+            if (previousTail) {
+              rows[rows.length - 1] = { ...previousTail, gapAfter: lastRow.gapAfter };
+            }
+          } else {
+            const activity = buildAssistantActivityRow(lastRow.replyKey, remainingUnits);
+            rows = [...rows.slice(0, -1), { ...activity, gapAfter: lastRow.gapAfter }];
+          }
+        }
+      }
     }
 
-    return { rows, liveStartIndex };
+    return { rows, liveStartIndex, canvasDock };
   };
 
   return { build, reset };

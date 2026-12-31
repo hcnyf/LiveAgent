@@ -67,18 +67,48 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
   const showNoModelsState = !hasModels;
   const showStartChatState = hasModels && historyItems.length === 0 && !isSending;
   const shouldReserveTranscriptBottomSpace = !(showNoModelsState || showStartChatState);
-  // The reserve minimum doubles as the scroll-follow reattach zone: stopping
-  // anywhere inside the reserve looks like "the bottom" to the user, so the
-  // zone must stay >= this minimum for scroll-back-to-bottom to re-stick.
-  const transcriptBottomReservePx = shouldReserveTranscriptBottomSpace
-    ? Math.max(BOTTOM_REATTACH_ZONE_PX, Math.ceil(bottomReservePx) + 12)
-    : 0;
   // The native viewport arrives via a callback ref → state so scroll-follow
   // and the virtualizer re-bind on identity changes. Keeping the transcript
   // off Base UI's custom ScrollArea also removes its per-scroll geometry,
   // computed-style and inherited CSS-variable work from WebKit's hot path.
   const [scrollViewport, setScrollViewport] = useState<HTMLDivElement | null>(null);
   const transcriptRootRef = useRef<HTMLDivElement | null>(null);
+  // 底部停靠区：最新回复的子代理画布通过 portal 渲染在这里（正文滚动视口之外）。
+  // 它的实测高度决定正文视口缩短多少、输入区让位多少。
+  const [canvasDockEl, setCanvasDockEl] = useState<HTMLDivElement | null>(null);
+  const [canvasDockHeight, setCanvasDockHeight] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!canvasDockEl) {
+      setCanvasDockHeight(0);
+      return;
+    }
+    const measure = () => {
+      const next = Math.ceil(canvasDockEl.getBoundingClientRect().height);
+      setCanvasDockHeight((current) => (current === next ? current : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvasDockEl);
+    return () => observer.disconnect();
+  }, [canvasDockEl]);
+
+  // The reserve minimum doubles as the scroll-follow reattach zone: stopping
+  // anywhere inside the reserve looks like "the bottom" to the user, so the
+  // zone must stay >= this minimum for scroll-back-to-bottom to re-stick.
+  // 底部停靠子代理画布时，正文视口在画布上方结束（画布 + 输入区占位都移到
+  // 滚动视口之外），正文不再需要为输入区留一大段空白，只留一点呼吸间距。
+  const hasCanvasDock = canvasDockHeight > 0;
+  // 停靠区与输入区之间的占位：输入区浮层盖住的高度（含任务药丸的额外上探）。
+  const composerSpacerPx = hasCanvasDock
+    ? Math.ceil(bottomReservePx) + Math.ceil(floatingOverhangPx)
+    : 0;
+  const transcriptBottomReservePx = shouldReserveTranscriptBottomSpace
+    ? hasCanvasDock
+      ? 16
+      : Math.max(BOTTOM_REATTACH_ZONE_PX, Math.ceil(bottomReservePx) + 12)
+    : 0;
 
   const [transcriptContextMenu, setTranscriptContextMenu] =
     useState<TranscriptContextMenuState | null>(null);
@@ -199,13 +229,13 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
       // `@container`: transcript overlays (FloorNavRail 等) size against the
       // pane, not the viewport — a narrow pane in a wide split window must
       // degrade like a narrow window.
-      className="@container relative min-h-0 flex-1"
+      className="@container relative flex min-h-0 flex-1 flex-col"
       onContextMenu={handleTranscriptContextMenu}
     >
       <div
         ref={setScrollViewport}
         data-scroll-viewport
-        className="chat-transcript-scrollbar mx-1.5 h-full overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
+        className="chat-transcript-scrollbar mx-1.5 min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
       >
         <div
           className={cn(
@@ -270,6 +300,7 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
                   onFirstLayoutSettled={
                     shouldDeferTranscriptReveal ? handleFirstLayoutSettled : undefined
                   }
+                  canvasDockTarget={canvasDockEl}
                 />
               </RowInteractionProvider>
             </ReaderDetachedProvider>
@@ -278,6 +309,12 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
           <div style={{ height: transcriptBottomReservePx }} />
         </div>
       </div>
+      {/* 子代理画布停靠区 + 输入区让位：都在正文滚动视口之外，画布出现时正文
+          视口整体缩短，消息滚动/流式增长不再把卡片顶上去再落回来。 */}
+      <div ref={setCanvasDockEl} className="mx-1.5 shrink-0 empty:hidden" />
+      {hasCanvasDock ? (
+        <div aria-hidden="true" className="shrink-0" style={{ height: composerSpacerPx }} />
+      ) : null}
       <TranscriptWidthControls
         hostRef={transcriptRootRef}
         width={contentWidth}
@@ -291,7 +328,11 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
           conversationId={conversationId}
           floors={floors}
           activeRowKey={activeFloorKey}
-          bottomOffset={`${Math.ceil(transcriptBottomReservePx) + 8}px`}
+          bottomOffset={`${
+            (hasCanvasDock
+              ? canvasDockHeight + composerSpacerPx
+              : Math.ceil(transcriptBottomReservePx)) + 8
+          }px`}
           scrollViewport={scrollViewport}
           onJump={handleFloorJump}
         />
@@ -312,7 +353,9 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
           // over the transcript, so any overlap would hide the button.
           style={{
             left: `calc(50% + ${Math.round(composerCenterOffsetPx)}px)`,
-            bottom: Math.ceil(bottomReservePx) + Math.ceil(floatingOverhangPx) + 16,
+            bottom: hasCanvasDock
+              ? canvasDockHeight + composerSpacerPx + 16
+              : Math.ceil(bottomReservePx) + Math.ceil(floatingOverhangPx) + 16,
           }}
         >
           <ChevronDown className="size-4" />

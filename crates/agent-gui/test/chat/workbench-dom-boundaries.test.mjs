@@ -210,7 +210,12 @@ test("conversation transcript and composer share one stable workbench surface", 
   assert.match(conversationPaneHostSource, /<ConversationSurface/);
   assert.match(conversationSurfaceSource, /data-workbench-surface="conversation"/);
   assert.match(conversationSurfaceSource, /snapshot\.conversationId/);
-  assert.doesNotMatch(conversationSurfaceSource, /data-file-upload-drop-zone/);
+  // 会话面板根节点就是原生文件投放区（拖到正文任意处都归属该会话）。
+  assert.match(conversationSurfaceSource, /data-file-upload-drop-zone=""/);
+  assert.match(
+    conversationSurfaceSource,
+    /data-file-upload-conversation-id=\{snapshot\.conversationId\}/,
+  );
   assert.match(conversationSurfaceSource, /data-workbench-surface-id=/);
   assert.match(conversationSurfaceSource, /data-conversation-transcript/);
   assert.match(conversationSurfaceSource, /data-conversation-composer/);

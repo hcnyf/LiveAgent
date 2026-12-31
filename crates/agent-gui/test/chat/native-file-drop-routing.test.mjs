@@ -232,7 +232,7 @@ test("upload rectangle fallback does not widen beyond the composer zone", () => 
   );
 });
 
-test("native upload marker covers only the composer dialog", () => {
+test("native upload markers cover the conversation pane and the composer dialog", () => {
   const chatPage = readFileSync("src/pages/ChatPage.tsx", "utf8");
   const conversationPaneHost = readFileSync(
     "src/pages/chat/surfaces/ConversationPaneHost.tsx",
@@ -247,7 +247,12 @@ test("native upload marker covers only the composer dialog", () => {
   assert.match(chatPage, /<ConversationPaneHost/);
   assert.doesNotMatch(chatPage, /data-file-upload-drop-zone/);
   assert.doesNotMatch(conversationPaneHost, /data-file-upload-drop-zone/);
-  assert.doesNotMatch(conversationSurface, /data-file-upload-drop-zone/);
+  // 会话面板根节点是会话级投放区：拖到正文区也能落到该会话（多 Pane 按位置归属）。
+  assert.match(conversationSurface, /data-file-upload-drop-zone=""/);
+  assert.match(
+    conversationSurface,
+    /data-file-upload-conversation-id=\{snapshot\.conversationId\}/,
+  );
   assert.match(
     composer,
     /ref=\{glassCardRef\}[\s\S]*?data-file-upload-drop-zone=""/,

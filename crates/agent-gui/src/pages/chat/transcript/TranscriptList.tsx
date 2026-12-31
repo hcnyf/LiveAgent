@@ -28,6 +28,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import type {
   HistoryMessageRef,
   RenderSummaryCard,
@@ -39,7 +40,7 @@ import {
   subscribeToolApprovalsForConversation,
 } from "../../../lib/tools/toolApproval";
 import { AssistantActivityRow } from "./AssistantActivityRow";
-import { AssistantRenderUnit } from "./AssistantRenderUnit";
+import { AssistantRenderUnit, DockedSubagentCanvas } from "./AssistantRenderUnit";
 import {
   initialTranscriptLayout,
   readTranscriptScrollPosition,
@@ -132,6 +133,8 @@ export type TranscriptListProps = {
   // ChatTranscript keeps the transcript hidden behind the loading overlay
   // until then, so estimate→measure corrections never show as jumps.
   onFirstLayoutSettled?: () => void;
+  /** 子代理画布停靠区容器（ChatTranscript 渲染在滚动视口下方）。 */
+  canvasDockTarget?: HTMLElement | null;
 };
 
 // The whole transcript lives in one virtualized container. Assistant replies
@@ -163,6 +166,7 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
     onResendFromEdit,
     onBranchConversation,
     onFirstLayoutSettled,
+    canvasDockTarget,
   } = props;
 
   const liveState = useSyncExternalStore(
@@ -191,7 +195,7 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
   // 手动压缩空闲态只置 isCompactionRunning、不置 isSending，仍要显示「正在
   // 压缩」live tail：把它并入可见性 gate（只影响 live tail 是否显示，不改动
   // 其他 isSending 语义）。
-  const { rows, liveStartIndex } = useMemo(
+  const { rows, liveStartIndex, canvasDock } = useMemo(
     () => rowModel.build(historyItems, { ...liveState, isSending, isCompactionRunning }),
     [rowModel, historyItems, liveState, isSending, isCompactionRunning],
   );
@@ -755,6 +759,16 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
           );
         })}
       </div>
+      {/* 最新回复的子代理画布停靠在正文滚动视口之外（ChatTranscript 的停靠区），
+          正文视口随之缩短：消息滚动/流式增长不再推着卡片上下移动。 */}
+      {canvasDock && canvasDockTarget
+        ? createPortal(
+            <div className="layer-popover mx-auto w-full max-w-transcript-web px-5 pt-1 pb-2">
+              <DockedSubagentCanvas key={canvasDock.replyKey} unit={canvasDock.unit} />
+            </div>,
+            canvasDockTarget,
+          )
+        : null}
     </ReplyHoverProvider>
   );
 });

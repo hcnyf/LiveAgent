@@ -114,13 +114,7 @@ const AssistantFooterUnit = memo(function AssistantFooterUnit(props: {
   );
 });
 
-/**
- * 独立的子代理画布行：运行中与收尾后由同一个 unit key 渲染，不随 work trace
- * 展开/收起或正文从过程区挪到回答区而卸载重挂，画布稳定停在回复底部。
- */
-const AssistantCanvasUnit = memo(function AssistantCanvasUnit(props: {
-  unit: AssistantCanvasRenderUnit;
-}) {
+function SubagentCanvasBody(props: { unit: AssistantCanvasRenderUnit }) {
   const subagentCanvasLookup = useSubagentCanvasLookupFromRounds(props.unit.rounds);
   const mergedSubagentGroup = useMemo(
     () => mergeSubagentCanvasGroups(orderedSubagentCanvasGroups(subagentCanvasLookup)),
@@ -128,12 +122,39 @@ const AssistantCanvasUnit = memo(function AssistantCanvasUnit(props: {
   );
   if (!mergedSubagentGroup || !subagentCanvasLookup) return null;
   return (
+    <div className="min-w-0">
+      <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
+        <SubagentCanvas key={mergedSubagentGroup.parentToolCallId} group={mergedSubagentGroup} />
+      </SubagentCanvasLookupProvider>
+    </div>
+  );
+}
+
+/**
+ * 独立的子代理画布行：历史回复里的画布仍以内联行渲染在回复底部
+ * （运行中↔收尾切换时同一个 key，不随 work trace 展开收起而卸载重挂）。
+ */
+const AssistantCanvasUnit = memo(function AssistantCanvasUnit(props: {
+  unit: AssistantCanvasRenderUnit;
+}) {
+  return (
     <div className="w-full max-w-full" data-assistant-row>
-      <div className="min-w-0">
-        <SubagentCanvasLookupProvider value={subagentCanvasLookup}>
-          <SubagentCanvas key={mergedSubagentGroup.parentToolCallId} group={mergedSubagentGroup} />
-        </SubagentCanvasLookupProvider>
-      </div>
+      <SubagentCanvasBody unit={props.unit} />
+    </div>
+  );
+});
+
+/**
+ * 停靠在正文视口下方的画布（最新回复的画布）。由 TranscriptList 通过 portal
+ * 渲染进 ChatTranscript 的停靠区：正文视口随停靠区高度缩短，流式消息不再把
+ * 卡片往上顶、再回落。
+ */
+export const DockedSubagentCanvas = memo(function DockedSubagentCanvas(props: {
+  unit: AssistantCanvasRenderUnit;
+}) {
+  return (
+    <div className="w-full max-w-full" data-assistant-row data-subagent-canvas-dock="">
+      <SubagentCanvasBody unit={props.unit} />
     </div>
   );
 });

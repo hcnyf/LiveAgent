@@ -23,6 +23,9 @@ export function ConversationSurface(props: ConversationSurfaceProps) {
   const snapshot = useConversationSurfaceSnapshot(controller);
   const { transcript, composer } = renderContent(snapshot);
 
+  // 原生文件拖入的会话级投放区：拖到该会话面板任意位置（正文或输入区）都按
+  // 这个会话导入附件。输入框卡片上的标记保留（WebUI/HTML5 仍用），这里补上
+  // 外层区域，避免拖到正文区时被静默忽略。
   return (
     <div
       data-workbench-pane-id={paneId}
@@ -31,6 +34,8 @@ export function ConversationSurface(props: ConversationSurfaceProps) {
       data-chat-width-owner=""
       data-conversation-compaction-phase={snapshot.compaction.phase}
       data-conversation-approval-count={snapshot.approvals.length}
+      data-file-upload-drop-zone=""
+      data-file-upload-conversation-id={snapshot.conversationId}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       style={
         {
