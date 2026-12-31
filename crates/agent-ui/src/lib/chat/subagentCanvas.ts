@@ -19,6 +19,12 @@ export const SUBAGENT_CANVAS_METRICS = {
   gapY: 12,
 } as const;
 
+/**
+ * 画布滚动区默认最大高度：沿用原「子节点高度 × 个数 + 内边距」的算法，
+ * 子节点个数由 3 降到 2，避免多子代理时卡片在底部占掉过多会话空间。
+ */
+export const SUBAGENT_CANVAS_MAX_HEIGHT = SUBAGENT_CANVAS_METRICS.childHeight * 2 + 40;
+
 export const SUBAGENT_CANVAS_MIN_SCALE = 0.6;
 export const SUBAGENT_CANVAS_MAX_SCALE = 1.4;
 export const SUBAGENT_CANVAS_SCALE_STEP = 0.1;

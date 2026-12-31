@@ -15,6 +15,7 @@ const {
   subagentCanvasStructureKey,
   withoutCanvasSubagentCards,
   SUBAGENT_CANVAS_METRICS,
+  SUBAGENT_CANVAS_MAX_HEIGHT,
   SUBAGENT_CANVAS_MAX_SCALE,
   SUBAGENT_CANVAS_MIN_SCALE,
 } = loader.loadModule("@liveagent/ui/lib/chat/subagentCanvas.ts");
@@ -358,4 +359,18 @@ test("subagent canvas can collapse into one compact bar while keeping stop and c
   assert.ok(stopIndex > 0 && stopIndex < toggleIndex, "stop button stays in header");
   // 重新展开后 Ctrl/Cmd+滚轮缩放监听仍然重新绑定。
   assert.match(source, /\}, \[collapsed\]\);/);
+});
+
+test("canvas max height caps the scroll area to two child rows plus padding", () => {
+  // 上限沿用原公式（childHeight * N + 40），N 从 3 降到 2，不写死像素。
+  assert.equal(SUBAGENT_CANVAS_MAX_HEIGHT, SUBAGENT_CANVAS_METRICS.childHeight * 2 + 40);
+  const source = readFileSync(
+    new URL(
+      "../../../agent-ui/src/components/chat/assistant-bubble/SubagentCanvas.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(source, /style=\{\{ maxHeight: SUBAGENT_CANVAS_MAX_HEIGHT \}\}/);
+  assert.doesNotMatch(source, /childHeight \* 3 \+ 40/);
 });

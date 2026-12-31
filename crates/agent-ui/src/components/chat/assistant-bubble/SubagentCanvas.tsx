@@ -18,7 +18,7 @@ import {
   clampSubagentCanvasScale,
   collectSubagentCanvasGroupsFromBlocks,
   layoutSubagentCanvas,
-  SUBAGENT_CANVAS_METRICS,
+  SUBAGENT_CANVAS_MAX_HEIGHT,
   SUBAGENT_CANVAS_SCALE_STEP,
   type SubagentCanvasBlockList,
   type SubagentCanvasGroup,
@@ -190,7 +190,7 @@ export function SubagentCanvas(props: {
           <div
             ref={scrollRef}
             className="overflow-auto px-1 py-1"
-            style={{ maxHeight: SUBAGENT_CANVAS_METRICS.childHeight * 3 + 40 }}
+            style={{ maxHeight: SUBAGENT_CANVAS_MAX_HEIGHT }}
           >
             <div
               style={{
