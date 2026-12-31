@@ -962,12 +962,11 @@ pub fn run() {
     // 非 Windows 平台为空操作。
     runtime::windows_sandbox::run_sandbox_launcher_if_requested();
 
-    // Redirection Guard / 提权 自愈:被提权进程(安装器/被动更新/管理员启动)拉起的实例
-    // 会带上 Redirection Guard 策略(整棵子进程树拒绝穿越 junction),或者本身就是管理员
-    // 高完整性进程(Windows UIPI 会直接拒绝非提权 Explorer 的文件拖放,鼠标显示禁止
-    // 光标)。进程无法自行降级,只能借 shell(explorer.exe,Medium 完整性)换一个干净的
-    // 普通权限创建者重启。必须早于窗口创建——用户看不到白屏或窗口跳动。非 Windows
-    // 平台为空操作。详见 runtime/redirection_guard.rs 的模块注释。
+    // Redirection Guard 自愈:被提权进程(安装器/被动更新)拉起的实例会带上该策略,
+    // 整棵子进程树因而拒绝穿越任何 reparse point(pnpm 的 node_modules 全是 junction)。
+    // 进程无法自行降级,只能借 shell 换一个干净的创建者。必须早于窗口创建——用户
+    // 看不到白屏或窗口跳动。非 Windows 平台为空操作。
+    // 详见 runtime/redirection_guard.rs 的模块注释。
     runtime::redirection_guard::ensure_clean_relaunch();
 
     // 日程快照的 timeZone 取全局默认时区(设置 → 通用),须在打开日程库之前安装。

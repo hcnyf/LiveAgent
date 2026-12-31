@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { nestedScrollerCanConsumeWheel, wheelDeltaToPx } from "./canvasDockWheel";
 import { RowInteractionProvider, useRowInteractionStore } from "./rowInteraction";
 import { TranscriptList, type TranscriptNavHandle } from "./TranscriptList";
 import { HistorySwitchLoadingOverlay } from "./TranscriptLoadingStates";
@@ -127,6 +128,59 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
     // 仍以 BOTTOM_REATTACH_ZONE_PX 为最小值（见 transcriptBottomReservePx）。
     config: { reattachZonePx: 0 },
   });
+
+  // 子代理画布停靠区（以及输入区让位等）在正文滚动视口之外：鼠标停在画布卡片
+  // 或周围留白上滚轮时，原生滚轮事件不会落到正文视口，会话就滚不动。这里把
+  // 视口之外、仍属于转录区域的滚轮转发成正文的滚动手势：
+  // - 正文视口内的滚轮天然生效，不介入；
+  // - 卡片内部还能滚的嵌套区域（画布内容）在对应方向优先自行滚动，到边再链给正文；
+  // - Ctrl/⌘+滚轮留给画布缩放，不拦截；
+  // - 在正文视口上派发一次合成的 wheel（不带冒泡，避免触发外层无关监听），让
+  //   滚动跟随引擎按真实用户手势处理「用户接管/贴底/加载更早历史」，再同步滚
+  //   scrollTop。
+  useEffect(() => {
+    const root = transcriptRootRef.current;
+    if (!root || !scrollViewport) return;
+    const handleTranscriptWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+      if (event.deltaY === 0) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && scrollViewport.contains(target)) return;
+      let node: Element | null = target;
+      while (node && node !== root) {
+        if (node instanceof HTMLElement) {
+          const style = getComputedStyle(node);
+          if (
+            nestedScrollerCanConsumeWheel(
+              style.overflowY,
+              node.scrollTop,
+              node.clientHeight,
+              node.scrollHeight,
+              event.deltaY,
+            )
+          ) {
+            return;
+          }
+        }
+        node = node.parentElement;
+      }
+      const deltaPx = wheelDeltaToPx(event.deltaY, event.deltaMode, scrollViewport.clientHeight);
+      if (deltaPx === 0) return;
+      event.preventDefault();
+      scrollViewport.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          bubbles: false,
+          cancelable: true,
+        }),
+      );
+      scrollViewport.scrollTop += deltaPx;
+    };
+    root.addEventListener("wheel", handleTranscriptWheel, { passive: false });
+    return () => root.removeEventListener("wheel", handleTranscriptWheel);
+  }, [scrollViewport]);
 
   // Earlier-history paging lives in TranscriptList next to the virtualizer:
   // a prepended page is anchored by the virtualizer's origin (the row under

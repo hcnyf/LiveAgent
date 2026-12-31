@@ -243,3 +243,46 @@ test("ChatTranscript reserves a separate dock band outside the scroll viewport",
     "the dock renders one merged canvas for every dispatched task",
   );
 });
+
+test("dock wheel helpers convert deltas and respect nested canvas scroll", () => {
+  const wheel = loader.loadModule("src/pages/chat/transcript/canvasDockWheel.ts");
+  assert.equal(wheel.wheelDeltaToPx(120, 0, 800), 120);
+  assert.equal(wheel.wheelDeltaToPx(-3, 1, 800), -48);
+  assert.equal(wheel.wheelDeltaToPx(1, 2, 800), 800);
+  // 非滚动容器 / 内容未溢出：不消费，交回正文。
+  assert.equal(wheel.nestedScrollerCanConsumeWheel("visible", 0, 100, 400, -100), false);
+  assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 100, -100), false);
+  // 画布内部可滚动：对应方向还有余量才由画布自己消费，到边后链给正文。
+  assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 20, 100, 400, -100), true);
+  assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 400, -100), false);
+  assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 400, 100), true);
+  assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 300, 100, 400, 100), false);
+});
+
+test("wheel over the canvas dock band scrolls the transcript viewport", () => {
+  const transcript = fs.readFileSync(
+    new URL("../../src/pages/chat/transcript/ChatTranscript.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    transcript,
+    /import \{ nestedScrollerCanConsumeWheel, wheelDeltaToPx \} from "\.\/canvasDockWheel"/,
+  );
+  // 停靠区在滚动视口之外：在转录根挂非 passive 的 wheel 监听，把视口外的滚轮
+  // 转成正文滚动；视口内的滚轮天然生效，不介入。
+  assert.match(
+    transcript,
+    /root\.addEventListener\("wheel", handleTranscriptWheel, \{ passive: false \}\)/,
+  );
+  assert.match(transcript, /if \(target && scrollViewport\.contains\(target\)\) return;/);
+  // Ctrl/⌘+滚轮留给画布缩放，不拦截。
+  assert.match(
+    transcript,
+    /if \(event\.defaultPrevented \|\| event\.ctrlKey \|\| event\.metaKey\) return;/,
+  );
+  // 卡片内部还能滚的区域先自己滚；否则在正文视口派发合成 wheel 并同步 scrollTop。
+  assert.match(transcript, /nestedScrollerCanConsumeWheel\(/);
+  assert.match(transcript, /scrollViewport\.dispatchEvent\(\s*new WheelEvent\("wheel",/);
+  assert.match(transcript, /scrollViewport\.scrollTop \+= deltaPx/);
+});
