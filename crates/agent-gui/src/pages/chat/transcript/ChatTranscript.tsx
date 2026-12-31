@@ -19,7 +19,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { nestedScrollerCanConsumeWheel, wheelDeltaToPx } from "./canvasDockWheel";
+import {
+  isVerticalScrollRegion,
+  nestedScrollerCanConsumeWheel,
+  wheelDeltaToPx,
+} from "./canvasDockWheel";
 import { RowInteractionProvider, useRowInteractionStore } from "./rowInteraction";
 import { TranscriptList, type TranscriptNavHandle } from "./TranscriptList";
 import { HistorySwitchLoadingOverlay } from "./TranscriptLoadingStates";
@@ -131,8 +135,10 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
 
   // 子代理画布停靠区（以及输入区让位等）在正文滚动视口之外：鼠标停在停靠区
   // 留白或周围滚轮时，原生滚轮事件不会落到正文视口，会话就滚不动。这里把
-  // 视口之外、仍属于转录区域的滚轮转发成正文的滚动手势：
-  // - 正文视口内的滚轮天然生效，不介入；
+  // 视口之外、仍属于转录区域的滚轮转发成正文的滚动手势，并统一处理正文里的
+  // 内层滚动区（代码块、思考/工具输出窗口）到边界后的链式滚动：
+  // - 正文视口内的嵌套滚动区先自行滚动，滚到顶/底后继续滚外层正文；
+  // - 停靠区留白/周围滚轮直接转发正文；
   // - 卡片内部还能滚的嵌套区域（画布内容）在对应方向优先自行滚动；
   // - 鼠标在子代理画布卡片内时滚到边界也不再转发正文，避免翻卡片时把会话滚走；
   // - Ctrl/⌘+滚轮留给画布缩放，不拦截；
@@ -146,7 +152,38 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
       if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
       if (event.deltaY === 0) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target && scrollViewport.contains(target)) return;
+      // 正文视口内：只有嵌套滚动区（代码块/思考/工具输出等）滚到边界时才接管，
+      // 显式把余量滚给外层正文，防止不同内核对链式滚动处理不一致。
+      if (target && scrollViewport.contains(target)) {
+        let node: Element | null = target;
+        let insideNestedScroller = false;
+        while (node && node !== scrollViewport) {
+          if (node instanceof HTMLElement) {
+            const style = getComputedStyle(node);
+            if (isVerticalScrollRegion(style.overflowY, node.clientHeight, node.scrollHeight)) {
+              if (
+                nestedScrollerCanConsumeWheel(
+                  style.overflowY,
+                  node.scrollTop,
+                  node.clientHeight,
+                  node.scrollHeight,
+                  event.deltaY,
+                )
+              ) {
+                return;
+              }
+              insideNestedScroller = true;
+            }
+          }
+          node = node.parentElement;
+        }
+        if (!insideNestedScroller) return;
+        const deltaPx = wheelDeltaToPx(event.deltaY, event.deltaMode, scrollViewport.clientHeight);
+        if (deltaPx === 0) return;
+        event.preventDefault();
+        scrollViewport.scrollTop += deltaPx;
+        return;
+      }
       let node: Element | null = target;
       while (node && node !== root) {
         if (node instanceof HTMLElement) {

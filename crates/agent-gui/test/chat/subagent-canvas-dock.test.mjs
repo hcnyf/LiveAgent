@@ -257,6 +257,38 @@ test("dock wheel helpers convert deltas and respect nested canvas scroll", () =>
   assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 400, -100), false);
   assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 0, 100, 400, 100), true);
   assert.equal(wheel.nestedScrollerCanConsumeWheel("auto", 300, 100, 400, 100), false);
+  // 纵向滚动容器判定：overflow-y 允许滚动且确实有溢出。
+  assert.equal(wheel.isVerticalScrollRegion("auto", 100, 400), true);
+  assert.equal(wheel.isVerticalScrollRegion("scroll", 100, 400), true);
+  assert.equal(wheel.isVerticalScrollRegion("hidden", 100, 400), false);
+  assert.equal(wheel.isVerticalScrollRegion("auto", 100, 100), false);
+});
+
+test("nested scrollers inside the transcript hand the wheel to the outer transcript at the edge", () => {
+  const transcript = fs.readFileSync(
+    new URL("../../src/pages/chat/transcript/ChatTranscript.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    transcript,
+    /import \{\s*isVerticalScrollRegion,\s*nestedScrollerCanConsumeWheel,\s*wheelDeltaToPx,\s*\} from "\.\/canvasDockWheel"/,
+  );
+  // 正文视口内：代码块/思考/工具输出等嵌套滚动区先自己滚；到边界后显式把滚轮
+  // 滚给外层正文（不等内核链式滚动），并且不派发合成 wheel（原生事件已冒泡过视口监听）。
+  const viewportStart = transcript.indexOf("if (target && scrollViewport.contains(target)) {");
+  const firstLoop = transcript.indexOf("let node: Element | null = target;", viewportStart);
+  const viewportBranch = transcript.slice(
+    viewportStart,
+    transcript.indexOf("let node: Element | null = target;", firstLoop + 1),
+  );
+  assert.match(viewportBranch, /let insideNestedScroller = false;/);
+  assert.match(viewportBranch, /isVerticalScrollRegion\(style\.overflowY, node\.clientHeight, node\.scrollHeight\)/);
+  assert.match(viewportBranch, /nestedScrollerCanConsumeWheel\(/);
+  assert.match(viewportBranch, /insideNestedScroller = true;/);
+  assert.match(viewportBranch, /if \(!insideNestedScroller\) return;/);
+  assert.match(viewportBranch, /event\.preventDefault\(\);\s*scrollViewport\.scrollTop \+= deltaPx;\s*return;/);
+  assert.doesNotMatch(viewportBranch, /dispatchEvent/);
 });
 
 test("wheel over the canvas dock band scrolls the transcript viewport", () => {
@@ -265,17 +297,14 @@ test("wheel over the canvas dock band scrolls the transcript viewport", () => {
     "utf8",
   );
 
-  assert.match(
-    transcript,
-    /import \{ nestedScrollerCanConsumeWheel, wheelDeltaToPx \} from "\.\/canvasDockWheel"/,
-  );
+  assert.match(transcript, /from "\.\/canvasDockWheel"/);
   // 停靠区在滚动视口之外：在转录根挂非 passive 的 wheel 监听，把视口外的滚轮
-  // 转成正文滚动；视口内的滚轮天然生效，不介入。
+  // 转成正文滚动；视口内的嵌套滚动区到边界后滚外层正文（见上一条测试）。
   assert.match(
     transcript,
     /root\.addEventListener\("wheel", handleTranscriptWheel, \{ passive: false \}\)/,
   );
-  assert.match(transcript, /if \(target && scrollViewport\.contains\(target\)\) return;/);
+  assert.match(transcript, /if \(target && scrollViewport\.contains\(target\)\) \{/);
   // Ctrl/⌘+滚轮留给画布缩放，不拦截。
   assert.match(
     transcript,
